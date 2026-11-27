@@ -1244,6 +1244,7 @@ export default function ProjectDetail() {
         {tab === "licenciamento" && (
           <ProjectLicensingPanel
             projectId={project.id}
+            installerName={project.installer_name ?? null}
             licensing={licensingData}
             communication={communicationData}
             canViewLicensing={canViewLicensing}

@@ -24,6 +24,8 @@ const api = vi.hoisted(() => ({
   deleteSurplusContract: vi.fn(),
   updateProjectLicensingData: vi.fn(),
   updateProjectCommunicationData: vi.fn(),
+  setWifiPassword: vi.fn(),
+  revealWifiPassword: vi.fn(),
 }));
 
 vi.mock("../api/client", async () => {
@@ -53,7 +55,7 @@ function licensing(overrides: Partial<ProjectLicensingData> = {}): ProjectLicens
     commercializer: null,
     annual_production_kwh: null,
     comments: "",
-    licensing_state: "cadastrado",
+    licensing_state: "certificacao_pedida",
     updated_at: null,
     ...overrides,
   };
@@ -64,6 +66,11 @@ function communication(overrides: Partial<ProjectCommunicationData> = {}): Proje
     project_id: "proj-1",
     communication_status: null,
     whereversim_login: "wsim-user",
+    connection_type: "4g",
+    mobile_phone_number: "910000001",
+    mobile_operator: "Operador Sintético",
+    wifi_ssid: null,
+    has_wifi_password: false,
     notes: "",
     updated_at: null,
     ...overrides,
@@ -124,6 +131,7 @@ type Flags = Partial<{
   canEditSimCards: boolean;
   canRevealSimSecrets: boolean;
   canEditSurplusContracts: boolean;
+  installerName: string | null;
 }>;
 
 function renderPanel(flags: Flags = {}, data: { lic?: ProjectLicensingData; com?: ProjectCommunicationData } = {}) {
@@ -133,6 +141,7 @@ function renderPanel(flags: Flags = {}, data: { lic?: ProjectLicensingData; com?
     <ToastProvider>
       <ProjectLicensingPanel
         projectId="proj-1"
+        installerName={flags.installerName ?? null}
         licensing={data.lic ?? licensing()}
         communication={data.com ?? communication()}
         canViewLicensing={flags.canViewLicensing ?? true}
@@ -166,8 +175,8 @@ afterEach(() => {
 describe("Licenciamento — render", () => {
   it("mostra o estado derivado, as etapas com data e a data de registo UPAC", () => {
     renderPanel({ canViewLicensing: true });
-    expect(screen.getByText("Cadastrado")).toBeInTheDocument();
-    expect(screen.getByRole("progressbar", { name: /progresso do licenciamento: cadastrado/i })).toBeInTheDocument();
+    expect(screen.getAllByText("Certificação pedida").length).toBeGreaterThan(0);
+    expect(screen.getByRole("progressbar", { name: /progresso do licenciamento: certificação pedida/i })).toBeInTheDocument();
     expect(screen.getByText("UPAC-001")).toBeInTheDocument();
     expect(screen.getByText("Data de registo UPAC")).toBeInTheDocument();
   });
@@ -201,6 +210,24 @@ describe("Licenciamento — render", () => {
     expect(options).toEqual(["IEP", "LVT", "LIQ", "ISQ"]);
   });
 
+  it("já não mostra o cadastro (nem etapa, nem nº, nem data)", () => {
+    renderPanel({ canViewLicensing: true, canEditLicensing: true });
+    expect(screen.queryByText("Cadastro")).not.toBeInTheDocument();
+    expect(screen.queryByText("Nº de cadastro")).not.toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: /^editar$/i }));
+    expect(screen.queryByLabelText("Nº de cadastro")).not.toBeInTheDocument();
+    expect(screen.queryByLabelText("Data de cadastro")).not.toBeInTheDocument();
+  });
+
+  it("o instalador vem do plano de obra e não se edita aqui", () => {
+    renderPanel({ canViewLicensing: true, canEditLicensing: true, installerName: "Instalador Sintético Alfa" });
+    expect(screen.getByText("Instalador Sintético Alfa")).toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: /^editar$/i }));
+    const input = screen.getByLabelText("Instalador");
+    expect(input).toHaveValue("Instalador Sintético Alfa");
+    expect(input).toHaveAttribute("readonly");
+  });
+
   it("guarda a data de registo UPAC quando alterada", async () => {
     api.updateProjectLicensingData.mockResolvedValue(licensing({ upac_registration_date: "2026-02-20" }));
     renderPanel({ canViewLicensing: true, canEditLicensing: true });
@@ -212,14 +239,16 @@ describe("Licenciamento — render", () => {
 });
 
 describe("Comunicações", () => {
-  it("mostra login WhereverSIM, estado e notas, sem os campos SIM antigos do projeto", () => {
+  it("4G: mostra o tipo, o nº do cartão, a operadora e o login WhereverSIM", () => {
     renderPanel({ canViewCommunication: true });
+    expect(screen.getByText("Cartão 4G")).toBeInTheDocument();
+    expect(screen.getByText("910000001")).toBeInTheDocument();
+    expect(screen.getByText("Operador Sintético")).toBeInTheDocument();
     expect(screen.getByText("wsim-user")).toBeInTheDocument();
-    expect(screen.queryByText("Operador")).not.toBeInTheDocument();
-    expect(screen.queryByText("Nº M2M")).not.toBeInTheDocument();
+    expect(screen.queryByText("Rede Wi-Fi")).not.toBeInTheDocument();
   });
 
-  it("não mostra o login sem permissão dedicada", () => {
+  it("não mostra os dados sem permissão dedicada", () => {
     renderPanel({ canViewCommunication: false, canViewLicensing: true });
     expect(screen.queryByText("wsim-user")).not.toBeInTheDocument();
     expect(screen.getAllByText(/sem permiss.o para ver estes dados/i).length).toBeGreaterThan(0);
@@ -233,7 +262,66 @@ describe("Comunicações", () => {
     fireEvent.click(screen.getByRole("button", { name: /^guardar$/i }));
     await waitFor(() => expect(api.updateProjectCommunicationData).toHaveBeenCalled());
     expect(api.updateProjectCommunicationData).toHaveBeenCalledWith("proj-1", { whereversim_login: "novo-login" });
+    expect(api.setWifiPassword).not.toHaveBeenCalled();
     await waitFor(() => expect(onCommunicationSaved).toHaveBeenCalled());
+  });
+
+  it("muda para Wi-Fi com rede e palavra-passe (enviada à parte)", async () => {
+    const wifi = communication({ connection_type: "wifi", wifi_ssid: "Rede-Sintetica" });
+    api.updateProjectCommunicationData.mockResolvedValue(wifi);
+    api.setWifiPassword.mockResolvedValue({ ...wifi, has_wifi_password: true });
+    const { onCommunicationSaved } = renderPanel({
+      canViewCommunication: true,
+      canEditCommunication: true,
+      canEditCredentials: true,
+    });
+    fireEvent.click(screen.getByRole("button", { name: /^editar$/i }));
+    fireEvent.click(screen.getByRole("button", { name: "Wi-Fi" }));
+    expect(screen.queryByLabelText("Nº do cartão")).not.toBeInTheDocument();
+    fireEvent.change(screen.getByLabelText("Rede Wi-Fi"), { target: { value: "Rede-Sintetica" } });
+    fireEvent.change(screen.getByLabelText("Palavra-passe do Wi-Fi"), { target: { value: "segredo-sintetico" } });
+    fireEvent.click(screen.getByRole("button", { name: /^guardar$/i }));
+    await waitFor(() => expect(api.setWifiPassword).toHaveBeenCalledWith("proj-1", "segredo-sintetico"));
+    expect(api.updateProjectCommunicationData).toHaveBeenCalledWith("proj-1", { connection_type: "wifi", wifi_ssid: "Rede-Sintetica" });
+    const [[, body]] = api.updateProjectCommunicationData.mock.calls;
+    expect(JSON.stringify(body)).not.toContain("segredo-sintetico");
+    await waitFor(() => expect(onCommunicationSaved).toHaveBeenCalledWith(expect.objectContaining({ has_wifi_password: true })));
+  });
+
+  it("Wi-Fi: a palavra-passe fica escondida até carregar em Ver e some ao fim de 30 s", async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    api.revealWifiPassword.mockResolvedValue({ password: "segredo-sintetico" });
+    renderPanel(
+      {
+        canViewCommunication: true,
+        canRevealCredentials: true,
+      },
+      { com: communication({ connection_type: "wifi", wifi_ssid: "Rede-Sintetica", has_wifi_password: true }) },
+    );
+    expect(screen.getByText("Rede-Sintetica")).toBeInTheDocument();
+    expect(screen.queryByDisplayValue("segredo-sintetico")).not.toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: /^ver$/i }));
+    const input = await screen.findByLabelText("Palavra-passe do Wi-Fi");
+    expect(input).toHaveAttribute("type", "password");
+    expect(input).toHaveValue("segredo-sintetico");
+    await act(async () => {
+      vi.advanceTimersByTime(REVEAL_TTL_MS + 10);
+    });
+    expect(screen.queryByLabelText("Palavra-passe do Wi-Fi")).not.toBeInTheDocument();
+  });
+
+  it("sem permissão de credenciais não mostra Ver nem o campo da palavra-passe", () => {
+    renderPanel(
+      {
+        canViewCommunication: true,
+        canEditCommunication: true,
+      },
+      { com: communication({ connection_type: "wifi", has_wifi_password: true }) },
+    );
+    expect(screen.queryByRole("button", { name: /^ver$/i })).not.toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: /^editar$/i }));
+    expect(screen.queryByLabelText("Palavra-passe do Wi-Fi")).not.toBeInTheDocument();
+    expect(screen.getByText(/sem permissão para alterar a palavra-passe/i)).toBeInTheDocument();
   });
 });
 

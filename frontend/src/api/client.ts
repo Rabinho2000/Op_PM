@@ -2224,10 +2224,19 @@ export interface ProjectLicensingData {
   updated_at: string | null;
 }
 
+// Como o sistema comunica com a cloud. A palavra-passe do Wi-Fi nunca vem na
+// leitura (só `has_wifi_password`): ver com `revealWifiPassword`.
+export type ConnectionType = "4g" | "wifi";
+
 export interface ProjectCommunicationData {
   project_id: string;
   communication_status: string | null;
   whereversim_login: string | null;
+  connection_type: ConnectionType | null;
+  mobile_phone_number: string | null;
+  mobile_operator: string | null;
+  wifi_ssid: string | null;
+  has_wifi_password: boolean;
   notes: string;
   updated_at: string | null;
 }
@@ -2353,6 +2362,10 @@ export const getProjectCommunicationData = (projectId: string) =>
   apiGet<ProjectCommunicationData>(`/api/projects/${projectId}/communication-data`);
 export const updateProjectCommunicationData = (projectId: string, changes: Partial<ProjectCommunicationData>) =>
   apiPatch<ProjectCommunicationData>(`/api/projects/${projectId}/communication-data`, changes);
+export const setWifiPassword = (projectId: string, password: string | null) =>
+  apiPut<ProjectCommunicationData>(`/api/projects/${projectId}/communication-data/wifi-password`, { password });
+export const revealWifiPassword = (projectId: string) =>
+  apiPost<{ password: string }>(`/api/projects/${projectId}/communication-data/wifi-password/reveal`);
 
 // --- Ficha de segurança da obra ---
 export type SafetySheetRoofType =

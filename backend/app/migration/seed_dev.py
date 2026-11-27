@@ -746,6 +746,9 @@ def seed_map_and_inventory(db: Session) -> None:
         ProjectCommunicationData(
             project_id=demo.id,
             communication_status="ativo",
+            connection_type="4g",
+            mobile_phone_number="912000000",
+            mobile_operator="Operador Sintético",
             notes="Dados de comunicação/M2M sintéticos — nunca contêm credenciais.",
         )
     )
