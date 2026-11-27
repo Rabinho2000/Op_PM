@@ -1,0 +1,53 @@
+.theme-picker {
+  display: grid;
+  gap: 6px;
+  min-width: 0;
+}
+.theme-picker__modes {
+  display: flex;
+  margin-bottom: 4px;
+}
+.theme-picker__modes button {
+  flex: 1;
+  justify-content: center;
+}
+.theme-picker__option {
+  align-items: center;
+  gap: 10px;
+}
+.theme-picker__swatches {
+  display: grid;
+  grid-template-columns: repeat(2, 12px);
+  grid-template-rows: repeat(2, 12px);
+  overflow: hidden;
+  flex-shrink: 0;
+  border: 1px solid var(--border);
+  border-radius: 6px;
+}
+.theme-picker__text {
+  display: grid;
+  min-width: 0;
+  flex: 1;
+  text-align: left;
+}
+.theme-picker__desc {
+  color: var(--text-muted);
+  font-size: 0.75rem;
+  white-space: normal;
+}
+.cu-popover:has(.theme-picker) {
+  width: 330px;
+  max-height: calc(100vh - 16px);
+}
+
+.theme-picker__trigger {
+  flex: 0 0 auto;
+  gap: 6px;
+  min-height: 44px;
+  font-size: 0.85rem;
+}
+@media (max-width: 1100px) {
+  .theme-picker__trigger-label {
+    display: none;
+  }
+}

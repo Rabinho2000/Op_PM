@@ -165,11 +165,20 @@
   border-radius: 999px;
 }
 
+/* Linhas da grelha desenhadas em cada célula (e não pelo intervalo de 1px
+   entre colunas, que em larguras fracionárias pode desaparecer). */
 .planning-calendar-grid {
   display: grid;
-  gap: 1px;
+  gap: 0;
   overflow: hidden;
-  background: var(--border);
+  border-top: 1px solid var(--border);
+  /* A última coluna e a última linha encostam ao contorno do cartão. */
+  margin: 0 -1px -1px 0;
+}
+
+.planning-calendar-grid > .planning-calendar-day {
+  border-right: 1px solid var(--border);
+  border-bottom: 1px solid var(--border);
 }
 
 .planning-calendar-grid--week {
@@ -237,11 +246,6 @@
   flex-direction: column;
   gap: 5px;
   min-width: 0;
-}
-
-.planning-calendar-day__more {
-  color: var(--text-muted);
-  font-size: 0.72rem;
 }
 
 .planning-event-chip {

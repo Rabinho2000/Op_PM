@@ -11,7 +11,7 @@ import { isInstallerCollaborator } from "../session/installerAccess";
 import Icon, { IconName } from "./Icon";
 import { Avatar } from "./ui";
 import { observeTableCardLabels } from "./tableCardLabels";
-import ThemeToggle from "./ThemeToggle";
+import ThemePicker from "./ThemePicker";
 import RequestsWidget from "./RequestsWidget";
 import ProcessAlertBell from "./ProcessAlertBell";
 
@@ -440,7 +440,7 @@ export default function Layout({ children }: { children: ReactNode }) {
           <span className="topbar__spacer" />
           <ProcessAlertBell />
           <RequestsWidget />
-          <ThemeToggle accessibleName="Aparência no cabeçalho" className="theme-toggle--header" />
+          <ThemePicker />
           <div className="user-chip">
             <span className="user-chip__text">
               <span className="user-chip__name">{displayName}</span>

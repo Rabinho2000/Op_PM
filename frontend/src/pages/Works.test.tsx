@@ -378,6 +378,8 @@ describe("Works (calendário de obras)", () => {
   });
 
   beforeEach(() => {
+    // Os painéis de filtros e vista começam fechados; estes testes usam-nos abertos.
+    window.localStorage.setItem("op_pm.works.panels", JSON.stringify({ filters: true, view: true }));
     localStorage.removeItem("op:works-density:u-chefe");
     [
       getWorksCalendar,
@@ -1264,5 +1266,24 @@ describe("Works (calendário de obras)", () => {
       fireEvent.pointerUp(bars[0], { clientX: 130, clientY: 0, pointerId: 1 });
       expect(updateProjectWorkPlan).not.toHaveBeenCalled();
     });
+  });
+
+  it("esconde filtros e opções de vista até a pessoa os abrir e mostra os filtros ativos", async () => {
+    window.localStorage.removeItem("op_pm.works.panels");
+    renderWithProviders(<Works />, { me: manager(), route: "/works?pm=p-pm", path: "/works" });
+    await screen.findByText("Obra Alfa");
+
+    expect(screen.queryByRole("combobox", { name: "PM" })).not.toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Fixar vista" })).not.toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Hoje" })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: /^Filtros/ })).toHaveTextContent("1");
+
+    fireEvent.click(screen.getByRole("button", { name: /^Filtros/ }));
+    expect(screen.getByRole("combobox", { name: "PM" })).toHaveValue("p-pm");
+    expect(screen.queryByRole("button", { name: "Fixar vista" })).not.toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole("button", { name: "Vista" }));
+    expect(screen.getByRole("button", { name: "Fixar vista" })).toBeInTheDocument();
+    expect(JSON.parse(window.localStorage.getItem("op_pm.works.panels") ?? "{}")).toEqual({ filters: true, view: true });
   });
 });

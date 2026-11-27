@@ -230,6 +230,52 @@ function PipelineCard({ data, error }: { data: GoalChartData | null; error: stri
 
 // --- 2. Obras -----------------------------------------------------------------
 
+function daysLabel(days: number): string {
+  return `${days} ${days === 1 ? "dia útil" : "dias úteis"}`;
+}
+
+const SCHEDULE_HINTS = {
+  on_track: "Dentro do prazo previsto",
+  attention: "No limite do prazo (até 2 dias úteis acima do previsto)",
+  late: "Atrasada (3 ou mais dias úteis acima do previsto)",
+} as const;
+
+// Obra a decorrer: início e dias úteis em obra face aos previstos, com cor
+// (verde antes do previsto, amarelo até +2, vermelho a partir de +3).
+// Próxima obra: início previsto e duração prevista em dias úteis.
+function WorkTiming({ project, upcoming, late }: { project: DashboardWorkProject; upcoming: boolean; late: boolean }) {
+  const start = project.expected_start_date;
+  const planned = project.work_days_planned ?? null;
+  if (!start) return <span className="muted">Sem data de início</span>;
+  if (upcoming) {
+    return (
+      <>
+        <span className={late ? "home-work__late" : undefined} title={late ? "O início previsto já passou" : undefined}>
+          Início {formatDatePt(start)}
+        </span>
+        {" · "}
+        {planned !== null ? `duração prevista ${daysLabel(planned)}` : "duração por definir"}
+      </>
+    );
+  }
+  const elapsed = project.work_days_elapsed ?? 0;
+  const status = project.schedule_status ?? null;
+  return (
+    <>
+      Início {formatDatePt(start)}
+      {" · "}
+      <span
+        className={`home-work__days${status ? ` home-work__days--${status}` : ""}`}
+        title={status ? SCHEDULE_HINTS[status] : "Sem fim de obra previsto"}
+        data-schedule={status ?? "none"}
+      >
+        {daysLabel(elapsed)} em obra
+        {planned !== null && ` / ${planned} previstos`}
+      </span>
+    </>
+  );
+}
+
 function WorkList({
   projects,
   emptyTitle,
@@ -244,31 +290,29 @@ function WorkList({
   if (projects.length === 0) return <EmptyState compact title={emptyTitle} />;
   return (
     <>
-      <ul className="list">
+      <ul className="list home-works">
         {projects.slice(0, WORK_LIST_LIMIT).map((project) => {
           const late = showStart && project.expected_start_date !== null && project.expected_start_date < today;
+          const crew = project.team_display_name ?? project.installer_display_name;
           return (
-            <li key={project.id} className="list__item home-work">
-              <div className="list__main">
+            <li key={project.id} className="home-work">
+              <div className="home-work__main">
                 <Link className="list__title" to={`/projects/${project.id}`}>
                   {project.name}
                 </Link>
                 <div className="list__meta">
                   {project.pm_display_name ? `PM: ${project.pm_display_name}` : "Sem PM atribuído"}
-                  {(project.team_display_name || project.installer_display_name) &&
-                    ` · ${project.team_display_name ?? project.installer_display_name}`}
+                  {` · ${crew ?? "sem instalador"}`}
                 </div>
-                <div className="list__meta">
-                  Próxima tarefa: {project.next_task_title ?? "sem tarefas pendentes"}
-                  {project.next_task_due_date && ` · prazo ${formatDatePt(project.next_task_due_date)}`}
+                <div className="list__meta home-work__timing">
+                  <WorkTiming project={project} upcoming={Boolean(showStart)} late={Boolean(late)} />
                 </div>
               </div>
-              {showStart && project.expected_start_date && (
-                <Badge tone={late ? "warning" : "info"}>
-                  {late ? "Previsto " : ""}
-                  {formatDatePt(project.expected_start_date)}
-                </Badge>
-              )}
+              <div className="home-work__side">
+                <span className="home-work__kwp">
+                  {project.power_kwp != null ? `${formatNumber(project.power_kwp, 1)} kWp` : <span className="muted">— kWp</span>}
+                </span>
+              </div>
             </li>
           );
         })}

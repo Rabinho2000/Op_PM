@@ -599,3 +599,16 @@ button.cu-pay__dot:disabled {
 .cu-swatch--empty {
   border: 1.5px dashed var(--border-strong);
 }
+
+/* Ecrãs grandes: nomes e textos longos usam o espaço extra antes de cortar. */
+@media (min-width: 1600px) {
+  .cu-col-name {
+    max-width: 560px;
+  }
+  .cu-ellipsis {
+    max-width: 380px;
+  }
+  .cu-company {
+    max-width: 260px;
+  }
+}

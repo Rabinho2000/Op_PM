@@ -140,17 +140,17 @@ const textPairs = [
   ["on-brand", "brand-fill-strong"],
 ] as const;
 
-const focusSurfaces = ["bg", "surface", "surface-2", "surface-3", "sidebar-bg"] as const;
+const focusSurfaces = ["bg", "surface", "surface-2", "surface-3"] as const;
 
 describe("fundação visual dos temas", () => {
-  it.each(themes)("mantém neutros sem dominante cromática no tema $name", ({ block }) => {
+  // Os neutros têm um ligeiro tom verde Solcor (fundos menos brancos no claro);
+  // a barra lateral é verde-escuro no claro e fica fora desta verificação.
+  it.each(themes)("mantém neutros só com um ligeiro tom verde no tema $name", ({ block }) => {
     const neutralTokens = [
       "bg",
       "surface",
       "surface-2",
       "surface-3",
-      "sidebar-bg",
-      "sidebar-bg-2",
       "border",
       "border-strong",
       "text",
@@ -160,12 +160,13 @@ describe("fundação visual dos temas", () => {
 
     for (const name of neutralTokens) {
       const [red, green, blue] = channels(token(block, name));
-      expect(Math.max(red, green, blue) - Math.min(red, green, blue), `--${name}`).toBeLessThanOrEqual(6);
+      expect(Math.max(red, green, blue) - Math.min(red, green, blue), `--${name}`).toBeLessThanOrEqual(14);
+      expect(green, `--${name} (tom verde, nunca outro)`).toBeGreaterThanOrEqual(Math.max(red, blue));
     }
   });
 
   it.each(themes)("preserva a identidade Solcor e os papéis de texto do tema ($name)", ({ name, block }) => {
-    const readableBrand = name === "escuro" ? "#83cba4" : "#125c37";
+    const readableBrand = name === "escuro" ? "#5fd393" : "#125c37";
     expect(token(block, "brand-identity")).toBe("#1e7a4b");
     expect(token(block, "brand-fill")).toBe("#1e7a4b");
     expect(token(block, "brand-fill-strong")).toBe("#125c37");
@@ -235,6 +236,13 @@ describe("fundação visual dos temas", () => {
         expect(contrastRatio(foreground, background), `${selector}: texto do botão de marca`).toBeGreaterThanOrEqual(4.5);
       }
     }
+  });
+
+  it.each(themes)("mantém o foco da barra lateral visível >= 3:1 no tema $name", ({ block }) => {
+    const focus = /--sidebar-focus:\s*0 0 0 3px (#[\da-fA-F]{6}|var\(--focus-color\))/.exec(block)?.[1];
+    if (!focus) throw new Error("--sidebar-focus sem cor reconhecida.");
+    const color = focus.startsWith("#") ? focus : token(block, "focus-color");
+    expect(contrastRatio(color, token(block, "sidebar-bg"))).toBeGreaterThanOrEqual(3);
   });
 
   it.each(themes)("mantém foco visível >= 3:1 contra superfícies no tema $name", ({ block }) => {

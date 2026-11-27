@@ -211,7 +211,7 @@ describe("Layout (rail compacto)", () => {
 
     expect(within(header).getByRole("button", { name: "Alarmes do processo" })).toBeInTheDocument();
     expect(within(header).getByRole("button", { name: "Pedidos" })).toBeInTheDocument();
-    expect(within(header).getByRole("combobox", { name: "Aparência no cabeçalho" })).toBeInTheDocument();
+    expect(within(header).getByRole("button", { name: "Aparência" })).toBeInTheDocument();
     expect(within(header).getByText("Chefe Sintético")).toBeInTheDocument();
     expect(within(header).getByRole("button", { name: "Terminar sessão" })).toBeInTheDocument();
   });
@@ -343,24 +343,26 @@ describe("Layout (navegação principal)", () => {
     expect(requestsLink.querySelector(".nav-link__badge")).toBeNull();
   });
 
-  it("preserva opções e persistência do seletor de tema no cabeçalho compacto", () => {
+  it("junta o modo e as cores no botão Aparência do cabeçalho e guarda a escolha", () => {
+    window.localStorage.removeItem("op_pm_palette_v1");
     renderLayout("/tasks");
     const header = screen.getByRole("banner");
-    const theme = within(header).getByRole("combobox", { name: "Aparência no cabeçalho" }) as HTMLSelectElement;
-    const appCss = readFileSync("src/styles/app.css", "utf8");
 
-    expect(Array.from(theme.options, (option) => [option.value, option.textContent])).toEqual([
-      ["light", "Claro"],
-      ["dark", "Escuro"],
-      ["system", "Sistema"],
-    ]);
-    fireEvent.change(theme, { target: { value: "dark" } });
-    expect(theme).toHaveValue("dark");
+    fireEvent.click(within(header).getByRole("button", { name: "Aparência" }));
+    const panel = screen.getByRole("dialog", { name: "Aparência" });
+    expect(within(panel).getAllByRole("button").map((b) => b.textContent).slice(0, 3)).toEqual(["Claro", "Escuro", "Sistema"]);
+
+    fireEvent.click(within(panel).getByRole("button", { name: "Escuro" }));
     expect(window.localStorage.getItem("op_pm_theme_v1")).toBe("dark");
-    fireEvent.change(theme, { target: { value: "system" } });
+    fireEvent.click(within(panel).getByRole("button", { name: "Sistema" }));
     expect(window.localStorage.getItem("op_pm_theme_v1")).toBe("system");
-    expect(appCss).toMatch(/@media\s*\(max-width:\s*1100px\)[\s\S]*?\.theme-toggle--header\s*>\s*span\s*\{[^}]*display:\s*none;/);
-    expect(appCss).toMatch(/@media\s*\(max-width:\s*760px\)[\s\S]*?\.theme-toggle--header select\s*\{[^}]*width:\s*100px;[^}]*min-height:\s*44px;/);
+
+    expect(within(panel).getByRole("radio", { name: /Floresta/ })).toHaveAttribute("aria-checked", "true");
+    fireEvent.click(within(panel).getByRole("radio", { name: /Ardósia azul/ }));
+    expect(document.documentElement.dataset.palette).toBe("ardosia");
+    expect(window.localStorage.getItem("op_pm_palette_v1")).toBe("ardosia");
+    fireEvent.click(within(panel).getByRole("radio", { name: /Floresta/ }));
+    expect(document.documentElement.dataset.palette).toBeUndefined();
   });
 
   it("mostra o suporte de operações ao chefe de operações mesmo sem admin.manage_users", () => {

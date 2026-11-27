@@ -134,6 +134,18 @@ function renderPlanning() {
 }
 
 describe("Planeamento", () => {
+  it("mostra todos os eventos de um dia na vista mensal, sem esconder nenhum", async () => {
+    api.listCalendarEvents.mockResolvedValue(
+      Array.from({ length: 6 }, (_, index) => event({ id: `evt-${index}`, title: `Tarefa sintética ${index + 1}` }))
+    );
+    renderPlanning();
+
+    for (let index = 1; index <= 6; index += 1) {
+      expect(await screen.findByText(`Tarefa sintética ${index}`)).toBeInTheDocument();
+    }
+    expect(screen.queryByText(/\+\d+ mais/)).not.toBeInTheDocument();
+  });
+
   it("mostra automaticamente os feriados do período, mesmo sem eventos", async () => {
     api.listCalendarEvents.mockResolvedValue([]);
     api.listHolidays.mockResolvedValue([

@@ -6,15 +6,15 @@
   --font: -apple-system, BlinkMacSystemFont, "Segoe UI", system-ui, sans-serif;
   --font-display: -apple-system, BlinkMacSystemFont, "Segoe UI", system-ui, sans-serif;
 
-  --bg: #f5f5f7;
+  --bg: #e4e9e5;
   --surface: #ffffff;
-  --surface-2: #ededf0;
-  --surface-3: #e5e5e8;
-  --border: #d2d2d7;
-  --border-strong: #8c8c92;
-  --text: #1d1d1f;
-  --text-muted: #55555a;
-  --text-subtle: #68686d;
+  --surface-2: #e9eeea;
+  --surface-3: #dbe2dc;
+  --border: #c4cdc6;
+  --border-strong: #7a877e;
+  --text: #121c16;
+  --text-muted: #47534b;
+  --text-subtle: #535f57;
 
   --brand: #1e7a4b;
   --brand-identity: #1e7a4b;
@@ -22,27 +22,30 @@
   --brand-strong: #125c37;
   --brand-fill-strong: #125c37;
   --brand-text: #125c37;
-  --brand-soft: #e6f2eb;
+  --brand-soft: #e1f1e7;
   --link: #125c37;
   --link-hover: #125c37;
   --focus-color: #1e7a4b;
-  --selection: #e6f2eb;
+  --selection: #cfe8d9;
   --accent: #805800;
   --accent-soft: #fbf1d8;
 
-  --sidebar-bg: #f0f0f2;
-  --sidebar-bg-2: #ededf0;
-  --sidebar-text: #55555a;
-  --sidebar-active: #1d1d1f;
-  --sidebar-active-bg: #e6f2eb;
+  --table-head-bg: #174d32;
+  --table-head-text: #ffffff;
+  --topbar-accent: #174d32;
+  --sidebar-bg: #0f3a25;
+  --sidebar-bg-2: #0c3020;
+  --sidebar-text: #c3dccd;
+  --sidebar-active: #ffffff;
+  --sidebar-active-bg: rgba(255, 255, 255, 0.14);
   --on-brand: #ffffff;
   --on-photo: #ffffff;
   --on-status-fill: #ffffff;
-  --sidebar-hover-bg: rgba(29, 29, 31, 0.05);
-  --sidebar-divider: rgba(29, 29, 31, 0.1);
-  --sidebar-divider-strong: rgba(29, 29, 31, 0.16);
-  --sidebar-accent: #1e7a4b;
-  --sidebar-focus: 0 0 0 3px var(--focus-color);
+  --sidebar-hover-bg: rgba(255, 255, 255, 0.08);
+  --sidebar-divider: rgba(255, 255, 255, 0.12);
+  --sidebar-divider-strong: rgba(255, 255, 255, 0.2);
+  --sidebar-accent: #8fdcb0;
+  --sidebar-focus: 0 0 0 3px #8fdcb0;
   --backdrop: rgba(0, 0, 0, 0.32);
   --photo-scrim: rgba(0, 0, 0, 0.84);
   --modal-backdrop: rgba(0, 0, 0, 0.4);
@@ -55,23 +58,23 @@
   --info-text: #173b61;
   --success-border: #b7dbc6;
   --danger-row-bg: #f8e9e7;
-  --skeleton-highlight: #ededf0;
+  --skeleton-highlight: #e9eeea;
   --shadow-card: 0 4px 12px rgba(0, 0, 0, 0.08);
   --celebrate-shadow-start: 0 0 0 0 rgba(23, 120, 79, 0.35);
   --celebrate-shadow-end: 0 0 0 14px rgba(23, 120, 79, 0);
-  --works-header-bg: rgba(29, 29, 31, 0.03);
+  --works-header-bg: rgba(15, 58, 37, 0.06);
   --pattern-highlight: rgba(255, 255, 255, 0.55);
   --pattern-highlight-strong: rgba(255, 255, 255, 0.7);
   --works-handle-hover: rgba(29, 29, 31, 0.18);
   --popover-shadow: 0 4px 14px rgba(0, 0, 0, 0.12);
   --bottom-nav-shadow: 0 -2px 8px rgba(0, 0, 0, 0.06);
   --transparent: transparent;
-  --login-hero-start: #f0f0f2;
-  --login-hero-text: #55555a;
-  --login-hero-heading: #1d1d1f;
-  --login-hero-muted: #55555a;
-  --login-hero-item: #55555a;
-  --login-hero-icon: #1e7a4b;
+  --login-hero-start: #0f3a25;
+  --login-hero-text: #c3dccd;
+  --login-hero-heading: #ffffff;
+  --login-hero-muted: #c3dccd;
+  --login-hero-item: #c3dccd;
+  --login-hero-icon: #8fdcb0;
   --danger-icon: #a3322a;
   /* D-X4: o documento de preview mantém fundo branco nos dois temas. */
   --document-surface: #ffffff;
@@ -86,12 +89,12 @@
   --info-soft: #e6eef7;
   --violet: #6c4aa4;
   --violet-soft: #efe9f8;
-  --neutral: #55555a;
-  --neutral-soft: #ededf0;
+  --neutral: #47534b;
+  --neutral-soft: #e9eeea;
 
   --radius: 10px;
   --radius-sm: 8px;
-  --shadow: 0 1px 2px rgba(0, 0, 0, 0.04), 0 4px 12px rgba(0, 0, 0, 0.04);
+  --shadow: 0 1px 2px rgba(15, 40, 25, 0.06), 0 4px 14px rgba(15, 40, 25, 0.07);
   --shadow-lg: 0 10px 28px rgba(0, 0, 0, 0.18);
   --focus: 0 0 0 3px var(--focus-color);
 
@@ -100,90 +103,93 @@
 }
 
 :root[data-theme="dark"] {
-  --bg: #1c1c1e;
-  --surface: #252527;
-  --surface-2: #303033;
-  --surface-3: #38383b;
-  --border: #444448;
-  --border-strong: #737378;
-  --text: #e5e5e7;
-  --text-muted: #b7b7ba;
-  --text-subtle: #9c9ca0;
+  --bg: #080a09;
+  --surface: #131615;
+  --surface-2: #1c201e;
+  --surface-3: #252a27;
+  --border: #2e3431;
+  --border-strong: #5f6a64;
+  --text: #f1f4f2;
+  --text-muted: #b6c0ba;
+  --text-subtle: #9aa59f;
 
   /* The solid Solcor green remains the action identity; readable text uses a light variant. */
-  --brand: #83cba4;
+  --brand: #5fd393;
   --brand-identity: #1e7a4b;
   --brand-fill: #1e7a4b;
-  --brand-strong: #83cba4;
+  --brand-strong: #5fd393;
   --brand-fill-strong: #125c37;
-  --brand-text: #83cba4;
-  --brand-soft: #28372c;
-  --link: #83cba4;
-  --link-hover: #a5dfbe;
-  --focus-color: #83cba4;
-  --selection: #303033;
-  --accent: #e9c16c;
-  --accent-soft: #3a3325;
+  --brand-text: #5fd393;
+  --brand-soft: #0d2a1b;
+  --link: #5fd393;
+  --link-hover: #8ae6b2;
+  --focus-color: #5fd393;
+  --selection: #1f3a2b;
+  --accent: #ffc94d;
+  --accent-soft: #2d2310;
 
-  --sidebar-bg: #212123;
-  --sidebar-bg-2: #252527;
-  --sidebar-text: #b7b7ba;
-  --sidebar-active: #e5e5e7;
-  --sidebar-active-bg: #303033;
+  --table-head-bg: #1c201e;
+  --table-head-text: #b6c0ba;
+  --topbar-accent: #2e3431;
+  --sidebar-bg: #000000;
+  --sidebar-bg-2: #050706;
+  --sidebar-text: #aab5af;
+  --sidebar-active: #ffffff;
+  --sidebar-active-bg: #16241c;
   --on-brand: #ffffff;
   --on-photo: #ffffff;
   --on-status-fill: #1c1c1e;
   --sidebar-hover-bg: rgba(255, 255, 255, 0.06);
   --sidebar-divider: rgba(255, 255, 255, 0.08);
   --sidebar-divider-strong: rgba(255, 255, 255, 0.14);
-  --sidebar-accent: #83cba4;
+  --sidebar-accent: #5fd393;
   --sidebar-focus: 0 0 0 3px var(--focus-color);
   --backdrop: rgba(0, 0, 0, 0.58);
   --photo-scrim: rgba(0, 0, 0, 0.84);
   --modal-backdrop: rgba(0, 0, 0, 0.68);
-  --warning-border: #80662e;
-  --warning-alert-border: #80662e;
-  --warning-text: #e9c16c;
-  --danger-border: #7a423f;
-  --danger-text: #ec9e97;
-  --info-border: #46668c;
-  --info-text: #9ecaff;
-  --success-border: #3b7150;
-  --danger-row-bg: #3c2928;
-  --skeleton-highlight: #303033;
+  --warning-border: #8a6a1c;
+  --warning-alert-border: #8a6a1c;
+  --warning-text: #ffc94d;
+  --danger-border: #8c3a33;
+  --danger-text: #ff8f85;
+  --info-border: #2f5e91;
+  --info-text: #7fc1ff;
+  --success-border: #25744a;
+  --danger-row-bg: #2c1412;
+  --skeleton-highlight: #1c201e;
   --shadow-card: 0 6px 16px rgba(0, 0, 0, 0.28);
   --celebrate-shadow-start: 0 0 0 0 rgba(131, 201, 149, 0.4);
   --celebrate-shadow-end: 0 0 0 14px rgba(131, 201, 149, 0);
-  --works-header-bg: rgba(229, 229, 231, 0.04);
+  --works-header-bg: rgba(241, 244, 242, 0.04);
   --pattern-highlight: rgba(255, 255, 255, 0.18);
   --pattern-highlight-strong: rgba(255, 255, 255, 0.24);
   --works-handle-hover: rgba(229, 229, 231, 0.16);
   --popover-shadow: 0 6px 18px rgba(0, 0, 0, 0.38);
   --bottom-nav-shadow: 0 -2px 10px rgba(0, 0, 0, 0.3);
   --transparent: transparent;
-  --login-hero-start: #212123;
-  --login-hero-text: #b7b7ba;
-  --login-hero-heading: #e5e5e7;
-  --login-hero-muted: #b7b7ba;
-  --login-hero-item: #b7b7ba;
-  --login-hero-icon: #83cba4;
-  --danger-icon: #ec9e97;
+  --login-hero-start: #000000;
+  --login-hero-text: #aab5af;
+  --login-hero-heading: #f1f4f2;
+  --login-hero-muted: #aab5af;
+  --login-hero-item: #aab5af;
+  --login-hero-icon: #5fd393;
+  --danger-icon: #ff8f85;
   --document-surface: #ffffff;
 
-  --success: #83c995;
-  --success-soft: #28372c;
-  --warning: #e9c16c;
-  --warning-soft: #3a3325;
-  --danger: #ec9e97;
-  --danger-soft: #3c2928;
-  --info: #9ecaff;
-  --info-soft: #1b354f;
-  --violet: #c8aaff;
-  --violet-soft: #352849;
-  --neutral: #b7b7ba;
-  --neutral-soft: #303033;
+  --success: #5fd393;
+  --success-soft: #0d2a1b;
+  --warning: #ffc94d;
+  --warning-soft: #2d2310;
+  --danger: #ff8f85;
+  --danger-soft: #2f1311;
+  --info: #7fc1ff;
+  --info-soft: #0d2540;
+  --violet: #c7a4ff;
+  --violet-soft: #24183d;
+  --neutral: #b6c0ba;
+  --neutral-soft: #1c201e;
 
-  --shadow: 0 1px 2px rgba(0, 0, 0, 0.3), 0 8px 24px rgba(0, 0, 0, 0.22);
+  --shadow: 0 1px 2px rgba(0, 0, 0, 0.6), 0 8px 24px rgba(0, 0, 0, 0.5);
   --shadow-lg: 0 12px 32px rgba(0, 0, 0, 0.48);
   --focus: 0 0 0 3px var(--focus-color);
 }
@@ -522,6 +528,15 @@ a:hover {
   padding: 28px;
   max-width: 1400px;
   width: 100%;
+}
+
+/* Ecrãs grandes: o conteúdo ocupa a largura disponível (até 2200px) em vez
+   de ficar preso a 1400px com uma faixa vazia à direita. */
+@media (min-width: 1600px) {
+  .content {
+    max-width: 2200px;
+    padding: 28px 36px;
+  }
 }
 
 .content:has(> .works-page) {
@@ -1620,6 +1635,13 @@ a.list__title:hover {
   border-bottom: 1px solid var(--border);
   white-space: nowrap;
 }
+
+/* Cabeçalho das tabelas em verde-escuro (modo claro) para dar contraste. */
+.table thead th {
+  color: var(--table-head-text);
+  background: var(--table-head-bg);
+}
+
 
 .table td {
   padding: 12px 16px;
@@ -3454,19 +3476,21 @@ a.cell-title:hover {
     color-scheme: light;
     --bg: var(--surface);
     --surface: #ffffff;
-    --surface-2: #ededf0;
-    --border: #d2d2d7;
-    --border-strong: #8c8c92;
-    --text: #1d1d1f;
-    --text-muted: #55555a;
-    --text-subtle: #68686d;
+    --surface-2: #e9eeea;
+    --table-head-bg: #174d32;
+    --table-head-text: #ffffff;
+    --border: #c4cdc6;
+    --border-strong: #7a877e;
+    --text: #121c16;
+    --text-muted: #47534b;
+    --text-subtle: #535f57;
     --brand: #1e7a4b;
     --brand-identity: #1e7a4b;
     --brand-fill: #1e7a4b;
     --brand-strong: #125c37;
     --brand-fill-strong: #125c37;
     --brand-text: #125c37;
-    --brand-soft: #e6f2eb;
+    --brand-soft: #e1f1e7;
     --link: #125c37;
     --link-hover: #125c37;
     --focus-color: #1e7a4b;
@@ -3495,8 +3519,8 @@ a.cell-title:hover {
     --success-border: #b7dbc6;
     --violet: #6c4aa4;
     --violet-soft: #efe9f8;
-    --neutral: #55555a;
-    --neutral-soft: #ededf0;
+    --neutral: #47534b;
+    --neutral-soft: #e9eeea;
   }
 
   html,
@@ -4050,6 +4074,7 @@ a.cell-title:hover {
 .topbar {
   background: var(--surface);
   backdrop-filter: none;
+  border-bottom: 2px solid var(--topbar-accent);
 }
 
 .topbar .requests-widget {

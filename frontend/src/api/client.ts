@@ -1398,7 +1398,13 @@ export interface DashboardSummary {
 export interface DashboardWorkProject {
   id: string;
   name: string;
+  power_kwp?: number | null;
   expected_start_date: string | null;
+  expected_end_date?: string | null;
+  // Dias úteis (sem fins de semana nem feriados), calculados no servidor.
+  work_days_planned?: number | null;
+  work_days_elapsed?: number | null;
+  schedule_status?: "on_track" | "attention" | "late" | null;
   pm_display_name: string | null;
   installer_display_name: string | null;
   team_display_name: string | null;

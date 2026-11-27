@@ -107,6 +107,22 @@ function preferenceFromView(view: ViewState): WorksPreferences {
 
 // Calendário de obras por instalador e equipa (D-072). Todo o estado (janela,
 // zoom, filtros) vive no URL: a vista é partilhável e sobrevive a um refresh.
+// Filtros e preferências de visualização ficam escondidos por omissão (como
+// na página de projetos); cada pessoa abre-os nos botões do topo e a escolha
+// fica guardada neste browser.
+type WorksPanels = { filters: boolean; view: boolean };
+const WORKS_PANELS_KEY = "op_pm.works.panels";
+
+function readWorksPanels(): WorksPanels {
+  try {
+    const raw = JSON.parse(window.localStorage.getItem(WORKS_PANELS_KEY) ?? "null");
+    if (raw && typeof raw === "object") return { filters: raw.filters === true, view: raw.view === true };
+  } catch {
+    // Valor inválido ou sem armazenamento: tudo fechado.
+  }
+  return { filters: false, view: false };
+}
+
 export default function Works() {
   const [params, setParams] = useSearchParams();
   const location = useLocation();
@@ -117,6 +133,18 @@ export default function Works() {
   const { notify } = useToast();
   const accountKey = me?.user_id ?? me?.email ?? "anonymous";
   const [density, setDensity] = useState<WorksDensity>(() => readWorksDensity(accountKey));
+  const [panels, setPanels] = useState<WorksPanels>(readWorksPanels);
+  const togglePanel = (panel: keyof WorksPanels) => {
+    setPanels((current) => {
+      const next = { ...current, [panel]: !current[panel] };
+      try {
+        window.localStorage.setItem(WORKS_PANELS_KEY, JSON.stringify(next));
+      } catch {
+        // Sem armazenamento local: a escolha dura só esta visita.
+      }
+      return next;
+    });
+  };
   useEffect(() => {
     setDensity(readWorksDensity(accountKey));
   }, [accountKey]);
@@ -544,6 +572,7 @@ export default function Works() {
   }, [installers, installerKey]);
 
   const hasFilters = Boolean(pm || lifecycle.length > 0 || installerIds.length > 0 || teamId);
+  const activeFilterCount = [pm, lifecycle.length > 0, installerIds.length > 0, teamId].filter(Boolean).length;
   const clearFilters = () => update({ pm: null, estado: null, inst: null, equipa: null });
   const openProjectOverlay = (projectId: string) => navigate(`/projects/${projectId}`, { state: { backgroundLocation: location } });
   const handleProjectLinkClick = (projectId: string, event: ReactMouseEvent<HTMLAnchorElement>) => {
@@ -557,7 +586,45 @@ export default function Works() {
       <PageHeader
         title="Calendário de obras"
         subtitle="As obras ao longo do tempo, por instalador e equipa. Arraste uma barra para a mover (ou mude de linha para mudar de instalador/equipa) e as pontas para ajustar as datas."
-        actions={<Link className="btn btn--ghost" to="/works/teams"><Icon name="wrench" size={16} /> Ver equipas</Link>}
+        actions={
+          <>
+            <div className="segmented works__header-period" role="group" aria-label="Período">
+              <button type="button" aria-label="Período anterior" onClick={() => update({ from: shiftWindow(zoom, win.from, -1).from })}>
+                <Icon name="chevronLeft" size={16} />
+              </button>
+              <button type="button" onClick={() => update({ from: null })}>Hoje</button>
+              <button type="button" aria-label="Período seguinte" onClick={() => update({ from: shiftWindow(zoom, win.from, 1).from })}>
+                <Icon name="chevronRight" size={16} />
+              </button>
+            </div>
+            <div className="works__panel-toggles" role="group" aria-label="Mostrar ou esconder opções do calendário">
+              <button
+                type="button"
+                className={`btn btn--sm works__panel-toggle${panels.filters ? " is-open" : ""}`}
+                aria-pressed={panels.filters}
+                aria-controls="works-filters-panel"
+                onClick={() => togglePanel("filters")}
+              >
+                <Icon name="list" size={16} /> Filtros
+                {activeFilterCount > 0 && (
+                  <span className="works__panel-count" aria-label={`(${activeFilterCount} ativos)`}>
+                    {activeFilterCount}
+                  </span>
+                )}
+              </button>
+              <button
+                type="button"
+                className={`btn btn--sm works__panel-toggle${panels.view ? " is-open" : ""}`}
+                aria-pressed={panels.view}
+                aria-controls="works-view-panel"
+                onClick={() => togglePanel("view")}
+              >
+                <Icon name="columns" size={16} /> Vista
+              </button>
+            </div>
+            <Link className="btn btn--ghost" to="/works/teams"><Icon name="wrench" size={16} /> Ver equipas</Link>
+          </>
+        }
       />
 
       {(preferenceError || preferenceSaveError) && (
@@ -567,7 +634,8 @@ export default function Works() {
         </div>
       )}
 
-      <section className="works__controls" aria-label="Controlos do calendário de obras">
+      <section className="works__controls" aria-label="Controlos do calendário de obras" hidden={!panels.filters && !panels.view}>
+        <div className="works__panel" id="works-view-panel" hidden={!panels.view}>
         <div className="works__saved-views">
           <div className="field works__saved-view-field">
             <label htmlFor="w-saved-view">Vistas guardadas</label>
@@ -654,20 +722,11 @@ export default function Works() {
               ))}
             </div>
           </div>
-          <div className="field works__period-control">
-            <span className="field__label" id="w-nav-label">Período</span>
-            <div className="segmented" role="group" aria-labelledby="w-nav-label">
-              <button type="button" aria-label="Período anterior" onClick={() => update({ from: shiftWindow(zoom, win.from, -1).from })}>
-                <Icon name="chevronLeft" size={16} />
-              </button>
-              <button type="button" onClick={() => update({ from: null })}>Hoje</button>
-              <button type="button" aria-label="Período seguinte" onClick={() => update({ from: shiftWindow(zoom, win.from, 1).from })}>
-                <Icon name="chevronRight" size={16} />
-              </button>
-            </div>
-          </div>
         </div>
 
+        </div>
+
+        <div className="works__panel" id="works-filters-panel" hidden={!panels.filters}>
         <div className="works__filters" role="search" aria-label="Filtros do calendário de obras">
           <div className="field">
             <label htmlFor="w-pm">PM</label>
@@ -701,18 +760,21 @@ export default function Works() {
           </div>
           <LifecycleMultiSelect id="w-estado" label="Estado da obra" value={lifecycle} onChange={(next) => update({ estado: next })} statuses={statuses} />
         </div>
+        {hasFilters && (
+          <div className="works__filters-actions">
+            <button type="button" className="btn btn--ghost" onClick={clearFilters}>
+              <Icon name="x" size={16} /> Limpar filtros
+            </button>
+          </div>
+        )}
+        </div>
 
-        <div className="works__toolbar-footer">
+        <div className="works__toolbar-footer" hidden={!panels.view}>
           <label className="works__idle-toggle">
             <input type="checkbox" checked={showIdle} onChange={(e) => update({ idle: e.target.checked ? "1" : null })} />
             Mostrar equipas sem obras
           </label>
           <div className="works__toolbar-actions">
-            {hasFilters && (
-              <button type="button" className="btn btn--ghost" onClick={clearFilters}>
-                <Icon name="x" size={16} /> Limpar filtros
-              </button>
-            )}
             <button type="button" className="btn btn--sm btn--ghost" onClick={() => void handleCreateSavedView()} disabled={savedViewsSaving}>
               {savedViewsSaving ? "A guardar…" : "Guardar vista atual como…"}
             </button>

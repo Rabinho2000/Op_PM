@@ -156,3 +156,59 @@ export function subscribeTheme(subscriber: ThemeSubscriber): () => void {
     synchronizeListeners();
   };
 }
+
+// --- Temas de cor (paletas) -----------------------------------------------
+// Cada pessoa escolhe a paleta no painel inicial; fica guardada neste browser
+// e aplica-se como `data-palette` no <html> (tokens em styles/palettes.css).
+// «Floresta» é o tema por omissão (tokens de app.css, sem atributo).
+
+export type PaletteId = "floresta" | "areia" | "ardosia" | "verde" | "contraste";
+
+export interface PaletteOption {
+  id: PaletteId;
+  label: string;
+  description: string;
+  // Amostras para a pré-visualização: fundo, barra lateral, cabeçalho de tabela, ação.
+  light: [string, string, string, string];
+  dark: [string, string, string, string];
+}
+
+export const PALETTES: PaletteOption[] = [
+  { id: "floresta", label: "Floresta", description: "Verde-escuro Solcor na barra lateral e nas tabelas.", light: ["#e4e9e5", "#0f3a25", "#174d32", "#1e7a4b"], dark: ["#080a09", "#000000", "#1c201e", "#5fd393"] },
+  { id: "areia", label: "Areia e carvão", description: "Tons quentes de papel, barra lateral carvão.", light: ["#f1ede4", "#24302a", "#e6dfcf", "#1e7a4b"], dark: ["#110f0d", "#0a0908", "#26231f", "#5fd393"] },
+  { id: "ardosia", label: "Ardósia azul", description: "Estrutura azul-ardósia, verde só nas ações.", light: ["#e6eaf0", "#1c2a38", "#2b3d4f", "#1e7a4b"], dark: ["#080d12", "#05080c", "#1a2530", "#5fd393"] },
+  { id: "verde", label: "Verde Solcor forte", description: "Barra lateral e tabelas no verde da marca.", light: ["#ecf5ef", "#1a6e43", "#1a6e43", "#1e7a4b"], dark: ["#03100a", "#010805", "#0f2c1d", "#3ee08a"] },
+  { id: "contraste", label: "Preto e branco", description: "Neutro de alto contraste, verde só nas ações.", light: ["#ebebeb", "#161616", "#161616", "#1e7a4b"], dark: ["#000000", "#000000", "#1c1c1c", "#5fd393"] },
+];
+
+export const PALETTE_STORAGE_KEY = "op_pm_palette_v1";
+export const DEFAULT_PALETTE: PaletteId = "floresta";
+
+function isPaletteId(value: string | null): value is PaletteId {
+  return PALETTES.some((palette) => palette.id === value);
+}
+
+export function readPalette(): PaletteId {
+  try {
+    const value = window.localStorage.getItem(PALETTE_STORAGE_KEY);
+    return isPaletteId(value) ? value : DEFAULT_PALETTE;
+  } catch {
+    return DEFAULT_PALETTE;
+  }
+}
+
+export function applyPalette(palette: PaletteId): void {
+  if (typeof document === "undefined") return;
+  const root = document.documentElement;
+  if (palette === DEFAULT_PALETTE) delete root.dataset.palette;
+  else root.dataset.palette = palette;
+}
+
+export function setPalette(palette: PaletteId): void {
+  try {
+    window.localStorage.setItem(PALETTE_STORAGE_KEY, palette);
+  } catch {
+    // Sem armazenamento local: o tema dura só esta visita.
+  }
+  applyPalette(palette);
+}

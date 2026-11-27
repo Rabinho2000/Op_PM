@@ -89,9 +89,9 @@ describe("Home (visão geral)", () => {
     Object.values(api).forEach((fn) => fn.mockReset());
     api.getDashboardSummary.mockResolvedValue(makeSummary());
     api.getDashboardWorks.mockResolvedValue({
-      construction: [work("c1", "Obra Sintética em Curso")],
+      construction: [{ ...work("c1", "Obra Sintética em Curso", "2026-11-23"), power_kwp: 22.5, expected_end_date: "2026-12-04", work_days_planned: 10, work_days_elapsed: 5, schedule_status: "on_track" as const }],
       preparation: [
-        work("p1", "Obra Sintética Próxima", "2026-12-04"),
+        { ...work("p1", "Obra Sintética Próxima", "2026-12-04"), expected_end_date: "2026-12-08", work_days_planned: 3 },
         work("p2", "Obra Sintética Distante", "2027-02-01"),
         work("p3", "Obra Sintética Sem Data"),
       ],
@@ -185,6 +185,13 @@ describe("Home (visão geral)", () => {
     expect(screen.queryByRole("link", { name: "Obra Sintética Distante" })).not.toBeInTheDocument();
     expect(screen.queryByRole("link", { name: "Obra Sintética Sem Data" })).not.toBeInTheDocument();
     expect(screen.getByText("A começar nas próximas 2 semanas (1)")).toBeInTheDocument();
+    expect(screen.getByText("22,5 kWp")).toBeInTheDocument();
+    expect(screen.getByText("Início 04/12/2026")).toBeInTheDocument();
+    expect(screen.getByText(/duração prevista 3 dias úteis/)).toBeInTheDocument();
+    expect(screen.getByText("Início 23/11/2026", { exact: false })).toBeInTheDocument();
+    const days = screen.getByText("5 dias úteis em obra / 10 previstos");
+    expect(days).toHaveAttribute("data-schedule", "on_track");
+    expect(screen.queryByText(/Próxima tarefa/)).not.toBeInTheDocument();
   });
 
   it("mostra as deslocações e tarefas da semana do planeamento, sem cancelados", async () => {
