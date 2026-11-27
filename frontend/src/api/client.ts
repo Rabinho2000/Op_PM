@@ -2798,6 +2798,9 @@ export interface CalendarEvent {
   ends_at: string;
   status: string;
   graph_event_id: string | null;
+  // Sincronização com o Outlook: pending | synced | error | cancelled (null se desligada).
+  graph_sync_status?: "pending" | "synced" | "error" | "cancelled" | null;
+  graph_sync_error?: string | null;
   created_at: string;
   project_name: string | null;
   project_url?: string | null;
@@ -2932,6 +2935,8 @@ export const updateCalendarEvent = (
   changes: CalendarEventUpdatePayload,
   scope: CalendarEventMutationScope = "occurrence",
 ) => apiPatch<CalendarEvent>(`/api/planning/events/${id}?scope=${scope}`, changes);
+
+export const syncCalendarEvent = (id: string) => apiPost<CalendarEvent>(`/api/planning/events/${id}/sync`, {});
 
 export const cancelCalendarEvent = (
   id: string,

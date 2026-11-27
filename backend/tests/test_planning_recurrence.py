@@ -1,5 +1,9 @@
 from __future__ import annotations
 
+from fastapi import BackgroundTasks
+
+from app.config import get_settings
+
 import datetime as dt
 import threading
 from zoneinfo import ZoneInfo
@@ -883,13 +887,15 @@ def test_series_mutations_require_visibility_of_every_occurrence(db_session):
 
     for mutate in (
         lambda: update_event_endpoint(
+            background_tasks=BackgroundTasks(),
+            settings=get_settings(),
             event_id=event_id,
             body=CalendarEventUpdate(title="Título que não pode ser divulgado"),
             scope="series",
             db=db_session,
             ctx=scoped_ctx,
         ),
-        lambda: cancel_event_endpoint(event_id=event_id, scope="series", db=db_session, ctx=scoped_ctx),
+        lambda: cancel_event_endpoint(background_tasks=BackgroundTasks(), settings=get_settings(), event_id=event_id, scope="series", db=db_session, ctx=scoped_ctx),
     ):
         try:
             mutate()
@@ -905,6 +911,8 @@ def test_series_mutations_require_visibility_of_every_occurrence(db_session):
     assert db_session.query(CalendarEventAudit).filter_by(series_id=series_id).count() == 2
 
     updated = update_event_endpoint(
+            background_tasks=BackgroundTasks(),
+            settings=get_settings(),
         event_id=event_id,
         body=CalendarEventUpdate(title="Edição autorizada"),
         scope="series",
@@ -920,7 +928,7 @@ def test_series_mutations_require_visibility_of_every_occurrence(db_session):
     assert len(update_audits) == 2
     assert all(audit.field_changes["title"]["new"] == "Edição autorizada" for audit in update_audits)
 
-    cancel_event_endpoint(event_id=event_id, scope="series", db=db_session, ctx=creator_ctx)
+    cancel_event_endpoint(background_tasks=BackgroundTasks(), settings=get_settings(), event_id=event_id, scope="series", db=db_session, ctx=creator_ctx)
     db_session.expire_all()
     assert {
         row.status for row in db_session.query(CalendarEvent).filter_by(series_id=series_id).all()

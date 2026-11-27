@@ -129,6 +129,11 @@ class CalendarEvent(UUIDPk, TimestampMixin, Base):
         String(32), default="rascunho", nullable=False
     )  # rascunho | aprovado | publicado | cancelado
     graph_event_id: Mapped[str | None] = mapped_column(String(256), nullable=True)
+    # Sincronização com o Outlook (app/services/calendar_sync.py):
+    # pending | synced | error | cancelled; nulo quando a sincronização está desligada.
+    graph_sync_status: Mapped[str | None] = mapped_column(String(16), nullable=True)
+    graph_sync_error: Mapped[str | None] = mapped_column(String(500), nullable=True)
+    graph_synced_at: Mapped[dt.datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
     # caminho local do fallback .ics enquanto o Graph não está configurado
     ics_fallback_path: Mapped[str | None] = mapped_column(String(512), nullable=True)
     # Nulos para todos os eventos legados e para eventos únicos. Ocorrências

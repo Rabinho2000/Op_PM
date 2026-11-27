@@ -14,6 +14,7 @@ def test_health_reports_ok_and_integrations_disabled():
     # Fase 0: nenhuma integração real deve estar ativa por omissão.
     assert body["integrations"] == {
         "graph_enabled": False,
+        "calendar_sync": False,
         "clickup_enabled": False,
         "financial_enabled": False,
         "claude_enabled": False,

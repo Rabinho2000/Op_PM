@@ -28,6 +28,8 @@ const api = vi.hoisted(() => ({
   listPeople: vi.fn(),
   listTasks: vi.fn(),
   listHolidays: vi.fn(),
+  getHealth: vi.fn(),
+  syncCalendarEvent: vi.fn(),
 }));
 
 vi.mock("../api/client", async () => {
@@ -105,6 +107,7 @@ beforeEach(() => {
   Object.values(api).forEach((fn) => fn.mockReset());
   api.listCalendarEvents.mockResolvedValue([event()]);
   api.listHolidays.mockResolvedValue([]);
+  api.getHealth.mockResolvedValue({ status: "ok", app_env: "local", database_dialect: "sqlite", integrations: {} });
   api.listProcessCalendarEvents.mockResolvedValue([]);
   api.listPlanningEventCategories.mockResolvedValue(CATEGORIES);
   api.getPlanningPreferences.mockResolvedValue({ view: "month", hide_weekends: false });
@@ -140,6 +143,22 @@ function renderPlanning() {
 }
 
 describe("Planeamento", () => {
+  it("mostra o estado do envio para o Outlook e permite tentar de novo após um erro", async () => {
+    api.getHealth.mockResolvedValue({ status: "ok", app_env: "local", database_dialect: "sqlite", integrations: { calendar_sync: true } });
+    api.listCalendarEvents.mockResolvedValue([event({ graph_sync_status: "error", graph_sync_error: "Graph indisponível" })]);
+    api.syncCalendarEvent.mockResolvedValue(event({ graph_sync_status: "synced", graph_sync_error: null }));
+    renderPlanning();
+
+    expect(await screen.findByText(/enviadas automaticamente para o calendário Outlook/)).toBeInTheDocument();
+    fireEvent.click(await screen.findByRole("button", { name: /^Visita técnica sintética/ }));
+    const dialog = await screen.findByRole("dialog");
+    expect(within(dialog).getByText("Não foi possível enviar")).toBeInTheDocument();
+    expect(within(dialog).getByText("Graph indisponível")).toBeInTheDocument();
+    fireEvent.click(within(dialog).getByRole("button", { name: "Tentar novamente" }));
+    await waitFor(() => expect(api.syncCalendarEvent).toHaveBeenCalledWith("evt-1"));
+    expect(await within(dialog).findByText("Enviado para o calendário dos responsáveis")).toBeInTheDocument();
+  });
+
   it("arrasta um evento para outro dia mantendo a hora e a duração", async () => {
     api.updateCalendarEvent.mockResolvedValue(event());
     renderPlanning();

@@ -182,6 +182,13 @@ class Settings(BaseSettings):
     # Pasta local onde o adapter de fallback grava rascunhos .eml/.ics
     # enquanto o Graph real não estiver configurado.
     graph_fallback_dir: str = Field(default="./data/outbox", alias="GRAPH_FALLBACK_DIR")
+    # Planeamento → calendário Outlook dos responsáveis (convites enviados a
+    # partir desta caixa de correio). Só atua com GRAPH_ENABLED=true.
+    graph_calendar_sync_enabled: bool = Field(default=False, alias="GRAPH_CALENDAR_SYNC_ENABLED")
+    graph_planning_mailbox: str = Field(default="", alias="GRAPH_PLANNING_MAILBOX")
+
+    def calendar_sync_active(self) -> bool:
+        return bool(self.graph_enabled and self.graph_calendar_sync_enabled and self.graph_planning_mailbox.strip())
 
     # --- Caixas de etapas na lista de projetos (process_checkpoints) ---
     # Liga cada caixa a uma etapa do processo, ex.:

@@ -11,6 +11,7 @@ import {
   cancelCalendarEvent,
   createCalendarEvent,
   getPlanningPreferences,
+  getHealth,
   getPlanningProcessOptions,
   Holiday,
   listCalendarEvents,
@@ -19,6 +20,7 @@ import {
   listPlanningEventCategories,
   listProjects,
   listTasks,
+  syncCalendarEvent,
   Person,
   PlanningProcessOption,
   Project,
@@ -1014,6 +1016,44 @@ function CategoryLegend({ categories }: { categories: CalendarEventCategory[] })
   );
 }
 
+const OUTLOOK_STATUS: Record<string, { label: string; tone: Tone }> = {
+  synced: { label: "Enviado para o calendário dos responsáveis", tone: "success" },
+  pending: { label: "A enviar…", tone: "info" },
+  error: { label: "Não foi possível enviar", tone: "danger" },
+  cancelled: { label: "Cancelado no Outlook", tone: "neutral" },
+};
+
+// Estado da sincronização com o Outlook dos responsáveis (só com a ligação ativa).
+function OutlookSyncStatus({ event, onSynced }: { event: CalendarEvent; onSynced: (event: CalendarEvent) => void }) {
+  const { notify } = useToast();
+  const [retrying, setRetrying] = useState(false);
+  const status = event.graph_sync_status ? OUTLOOK_STATUS[event.graph_sync_status] : null;
+  if (!status) return null;
+  async function retry() {
+    setRetrying(true);
+    try {
+      const updated = await syncCalendarEvent(event.id);
+      onSynced(updated);
+      notify(updated.graph_sync_status === "error" ? "O Outlook voltou a recusar o envio." : "Enviado para o Outlook.", updated.graph_sync_status === "error" ? "error" : "success");
+    } catch (reason) {
+      notify(errorMessage(reason, "Não foi possível enviar para o Outlook."), "error");
+    } finally {
+      setRetrying(false);
+    }
+  }
+  return (
+    <span className="planning-outlook-status">
+      <Badge tone={status.tone}>{status.label}</Badge>
+      {event.graph_sync_status === "error" && event.graph_sync_error && <span className="small muted">{event.graph_sync_error}</span>}
+      {(event.graph_sync_status === "error" || event.graph_sync_status === "pending") && event.can_manage && (
+        <button type="button" className="btn btn--sm" onClick={() => void retry()} disabled={retrying}>
+          {retrying ? "A enviar…" : "Tentar novamente"}
+        </button>
+      )}
+    </span>
+  );
+}
+
 function EventDetailModal({
   event,
   people,
@@ -1022,6 +1062,7 @@ function EventDetailModal({
   onEdit,
   onCancel,
   onCancelSeries,
+  onSynced,
 }: {
   event: CalendarEvent;
   people: Person[];
@@ -1030,6 +1071,7 @@ function EventDetailModal({
   onEdit: () => void;
   onCancel: () => void;
   onCancelSeries: () => void;
+  onSynced: (event: CalendarEvent) => void;
 }) {
   const [confirmSeriesCancel, setConfirmSeriesCancel] = useState(false);
   const meta = eventCategoryMeta(event, categories);
@@ -1097,6 +1139,14 @@ function EventDetailModal({
         )}
         <dt>Responsáveis</dt>
         <dd><ParticipantSummary event={event} people={people} /></dd>
+        {event.graph_sync_status && (
+          <>
+            <dt>Outlook</dt>
+            <dd>
+              <OutlookSyncStatus event={event} onSynced={onSynced} />
+            </dd>
+          </>
+        )}
       </dl>
     </Modal>
   );
@@ -1146,6 +1196,16 @@ export default function Planning() {
   const [editingEvent, setEditingEvent] = useState<CalendarEvent | null>(null);
   const [creatingForDate, setCreatingForDate] = useState<string | null>(null);
   const [draggingEvent, setDraggingEvent] = useState<CalendarEvent | null>(null);
+  const [outlookSync, setOutlookSync] = useState(false);
+  useEffect(() => {
+    let cancelled = false;
+    getHealth()
+      .then((health) => !cancelled && setOutlookSync(health.integrations?.calendar_sync === true))
+      .catch(() => undefined);
+    return () => {
+      cancelled = true;
+    };
+  }, []);
   const [dropDay, setDropDay] = useState<string | null>(null);
   const loadSequence = useRef(0);
   // Feriados ativos (os mesmos da página Férias e aniversários) aparecem
@@ -1375,7 +1435,7 @@ export default function Planning() {
     <div className="planning-page">
       <PageHeader
         title="Planeamento"
-        subtitle="Calendário local de marcações manuais — sem sincronização externa."
+        subtitle={outlookSync ? "Marcações enviadas automaticamente para o calendário Outlook dos responsáveis." : "Calendário local de marcações manuais — sem sincronização externa."}
         actions={<button type="button" className="btn btn--primary btn--sm" onClick={() => setCreatingForDate(anchorIso)}><Icon name="plus" size={14} /> Novo evento</button>}
       />
 
@@ -1447,7 +1507,7 @@ export default function Planning() {
         )}
       </Card>
 
-      {detailEvent && <EventDetailModal event={detailEvent} people={people} categories={categories} onClose={() => setDetailEvent(null)} onCancel={() => handleCancel(detailEvent)} onCancelSeries={() => handleCancel(detailEvent, "series")} onEdit={() => { setEditingEvent(detailEvent); setDetailEvent(null); }} />}
+      {detailEvent && <EventDetailModal event={detailEvent} people={people} categories={categories} onSynced={(updated) => { setDetailEvent(updated); loadEvents(); }} onClose={() => setDetailEvent(null)} onCancel={() => handleCancel(detailEvent)} onCancelSeries={() => handleCancel(detailEvent, "series")} onEdit={() => { setEditingEvent(detailEvent); setDetailEvent(null); }} />}
       {(creatingForDate !== null || editingEvent) && <EventModal event={editingEvent} defaultDate={creatingForDate} projects={orderedProjects} people={people} categories={categories} allEvents={events ?? []} projectRequired={projectRequired} onClose={() => { setCreatingForDate(null); setEditingEvent(null); }} onSaved={() => { notify(editingEvent ? "Evento atualizado." : "Evento criado.", "success"); setCreatingForDate(null); setEditingEvent(null); loadEvents(); }} />}
     </div>
   );
