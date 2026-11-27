@@ -27,6 +27,7 @@ const api = vi.hoisted(() => ({
   listProjects: vi.fn(),
   listPeople: vi.fn(),
   listTasks: vi.fn(),
+  listHolidays: vi.fn(),
 }));
 
 vi.mock("../api/client", async () => {
@@ -103,6 +104,7 @@ beforeEach(() => {
   vi.setSystemTime(FIXED_NOW);
   Object.values(api).forEach((fn) => fn.mockReset());
   api.listCalendarEvents.mockResolvedValue([event()]);
+  api.listHolidays.mockResolvedValue([]);
   api.listProcessCalendarEvents.mockResolvedValue([]);
   api.listPlanningEventCategories.mockResolvedValue(CATEGORIES);
   api.getPlanningPreferences.mockResolvedValue({ view: "month", hide_weekends: false });
@@ -132,6 +134,19 @@ function renderPlanning() {
 }
 
 describe("Planeamento", () => {
+  it("mostra automaticamente os feriados do período, mesmo sem eventos", async () => {
+    api.listCalendarEvents.mockResolvedValue([]);
+    api.listHolidays.mockResolvedValue([
+      { id: "h-1", date: "2026-10-05", name: "Implantação da República", scope: "nacional", is_active: true },
+    ]);
+    renderPlanning();
+
+    expect(await screen.findByText("Implantação da República")).toBeInTheDocument();
+    expect(screen.queryByText("Sem eventos neste período com estes filtros.")).not.toBeInTheDocument();
+    const [from, to] = api.listHolidays.mock.calls[0];
+    expect(from <= "2026-10-01" && to >= "2026-10-31").toBe(true);
+  });
+
   it("restaura a vista e o período a partir da preferência mensal do servidor", async () => {
     renderPlanning();
 

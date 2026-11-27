@@ -12,7 +12,9 @@ import {
   createCalendarEvent,
   getPlanningPreferences,
   getPlanningProcessOptions,
+  Holiday,
   listCalendarEvents,
+  listHolidays,
   listPeople,
   listPlanningEventCategories,
   listProjects,
@@ -1031,6 +1033,20 @@ function EventDetailModal({
   );
 }
 
+function HolidayChips({ holidays }: { holidays: Holiday[] | undefined }) {
+  if (!holidays?.length) return null;
+  return (
+    <>
+      {holidays.map((holiday) => (
+        <span key={holiday.id} className="planning-holiday" title={`Feriado ${holiday.scope}: ${holiday.name}`}>
+          <Icon name="flag" size={11} className="planning-holiday__icon" />
+          <span className="planning-holiday__name">{holiday.name}</span>
+        </span>
+      ))}
+    </>
+  );
+}
+
 export default function Planning() {
   const { can } = useSession();
   const { notify } = useToast();
@@ -1061,6 +1077,9 @@ export default function Planning() {
   const [editingEvent, setEditingEvent] = useState<CalendarEvent | null>(null);
   const [creatingForDate, setCreatingForDate] = useState<string | null>(null);
   const loadSequence = useRef(0);
+  // Feriados ativos (os mesmos da página Férias e aniversários) aparecem
+  // automaticamente em todas as vistas, independentemente dos filtros.
+  const [holidays, setHolidays] = useState<Holiday[]>([]);
 
   const range = useMemo(() => getPlanningViewRange(view, anchorIso), [view, anchorIso]);
   const orderedProjects = useMemo(() => sortProjectsNaturally(projects), [projects]);
@@ -1130,6 +1149,22 @@ export default function Planning() {
     loadEvents();
   }, [loadEvents]);
 
+  useEffect(() => {
+    let cancelled = false;
+    listHolidays(range.startIso, range.endIso)
+      .then((result) => !cancelled && setHolidays(result))
+      .catch(() => !cancelled && setHolidays([]));
+    return () => {
+      cancelled = true;
+    };
+  }, [range.startIso, range.endIso]);
+
+  const holidaysByDay = useMemo(() => {
+    const map = new Map<string, Holiday[]>();
+    for (const holiday of holidays) if (holiday.is_active) map.set(holiday.date, [...(map.get(holiday.date) ?? []), holiday]);
+    return map;
+  }, [holidays]);
+
   const filteredEvents = useMemo(() => {
     if (!events) return [];
     return events.filter((event) => {
@@ -1153,8 +1188,8 @@ export default function Planning() {
     return map;
   }, [filteredEvents, range.days]);
   const hasVisibleEvents = useMemo(
-    () => visibleDays.some((day) => (eventsByDay.get(day) ?? []).length > 0),
-    [eventsByDay, visibleDays]
+    () => visibleDays.some((day) => (eventsByDay.get(day) ?? []).length > 0 || holidaysByDay.has(day)),
+    [eventsByDay, holidaysByDay, visibleDays]
   );
 
   async function handleSavePreference() {
@@ -1267,23 +1302,23 @@ export default function Planning() {
       <Card title={rangeTitle} icon="calendar" flush>
         {events === null ? <LoadingState rows={6} /> : !hasVisibleEvents ? <EmptyState compact icon="calendar" title="Sem eventos neste período com estes filtros." /> : view === "list" ? (
           <ul className="list planning-list">
-            {visibleDays.filter((day) => (eventsByDay.get(day) ?? []).length > 0).map((day) => (
+            {visibleDays.filter((day) => (eventsByDay.get(day) ?? []).length > 0 || holidaysByDay.has(day)).map((day) => (
               <li key={day} className="list__item planning-list__day" data-testid="planning-day">
                 <div className="list__title">{formatDayHeaderPt(day)}</div>
-                <div className="planning-list__events">{(eventsByDay.get(day) ?? []).map((event) => <button key={event.id} type="button" className="planning-list__event" onClick={() => setDetailEvent(event)} onKeyDown={(keyboardEvent) => { if (keyboardEvent.key === "Enter") { keyboardEvent.preventDefault(); setDetailEvent(event); } }}><EventChip event={event} categories={categories} people={people} as="span" /><span className="planning-list__meta">{event.project_context_hidden ? "Projeto fora do seu âmbito" : event.project_name ?? "sem projeto"} · {eventCategoryMeta(event, categories).label} · <ParticipantSummary event={event} people={people} /></span></button>)}</div>
+                <div className="planning-list__events"><HolidayChips holidays={holidaysByDay.get(day)} />{(eventsByDay.get(day) ?? []).map((event) => <button key={event.id} type="button" className="planning-list__event" onClick={() => setDetailEvent(event)} onKeyDown={(keyboardEvent) => { if (keyboardEvent.key === "Enter") { keyboardEvent.preventDefault(); setDetailEvent(event); } }}><EventChip event={event} categories={categories} people={people} as="span" /><span className="planning-list__meta">{event.project_context_hidden ? "Projeto fora do seu âmbito" : event.project_name ?? "sem projeto"} · {eventCategoryMeta(event, categories).label} · <ParticipantSummary event={event} people={people} /></span></button>)}</div>
               </li>
             ))}
           </ul>
         ) : view === "week" ? (
           <div className="planning-calendar-grid planning-calendar-grid--week" style={{ gridTemplateColumns: `repeat(${Math.max(visibleDays.length, 1)}, minmax(0, 1fr))` }}>
-            {visibleDays.map((day) => <div key={day} className="planning-calendar-day" data-testid="planning-day"><div className="planning-calendar-day__header"><span>{formatDayHeaderPt(day)}</span><button type="button" className="planning-day-add" aria-label={`Novo evento em ${day}`} onClick={() => setCreatingForDate(day)}><Icon name="plus" size={12} /></button></div><div className="planning-calendar-day__events">{(eventsByDay.get(day) ?? []).map((event) => <EventChip key={event.id} event={event} categories={categories} people={people} onClick={() => setDetailEvent(event)} />)}</div></div>)}
+            {visibleDays.map((day) => <div key={day} className={`planning-calendar-day${holidaysByDay.has(day) ? " planning-calendar-day--holiday" : ""}`} data-testid="planning-day"><div className="planning-calendar-day__header"><span>{formatDayHeaderPt(day)}</span><button type="button" className="planning-day-add" aria-label={`Novo evento em ${day}`} onClick={() => setCreatingForDate(day)}><Icon name="plus" size={12} /></button></div><div className="planning-calendar-day__events"><HolidayChips holidays={holidaysByDay.get(day)} />{(eventsByDay.get(day) ?? []).map((event) => <EventChip key={event.id} event={event} categories={categories} people={people} onClick={() => setDetailEvent(event)} />)}</div></div>)}
           </div>
         ) : (
           <div className="planning-calendar-grid planning-calendar-grid--month" style={{ gridTemplateColumns: `repeat(${hideWeekends ? 5 : 7}, minmax(0, 1fr))` }}>
             {visibleDays.map((day) => {
               const dayEvents = eventsByDay.get(day) ?? [];
               const inMonth = day.slice(0, 7) === anchorIso.slice(0, 7);
-              return <div key={day} className={`planning-calendar-day planning-calendar-day--month${inMonth ? "" : " planning-calendar-day--muted"}`} data-testid="planning-day"><div className="planning-calendar-day__header"><span>{Number(day.slice(8, 10))}</span><button type="button" className="planning-day-add" aria-label={`Novo evento em ${day}`} onClick={() => setCreatingForDate(day)}><Icon name="plus" size={12} /></button></div>{dayEvents.slice(0, 3).map((event) => <EventChip key={event.id} event={event} categories={categories} people={people} onClick={() => setDetailEvent(event)} />)}{dayEvents.length > 3 && <div className="planning-calendar-day__more">+{dayEvents.length - 3} mais</div>}</div>;
+              return <div key={day} className={`planning-calendar-day planning-calendar-day--month${inMonth ? "" : " planning-calendar-day--muted"}${holidaysByDay.has(day) ? " planning-calendar-day--holiday" : ""}`} data-testid="planning-day"><div className="planning-calendar-day__header"><span>{Number(day.slice(8, 10))}</span><button type="button" className="planning-day-add" aria-label={`Novo evento em ${day}`} onClick={() => setCreatingForDate(day)}><Icon name="plus" size={12} /></button></div><HolidayChips holidays={holidaysByDay.get(day)} />{dayEvents.slice(0, 3).map((event) => <EventChip key={event.id} event={event} categories={categories} people={people} onClick={() => setDetailEvent(event)} />)}{dayEvents.length > 3 && <div className="planning-calendar-day__more">+{dayEvents.length - 3} mais</div>}</div>;
             })}
           </div>
         )}

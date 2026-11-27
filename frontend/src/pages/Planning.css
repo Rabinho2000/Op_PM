@@ -598,3 +598,30 @@
     min-width: 0;
   }
 }
+
+/* Feriados (vindos da lista de feriados ativos) */
+.planning-calendar-day--holiday {
+  background: color-mix(in srgb, var(--info) 7%, var(--surface));
+}
+.planning-holiday {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  min-width: 0;
+  padding: 2px 6px;
+  border-left: 3px solid var(--info);
+  border-radius: 4px;
+  background: var(--info-soft);
+  color: var(--info);
+  font-size: 0.74rem;
+  font-weight: 600;
+}
+.planning-holiday__icon {
+  flex-shrink: 0;
+}
+.planning-holiday__name {
+  min-width: 0;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
