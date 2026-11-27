@@ -40,7 +40,7 @@ class DashboardWidget(BaseModel):
     settings: dict[str, str | int | bool] = Field(default_factory=dict, max_length=10)
 
     @model_validator(mode="after")
-    def _chart_reference(self) -> "DashboardWidget":
+    def _chart_reference(self) -> DashboardWidget:
         if (self.kind == "goal_chart") != (self.chart_id is not None):
             raise ValueError("Só os gráficos de metas (goal_chart) indicam chart_id, e indicam-no sempre.")
         return self
@@ -56,7 +56,7 @@ class DashboardWrite(BaseModel):
     widgets: list[DashboardWidget] = Field(max_length=60)
 
     @model_validator(mode="after")
-    def _unique_ids(self) -> "DashboardWrite":
+    def _unique_ids(self) -> DashboardWrite:
         ids = [widget.id for widget in self.widgets]
         if len(ids) != len(set(ids)):
             raise ValueError("Cada elemento do painel precisa de um identificador único.")

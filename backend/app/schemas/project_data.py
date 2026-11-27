@@ -120,7 +120,7 @@ class ProjectCommunicationDataRead(BaseModel):
     updated_at: dt.datetime | None = None
 
     @classmethod
-    def from_model(cls, data) -> "ProjectCommunicationDataRead":
+    def from_model(cls, data) -> ProjectCommunicationDataRead:
         return cls(
             project_id=data.project_id,
             communication_status=data.communication_status,
