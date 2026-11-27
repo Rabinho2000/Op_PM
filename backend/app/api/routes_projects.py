@@ -608,8 +608,12 @@ def update_team_assignment_endpoint(
     if assignment is None:
         raise HTTPException(status_code=404, detail="Afectação não encontrada.")
     try:
+        changes = body.model_dump(exclude_unset=True)
+        sync_window = bool(changes.pop("sync_project_window", False))
+        if not changes:
+            raise AssignmentError("Indique pelo menos um campo a alterar.")
         result = update_project_assignment(
-            db, project=project, assignment=assignment, changes=body.model_dump(exclude_unset=True), ctx=ctx
+            db, project=project, assignment=assignment, changes=changes, ctx=ctx, sync_project_window=sync_window
         )
     except AssignmentError as exc:
         raise HTTPException(status_code=400, detail=str(exc))

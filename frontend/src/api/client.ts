@@ -651,6 +651,8 @@ export interface TeamAssignmentUpdate {
   start_date?: string;
   end_date?: string;
   note?: string;
+  // Calendário de obras: ajusta também o início/fim de obra do projeto.
+  sync_project_window?: boolean;
 }
 
 export const listTeamAssignments = (projectId: string) =>

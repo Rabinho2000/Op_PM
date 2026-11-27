@@ -17,6 +17,7 @@ const {
   listPeople,
   getLifecycleStatuses,
   updateProjectWorkPlan,
+  updateTeamAssignment,
   getWorksPreferences,
   updateWorksPreferences,
   listSavedWorksViews,
@@ -26,6 +27,7 @@ const {
   deleteSavedWorksView,
 } = vi.hoisted(() => ({
   updateProjectWorkPlan: vi.fn(),
+  updateTeamAssignment: vi.fn(),
   getWorksCalendar: vi.fn(),
   listInstallers: vi.fn(),
   listPeople: vi.fn(),
@@ -48,6 +50,7 @@ vi.mock("../api/client", async () => {
     listPeople,
     getLifecycleStatuses,
     updateProjectWorkPlan,
+    updateTeamAssignment,
     getWorksPreferences,
     updateWorksPreferences,
     listSavedWorksViews,
@@ -1231,7 +1234,7 @@ describe("Works (calendário de obras)", () => {
       expect(screen.queryByRole("button", { name: "Anular" })).toBeNull();
     });
 
-    it("mostra uma barra por afectação sem enviar a edição legada da obra", async () => {
+    it("mostra uma barra por afectação e arrastá-la grava a afectação e a janela da obra", async () => {
       const today = todayIsoLisbon();
       getWorksCalendar.mockResolvedValue(
         calendar([
@@ -1259,11 +1262,21 @@ describe("Works (calendário de obras)", () => {
       const bars = await screen.findAllByRole("link", { name: /Obra com duas equipas/ });
       expect(bars).toHaveLength(2);
       expect(new Set(bars.map((bar) => bar.getAttribute("data-entry-key")))).toEqual(new Set(["assignment-a", "assignment-b"]));
-      expect(bars[0]).not.toHaveClass("works__bar--draggable");
+      const barA = bars.find((bar) => bar.getAttribute("data-entry-key") === "assignment-a")!;
+      expect(barA).toHaveClass("works__bar--draggable");
 
-      fireEvent.pointerDown(bars[0], { button: 0, clientX: 100, clientY: 0, pointerId: 1 });
-      fireEvent.pointerMove(bars[0], { clientX: 130, clientY: 0, pointerId: 1 });
-      fireEvent.pointerUp(bars[0], { clientX: 130, clientY: 0, pointerId: 1 });
+      updateTeamAssignment.mockResolvedValue({});
+      fireEvent.pointerDown(barA, { button: 0, clientX: 100, clientY: 0, pointerId: 1 });
+      fireEvent.pointerMove(barA, { clientX: 100 + 12, clientY: 0, pointerId: 1 });
+      fireEvent.pointerUp(barA, { clientX: 100 + 12, clientY: 0, pointerId: 1 });
+
+      await waitFor(() =>
+        expect(updateTeamAssignment).toHaveBeenCalledWith("same-project", "assignment-a", {
+          start_date: addDays(today, 2),
+          end_date: addDays(today, 3),
+          sync_project_window: true,
+        })
+      );
       expect(updateProjectWorkPlan).not.toHaveBeenCalled();
     });
   });

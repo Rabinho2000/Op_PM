@@ -900,3 +900,42 @@ def test_postgres_same_assignment_patch_audit_old_values_follow_serialized_row(m
             cleanup.commit()
         finally:
             cleanup.close()
+
+
+def test_dragging_assignment_in_works_calendar_updates_project_window(api_client, db_session):
+    project = _make_assignable(api_client, db_session)
+    team_one = _team(db_session, ALFA, "Equipa 1")
+    team_two = _team(db_session, ALFA, "Equipa 2")
+    first = _assign(api_client, project, team_one, dt.date(2034, 1, 10), dt.date(2034, 1, 13)).json()
+    _assign(api_client, project, team_two, dt.date(2034, 1, 14), dt.date(2034, 1, 20))
+
+    # Sem sincronizar: só a afectação muda (comportamento do cartão de equipas).
+    plain = api_client.patch(
+        f"/api/projects/{project.id}/team-assignments/{first['id']}",
+        json={"start_date": "2034-01-08", "end_date": "2034-01-13"},
+        headers=_h(CHEFE),
+    )
+    assert plain.status_code == 200, plain.text
+    db_session.refresh(project)
+    assert project.work_start_date == dt.date(2034, 1, 10)
+
+    # Arrastar no calendário: a janela da obra passa a cobrir as afectações.
+    moved = api_client.patch(
+        f"/api/projects/{project.id}/team-assignments/{first['id']}",
+        json={"start_date": "2034-01-05", "end_date": "2034-01-09", "sync_project_window": True},
+        headers=_h(CHEFE),
+    )
+    assert moved.status_code == 200, moved.text
+    assert moved.json()["warning"] is None
+    db_session.refresh(project)
+    assert (project.work_start_date, project.work_end_date) == (dt.date(2034, 1, 5), dt.date(2034, 1, 20))
+    assert project.work_dates_estimated is False
+    history = db_session.query(ProjectHistory).filter(ProjectHistory.project_id == project.id).all()
+    assert any(entry.field_name == "work_start_date" and entry.new_value == "2034-01-05" for entry in history)
+
+    only_flag = api_client.patch(
+        f"/api/projects/{project.id}/team-assignments/{first['id']}",
+        json={"sync_project_window": True},
+        headers=_h(CHEFE),
+    )
+    assert only_flag.status_code == 400

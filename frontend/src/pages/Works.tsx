@@ -15,6 +15,7 @@ import {
   Person,
   SavedWorksView,
   updateProjectWorkPlan,
+  updateTeamAssignment,
   WorkItem,
   WorkPlanInput,
   WorksCalendar,
@@ -413,9 +414,55 @@ export default function Works() {
     }
   }, [data]);
 
+  // Obra com afectação de equipa: mover/esticar grava as datas da afectação e
+  // ajusta logo o início/fim de obra do projeto. Mudar de linha só muda de
+  // equipa dentro do mesmo instalador (mudar de instalador faz-se no projeto).
+  async function changeAssignment(work: WorkItem, assignmentId: string, changes: WorkPlanInput) {
+    const update: { start_date?: string; end_date?: string; team_id?: string; sync_project_window: boolean } = { sync_project_window: true };
+    if (changes.work_start_date && changes.work_end_date) {
+      update.start_date = changes.work_start_date;
+      update.end_date = changes.work_end_date;
+    }
+    if ("installer_id" in changes) {
+      if (changes.installer_id !== work.installer_id || !changes.installer_team_id) {
+        notify("Para mudar de instalador, altere o instalador no projeto.", "error");
+        setReloadKey((k) => k + 1);
+        return;
+      }
+      if (changes.installer_team_id !== work.team_id) update.team_id = changes.installer_team_id;
+    }
+    if (!update.start_date && !update.team_id) return;
+    const undo: typeof update = { sync_project_window: true };
+    if (update.start_date) {
+      undo.start_date = work.assignment_start_date ?? work.work_start_date;
+      undo.end_date = work.assignment_end_date ?? work.work_end_date;
+    }
+    if (update.team_id && work.team_id) undo.team_id = work.team_id;
+    try {
+      await updateTeamAssignment(work.project_id, assignmentId, update);
+      setReloadKey((k) => k + 1);
+      notify(`Obra «${work.name}» atualizada (datas de obra do projeto ajustadas).`, "success", {
+        label: "Anular",
+        onClick: () => {
+          updateTeamAssignment(work.project_id, assignmentId, undo)
+            .then(() => notify("Alteração anulada."))
+            .catch((e) => notify(errorMessage(e, "Não foi possível anular."), "error"))
+            .finally(() => setReloadKey((k) => k + 1));
+        },
+      });
+    } catch (e) {
+      notify(errorMessage(e, "Não foi possível gravar a alteração."), "error");
+      setReloadKey((k) => k + 1);
+    }
+  }
+
   // Arrastar/redimensionar uma obra: grava logo e oferece "Anular", que repõe os valores
   // anteriores (o servidor confirma as datas ao gravar, por isso a anulação também as confirma).
   async function changePlan(work: WorkItem, changes: WorkPlanInput) {
+    if (work.assignment_id) {
+      await changeAssignment(work, work.assignment_id, changes);
+      return;
+    }
     const undo: WorkPlanInput = {};
     if ("work_start_date" in changes) {
       undo.work_start_date = work.work_start_date;

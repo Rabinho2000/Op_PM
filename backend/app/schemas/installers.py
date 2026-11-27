@@ -148,6 +148,9 @@ class TeamAssignmentUpdate(BaseModel):
     start_date: dt.date | None = None
     end_date: dt.date | None = None
     note: str | None = Field(default=None, max_length=4000)
+    # Calendário de obras: ao arrastar uma afectação, a janela da obra (início e
+    # fim de obra do projeto) passa a cobrir todas as afectações do projeto.
+    sync_project_window: bool = False
 
     @model_validator(mode="before")
     @classmethod
