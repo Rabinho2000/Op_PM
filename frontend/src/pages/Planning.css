@@ -629,3 +629,22 @@
   overflow: hidden;
   text-overflow: ellipsis;
 }
+
+/* Data + hora (24h) no formulário de evento. */
+.planning-datetime {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 96px;
+  gap: 6px;
+}
+
+/* Arrastar eventos entre dias. */
+.planning-event-chip--draggable {
+  cursor: grab;
+}
+.planning-event-chip--draggable:active {
+  cursor: grabbing;
+}
+.planning-calendar-day--drop {
+  background: color-mix(in srgb, var(--brand) 12%, var(--surface));
+  box-shadow: inset 0 0 0 2px var(--brand);
+}

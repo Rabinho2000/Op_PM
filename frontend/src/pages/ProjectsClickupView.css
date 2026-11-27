@@ -612,3 +612,30 @@ button.cu-pay__dot:disabled {
     max-width: 260px;
   }
 }
+
+/* Ação «Apagar projeto» na linha: discreta, aparece ao passar o rato. */
+.cu-row-action {
+  margin-left: auto;
+  width: 24px;
+  height: 24px;
+  flex-shrink: 0;
+  border: 1px solid transparent;
+  border-radius: 6px;
+  background: none;
+  color: var(--danger);
+  font-size: 1rem;
+  line-height: 1;
+  cursor: pointer;
+  opacity: 0;
+}
+.cu-row:hover .cu-row-action,
+.cu-row-action:focus-visible {
+  opacity: 1;
+}
+.cu-row-action:hover {
+  border-color: var(--danger-border);
+  background: var(--danger-soft);
+}
+@media (hover: none) {
+  .cu-row-action { opacity: 1; }
+}

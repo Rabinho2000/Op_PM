@@ -44,12 +44,13 @@ from app.security.perm import Perm
 # Catálogo fechado: os códigos são estáveis e independentes dos títulos do
 # Processo. Labels/cores são metadados de apresentação, não permissões.
 CALENDAR_EVENT_CATEGORIES: dict[str, tuple[str, str]] = {
+    # Uma cor bem distinta por tipo, para se reconhecer no calendário.
     "meeting": ("Reunião", "#2563eb"),
-    "technical_visit": ("Visita técnica", "#0e7490"),
+    "technical_visit": ("Visita técnica", "#0891b2"),
     "commissioning": ("Comissionamento", "#7c3aed"),
-    "final_inspection": ("Inspeção final", "#15803d"),
-    "pending": ("Pendência", "#b45309"),
-    "work": ("Obra", "#475569"),
+    "final_inspection": ("Inspeção final", "#16a34a"),
+    "pending": ("Pendência", "#ca8a04"),
+    "work": ("Obra", "#c2410c"),
     "other": ("Outro", "#64748b"),
 }
 CALENDAR_EVENT_CATEGORY_CODES = frozenset(CALENDAR_EVENT_CATEGORIES)

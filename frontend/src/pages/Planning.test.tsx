@@ -9,7 +9,7 @@ import type {
 } from "../api/client";
 import { makeMe, makeProject } from "../test/fixtures";
 import { renderWithProviders } from "../test/render";
-import { lisbonWallClockToIso, todayIsoLisbon } from "../utils/dates";
+import { addDaysIso, lisbonWallClockToIso, todayIsoLisbon } from "../utils/dates";
 import { personHue } from "../utils/personColor";
 import Planning, { eventAssignees } from "./Planning";
 import type { Perm } from "../generated/permissions";
@@ -129,11 +129,45 @@ afterEach(() => {
 
 const permissions: Perm[] = ["calendar.view", "calendar.manage", "project.view_all", "task.view_all"];
 
+// Data e hora (24h) são dois campos: data + lista de horas.
+function setDateTime(container: HTMLElement, dateLabel: string, timeLabel: string, value: string) {
+  fireEvent.change(within(container).getByLabelText(dateLabel), { target: { value: value.slice(0, 10) } });
+  fireEvent.change(within(container).getByLabelText(timeLabel), { target: { value: value.slice(11, 16) } });
+}
+
 function renderPlanning() {
   return renderWithProviders(<Planning />, { me: makeMe({ permissions }) });
 }
 
 describe("Planeamento", () => {
+  it("arrasta um evento para outro dia mantendo a hora e a duração", async () => {
+    api.updateCalendarEvent.mockResolvedValue(event());
+    renderPlanning();
+    const chip = await screen.findByRole("button", { name: /^Visita técnica sintética/ });
+    expect(chip).toHaveAttribute("draggable", "true");
+
+    const target = addDaysIso(TODAY, 2);
+    const cell = screen.getByRole("button", { name: `Novo evento em ${target}` }).closest("[data-testid='planning-day']")!;
+    const dataTransfer = { setData: vi.fn(), effectAllowed: "", dropEffect: "" };
+    fireEvent.dragStart(chip, { dataTransfer });
+    fireEvent.dragOver(cell, { dataTransfer });
+    fireEvent.drop(cell, { dataTransfer });
+
+    await waitFor(() =>
+      expect(api.updateCalendarEvent).toHaveBeenCalledWith("evt-1", {
+        starts_at: lisbonWallClockToIso(`${target}T09:00`),
+        ends_at: lisbonWallClockToIso(`${target}T10:00`),
+      })
+    );
+  });
+
+  it("não deixa arrastar eventos do Processo nem sem permissão", async () => {
+    api.listCalendarEvents.mockResolvedValue([event({ can_manage: false })]);
+    renderPlanning();
+    const chip = await screen.findByRole("button", { name: /^Visita técnica sintética/ });
+    expect(chip).toHaveAttribute("draggable", "false");
+  });
+
   it("mostra todos os eventos de um dia na vista mensal, sem esconder nenhum", async () => {
     api.listCalendarEvents.mockResolvedValue(
       Array.from({ length: 6 }, (_, index) => event({ id: `evt-${index}`, title: `Tarefa sintética ${index + 1}` }))
@@ -333,8 +367,8 @@ describe("Planeamento", () => {
 
     fireEvent.change(within(dialog).getByLabelText("Título *"), { target: { value: "Reunião com equipa" } });
     fireEvent.change(within(dialog).getByLabelText("Categoria"), { target: { value: "meeting" } });
-    fireEvent.change(within(dialog).getByLabelText("Início *"), { target: { value: `${TODAY}T14:00` } });
-    fireEvent.change(within(dialog).getByLabelText("Fim *"), { target: { value: `${TODAY}T15:00` } });
+    setDateTime(dialog, "Início *", "Hora de início", `${TODAY}T14:00`);
+    setDateTime(dialog, "Fim *", "Hora de fim", `${TODAY}T15:00`);
     fireEvent.click(within(dialog).getByLabelText("PM Sintético Um"));
     fireEvent.click(within(dialog).getByLabelText("Pessoa Dois"));
     fireEvent.change(within(dialog).getByLabelText("Etapa do Processo"), { target: { value: "stage-1" } });
@@ -454,8 +488,8 @@ describe("Planeamento", () => {
     fireEvent.click(screen.getByRole("button", { name: /^novo evento$/i }));
     const dialog = await screen.findByRole("dialog");
     fireEvent.change(within(dialog).getByLabelText("Título *"), { target: { value: "Conflito sintético" } });
-    fireEvent.change(within(dialog).getByLabelText("Início *"), { target: { value: `${TODAY}T09:30` } });
-    fireEvent.change(within(dialog).getByLabelText("Fim *"), { target: { value: `${TODAY}T10:30` } });
+    setDateTime(dialog, "Início *", "Hora de início", `${TODAY}T09:30`);
+    setDateTime(dialog, "Fim *", "Hora de fim", `${TODAY}T10:30`);
     fireEvent.click(within(dialog).getByLabelText("Pessoa Dois"));
 
     expect(within(dialog).getByText(/Sobreposição de horário/)).toBeInTheDocument();
@@ -560,8 +594,8 @@ describe("Planeamento", () => {
     fireEvent.click(screen.getByRole("button", { name: /^novo evento$/i }));
     const dialog = await screen.findByRole("dialog");
     fireEvent.change(within(dialog).getByLabelText("Título *"), { target: { value: "Evento interno" } });
-    fireEvent.change(within(dialog).getByLabelText("Início *"), { target: { value: `${TODAY}T14:00` } });
-    fireEvent.change(within(dialog).getByLabelText("Fim *"), { target: { value: `${TODAY}T15:00` } });
+    setDateTime(dialog, "Início *", "Hora de início", `${TODAY}T14:00`);
+    setDateTime(dialog, "Fim *", "Hora de fim", `${TODAY}T15:00`);
     api.createCalendarEvent.mockResolvedValue(event({ id: "evt-projectless", project_id: null, project_name: null, project_url: null }));
     fireEvent.click(within(dialog).getByRole("button", { name: /^guardar$/i }));
     await waitFor(() => expect(api.createCalendarEvent).toHaveBeenCalledWith(expect.objectContaining({ project_id: null })));
@@ -578,8 +612,8 @@ describe("Planeamento", () => {
       fireEvent.click(screen.getByRole("button", { name: /^novo evento$/i }));
       const dialog = await screen.findByRole("dialog");
       fireEvent.change(within(dialog).getByLabelText("Título *"), { target: { value: "Evento com offset" } });
-      fireEvent.change(within(dialog).getByLabelText("Início *"), { target: { value: `${day}T09:00` } });
-      fireEvent.change(within(dialog).getByLabelText("Fim *"), { target: { value: `${day}T10:30` } });
+      setDateTime(dialog, "Início *", "Hora de início", `${day}T09:00`);
+      setDateTime(dialog, "Fim *", "Hora de fim", `${day}T10:30`);
       api.createCalendarEvent.mockResolvedValue(event({ id: `evt-${day}` }));
       fireEvent.click(within(dialog).getByRole("button", { name: /^guardar$/i }));
       await waitFor(() =>
@@ -612,8 +646,8 @@ describe("Planeamento", () => {
     const expectedEndsAt = lisbonWallClockToIso(newEndsAt);
     expect(expectedStartsAt).toMatch(/Z$/);
     expect(expectedEndsAt).toMatch(/Z$/);
-    fireEvent.change(within(editDialog).getByLabelText("Início *"), { target: { value: newStartsAt } });
-    fireEvent.change(within(editDialog).getByLabelText("Fim *"), { target: { value: newEndsAt } });
+    setDateTime(editDialog, "Início *", "Hora de início", newStartsAt);
+    setDateTime(editDialog, "Fim *", "Hora de fim", newEndsAt);
 
     api.updateCalendarEvent.mockResolvedValue(event({
       id: "evt-reschedule",

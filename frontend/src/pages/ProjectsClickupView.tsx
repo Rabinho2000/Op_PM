@@ -1,10 +1,10 @@
 import { ReactNode } from "react";
 import { Link } from "react-router-dom";
 import type { Installer, LifecycleStatus, Person, ProcessCheckpoint, ProcessCheckpointKey, Project } from "../api/client";
-import type { ProjectListColumn } from "../api/projectListViews";
+import type { ProjectListColumn, ProjectListConfig } from "../api/projectListViews";
 import type { ProjectLifecycleGroup } from "../utils/projectGrouping";
 import { PROJECT_LIST_COLUMN_LABELS } from "../utils/projectListConfig";
-import { CheckpointBox, InstallerPicker, PaymentDots, PmPicker, StatusDot, toneOf } from "./ProjectsClickupControls";
+import { Avatar, CheckpointBox, InstallerPicker, PaymentDots, PmPicker, StatusDot, toneOf } from "./ProjectsClickupControls";
 import "./ProjectsClickupView.css";
 
 // Vista experimental «ClickUp»: a mesma lista (filtros, ordenação, colunas e
@@ -61,7 +61,13 @@ export interface ClickupViewProps {
   onProjectChanged: (project: Project) => void;
   /** Desenho clássico de uma célula, usado nas colunas sem versão compacta. */
   renderFallback: (column: ProjectListColumn, project: Project) => ReactNode;
+  /** Opções de linha da vista (ações, etiquetas de aviso, controlos editáveis). */
+  rowOptions?: ProjectListConfig["row_options"];
+  /** Apagar projeto (só aparece com can_delete e as ações na linha ligadas). */
+  onDelete?: (project: Project) => void;
 }
+
+const DEFAULT_ROW_OPTIONS = { show_row_actions: true, show_warning_tags: true, inline_controls: true };
 
 export default function ProjectsClickupView({
   groups,
@@ -76,7 +82,10 @@ export default function ProjectsClickupView({
   checkpoints,
   onProjectChanged,
   renderFallback,
+  rowOptions = DEFAULT_ROW_OPTIONS,
+  onDelete,
 }: ClickupViewProps) {
+  const inline = rowOptions.inline_controls;
   const checkpointByKey = new Map(checkpoints.map((checkpoint) => [checkpoint.key, checkpoint]));
   // O estado é o agrupamento — a coluna repetiria a etiqueta do grupo.
   const dataColumns = columns.filter((column) => column !== "project" && column !== "lifecycle");
@@ -84,7 +93,7 @@ export default function ProjectsClickupView({
   function cell(column: ProjectListColumn, project: Project): ReactNode {
     switch (column) {
       case "pm":
-        return <PmPicker project={project} people={people} onChanged={onProjectChanged} />;
+        return inline ? <PmPicker project={project} people={people} onChanged={onProjectChanged} /> : <Avatar name={project.pm_display_name} />;
       case "payments":
         return <PaymentDots project={project} onChanged={onProjectChanged} />;
       case "progress": {
@@ -120,6 +129,7 @@ export default function ProjectsClickupView({
         );
       }
       case "warnings": {
+        if (!rowOptions.show_warning_tags) return <Empty />;
         const tags = [
           ...(project.photos_pending_warning ? [{ label: "Fotos pendentes", warn: true }] : []),
           ...missingLabels(project).map((label) => ({ label, warn: false })),
@@ -159,7 +169,7 @@ export default function ProjectsClickupView({
   }
 
   return (
-    <div className="cu-list" role="region" aria-label="Lista de projetos (vista ClickUp)" tabIndex={0}>
+    <div className="cu-list" role="region" aria-label="Lista de projetos" tabIndex={0}>
       <table className="cu-table">
         <caption className="sr-only">Lista de projetos</caption>
         <thead>
@@ -190,7 +200,7 @@ export default function ProjectsClickupView({
                     className="cu-group__toggle"
                     aria-expanded={expanded}
                     aria-controls={bodyId}
-                    aria-label={`${expanded ? "Recolher" : "Expandir"} grupo ${group.label} (${group.projects.length})`}
+                    aria-label={`${expanded ? "Recolher" : "Expandir"} grupo ${group.label} (${group.projects.length} projeto${group.projects.length === 1 ? "" : "s"})`}
                     onClick={() => onToggleGroup(group.key)}
                   >
                     <span className={`cu-chevron${expanded ? "" : " cu-chevron--closed"}`} aria-hidden="true">▾</span>
@@ -207,11 +217,27 @@ export default function ProjectsClickupView({
                   <tr key={project.id} className={`cu-row${project.is_active ? "" : " cu-row--inactive"}`}>
                     <td className="cu-col-name">
                       <span className="cu-name">
-                        <StatusDot project={project} statuses={statuses} fallbackLabel={group.label} onChanged={onProjectChanged} />
+                        <StatusDot
+                          project={inline ? project : { ...project, can_change_status: false }}
+                          statuses={statuses}
+                          fallbackLabel={group.label}
+                          onChanged={onProjectChanged}
+                        />
                         <Link to={`/projects/${project.id}`} state={{ from: origin }} className="cu-name__link" title={project.name}>
                           {project.name}
                         </Link>
                         {!project.is_active && <span className="cu-tag">Inativo</span>}
+                        {rowOptions.show_row_actions && project.can_delete === true && onDelete && (
+                          <button
+                            type="button"
+                            className="cu-row-action"
+                            aria-label="Apagar projeto"
+                            title={`Apagar ${project.name}`}
+                            onClick={() => onDelete(project)}
+                          >
+                            ×
+                          </button>
+                        )}
                       </span>
                     </td>
                     {dataColumns.map((column) => (

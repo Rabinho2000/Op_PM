@@ -58,14 +58,14 @@ import { errorDetail } from "../utils/errors";
 type ActiveFilter = ProjectListFilters["active"];
 type Filters = ProjectListFilters;
 
-type ListLayout = "classic" | "clickup";
-const LAYOUT_STORAGE_KEY = "op_pm.projects.layout";
+// Ordem dos grupos de estado: normal (On hold → Certificado final) ou inversa.
+const STATUS_ORDER_STORAGE_KEY = "op_pm.projects.status_order";
 
-function readStoredLayout(): ListLayout {
+function readStatusOrderReversed(): boolean {
   try {
-    return window.localStorage.getItem(LAYOUT_STORAGE_KEY) === "clickup" ? "clickup" : "classic";
+    return window.localStorage.getItem(STATUS_ORDER_STORAGE_KEY) === "desc";
   } catch {
-    return "classic";
+    return false;
   }
 }
 
@@ -531,15 +531,16 @@ export default function ProjectsList() {
   const [error, setError] = useState<string | null>(null);
   const [reloadKey, setReloadKey] = useState(0);
   const [collapsedGroups, setCollapsedGroups] = useState<Set<string>>(() => new Set());
-  const [layout, setLayoutState] = useState<ListLayout>(readStoredLayout);
-  const setLayout = (next: ListLayout) => {
-    setLayoutState(next);
+  const [statusOrderReversed, setStatusOrderReversedState] = useState(readStatusOrderReversed);
+  const setStatusOrderReversed = (reversed: boolean) => {
+    setStatusOrderReversedState(reversed);
     try {
-      window.localStorage.setItem(LAYOUT_STORAGE_KEY, next);
+      window.localStorage.setItem(STATUS_ORDER_STORAGE_KEY, reversed ? "desc" : "asc");
     } catch {
-      // Sem armazenamento local (modo privado): a escolha dura só esta visita.
+      // Sem armazenamento local: a escolha dura só esta visita.
     }
   };
+
   const [panels, setPanels] = useState<TopPanels>(readStoredPanels);
   const togglePanel = (panel: TopPanel) => {
     setPanels((current) => {
@@ -711,10 +712,16 @@ export default function ProjectsList() {
     (lifecycleViewState !== "in_progress" ? 1 : 0);
   const resetFilters = () => updateFilters(defaultFilters);
   const today = todayIsoLisbon();
-  const groups = useMemo(
-    () => groupProjectsByLifecycle(projects ?? [], lifecycleStatuses).map((group) => ({ ...group, projects: sortProjects(group.projects, config.sort_by, config.sort_direction) })),
-    [projects, lifecycleStatuses, config.sort_by, config.sort_direction]
-  );
+  const groups = useMemo(() => {
+    const ordered = groupProjectsByLifecycle(projects ?? [], lifecycleStatuses).map((group) => ({
+      ...group,
+      projects: sortProjects(group.projects, config.sort_by, config.sort_direction),
+    }));
+    if (!statusOrderReversed) return ordered;
+    // Inversa: de Certificado final para On hold; «Sem estado» fica no fim.
+    const withStatus = ordered.filter((group) => group.status !== null).reverse();
+    return [...withStatus, ...ordered.filter((group) => group.status === null)];
+  }, [projects, lifecycleStatuses, config.sort_by, config.sort_direction, statusOrderReversed]);
   const allGroupsExpanded = groups.length > 0 && groups.every((group) => !collapsedGroups.has(group.key));
   const toggleGroup = (key: string) =>
     setCollapsedGroups((current) => {
@@ -1026,6 +1033,18 @@ export default function ProjectsList() {
             <option value="desc">Descendente</option>
           </select>
         </div>
+        <div className="field">
+          <label htmlFor="project-list-status-order">Ordem dos estados</label>
+          <select
+            id="project-list-status-order"
+            className="select"
+            value={statusOrderReversed ? "desc" : "asc"}
+            onChange={(event) => setStatusOrderReversed(event.target.value === "desc")}
+          >
+            <option value="asc">On hold → Certificado final</option>
+            <option value="desc">Certificado final → On hold</option>
+          </select>
+        </div>
         <div className="field projects-list__saved-view-field">
           <label htmlFor="project-list-saved-view">Vistas pessoais</label>
           <select
@@ -1111,26 +1130,17 @@ export default function ProjectsList() {
             </div>
             <div className="projects-list__group-toolbar" role="toolbar" aria-label="Grupos de projetos">
               <span className="projects-list__group-toolbar-label">Agrupado por estado do projeto</span>
-              <div className="cu-layout-switch" role="group" aria-label="Aspeto da lista">
-                <button type="button" aria-pressed={layout === "classic"} onClick={() => setLayout("classic")}>
-                  Clássica
-                </button>
-                <button type="button" aria-pressed={layout === "clickup"} onClick={() => setLayout("clickup")}>
-                  Compacta (ClickUp)
-                </button>
-              </div>
               <button
                 type="button"
                 className="btn btn--sm btn--ghost"
                 aria-expanded={allGroupsExpanded}
-                aria-controls={groups.map((_, index) => `${layout === "clickup" ? "cu-group" : "projects-group"}-${index}`).join(" ")}
+                aria-controls={groups.map((_, index) => `cu-group-${index}`).join(" ")}
                 onClick={toggleAllGroups}
               >
                 {allGroupsExpanded ? "Recolher todos" : "Expandir todos"}
               </button>
             </div>
-            {layout === "clickup" ? (
-              <ProjectsClickupView
+            <ProjectsClickupView
                 groups={groups}
                 columns={visibleColumns}
                 statuses={lifecycleStatuses}
@@ -1141,6 +1151,8 @@ export default function ProjectsList() {
                 people={people}
                 installers={installers}
                 checkpoints={checkpoints}
+                rowOptions={config.row_options}
+                onDelete={setDeletingProject}
                 onProjectChanged={(updated) => setProjects((current) => current && current.map((row) => (row.id === updated.id ? updated : row)))}
                 renderFallback={(column, project) =>
                   renderProjectCell(
@@ -1158,85 +1170,6 @@ export default function ProjectsList() {
                   )
                 }
               />
-            ) : (
-            <div
-              className="table-wrap projects-list__table-wrap"
-              role="region"
-              aria-label="Lista de projetos"
-              tabIndex={0}
-            >
-              <p className="projects-list__scroll-hint">Deslize horizontalmente para consultar todas as colunas.</p>
-              <table className="table">
-                <caption className="sr-only">Lista de projetos</caption>
-                <thead>
-                  <tr>
-                    {visibleColumns.map((column) => (
-                      <th
-                        key={column}
-                        scope="col"
-                        className={column === "project" ? "col-main" : undefined}
-                        title={column === "payments" ? "FT Adj | EO | FO | Ct" : undefined}
-                      >
-                        {PROJECT_LIST_COLUMN_LABELS[column]}
-                      </th>
-                    ))}
-                  </tr>
-                </thead>
-                {groups.map((group, groupIndex) => {
-                  const expanded = !collapsedGroups.has(group.key);
-                  const groupId = `projects-group-${groupIndex}`;
-                  const groupCount = projectCountLabel(group.projects.length);
-                  return (
-                    <Fragment key={group.key}>
-                      <tbody className={`projects-list__group ${expanded ? "" : "projects-list__group--collapsed"}`}>
-                        <tr className="projects-list__group-row">
-                          <th scope="rowgroup" colSpan={visibleColumns.length}>
-                            <button
-                              type="button"
-                              className="projects-list__group-toggle"
-                              aria-expanded={expanded}
-                              aria-controls={groupId}
-                              aria-label={`${expanded ? "Recolher" : "Expandir"} grupo ${group.label} (${groupCount})`}
-                              onClick={() => toggleGroup(group.key)}
-                            >
-                              <span className="projects-list__group-chevron" aria-hidden="true">
-                                {expanded ? "▾" : "▸"}
-                              </span>
-                              <LifecycleBadge status={group.status} statuses={lifecycleStatuses} />
-                              <span className="projects-list__group-count">{group.projects.length}</span>
-                            </button>
-                          </th>
-                        </tr>
-                      </tbody>
-                      <tbody id={groupId} className="projects-list__group-body" hidden={!expanded}>
-                        {group.projects.map((project) => (
-                          <tr key={project.id} className={project.overdue_tasks_count > 0 ? "row--danger" : undefined}>
-                            {visibleColumns.map((column) => (
-                              <td key={column} className={column === "pm" ? "nowrap" : undefined} style={column === "progress" ? { minWidth: 150 } : undefined}>
-                                {renderProjectCell(
-                                  column,
-                                  project,
-                                  group.status,
-                                  people,
-                                  lifecycleStatuses,
-                                  today,
-                                  (updated) => setProjects((current) => current && current.map((row) => (row.id === updated.id ? updated : row))),
-                                  setDeletingProject,
-                                  location,
-                                  config.row_options,
-                                  { checkpoints, installers },
-                                )}
-                              </td>
-                            ))}
-                          </tr>
-                        ))}
-                      </tbody>
-                    </Fragment>
-                  );
-                })}
-              </table>
-            </div>
-            )}
           </>
         )}
       </div>

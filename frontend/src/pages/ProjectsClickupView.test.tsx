@@ -104,7 +104,7 @@ beforeEach(() => {
 describe("ProjectsClickupView", () => {
   it("mostra grupos por estado, sem repetir a coluna Estado", () => {
     setup();
-    expect(screen.getByRole("button", { name: "Recolher grupo Preparação (2)" })).toHaveAttribute("aria-expanded", "true");
+    expect(screen.getByRole("button", { name: "Recolher grupo Preparação (2 projetos)" })).toHaveAttribute("aria-expanded", "true");
     expect(screen.getByRole("link", { name: "Projeto Alfa" })).toHaveAttribute("href", "/projects/p1");
     expect(screen.queryByRole("columnheader", { name: "Estado" })).not.toBeInTheDocument();
     expect(screen.getByRole("columnheader", { name: "kWp" })).toBeInTheDocument();
@@ -125,7 +125,7 @@ describe("ProjectsClickupView", () => {
   it("recolhe grupos e delega o clique", () => {
     const { onToggleGroup } = setup({ collapsed: new Set(["construcao"]) });
     expect(screen.queryByRole("link", { name: "Projeto Gama" })).not.toBeInTheDocument();
-    fireEvent.click(screen.getByRole("button", { name: "Expandir grupo Construção (1)" }));
+    fireEvent.click(screen.getByRole("button", { name: "Expandir grupo Construção (1 projeto)" }));
     expect(onToggleGroup).toHaveBeenCalledWith("construcao");
   });
 
