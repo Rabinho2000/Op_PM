@@ -132,6 +132,8 @@ function ProjectLinkWithState({ state }: { state: unknown }) {
 
 describe("ProjectsList (filtros)", () => {
   beforeEach(() => {
+    // Os painéis do topo começam fechados; estes testes usam-nos abertos.
+    window.localStorage.setItem("op_pm.projects.panels", JSON.stringify({ search: true, filters: true, settings: true }));
     listProjects.mockReset();
     listPeople.mockReset();
     listEligibleProjectManagers.mockReset();
@@ -393,13 +395,13 @@ describe("ProjectsList (filtros)", () => {
 
     renderWithProviders(<ProjectsList />, { me: makeMe() });
     expect(await screen.findByText("Projeto com estado editável")).toBeInTheDocument();
-    expect(screen.getByRole("combobox", { name: "Estado do projeto" })).toHaveValue("preparacao");
-    fireEvent.change(screen.getByRole("combobox", { name: "Estado do projeto" }), { target: { value: "construcao" } });
-    fireEvent.click(screen.getByRole("button", { name: "Guardar estado" }));
+    fireEvent.click(screen.getByRole("button", { name: /^Estado do projeto: Preparação/ }));
+    expect(screen.getByRole("radio", { name: "Preparação" })).toHaveAttribute("aria-checked", "true");
+    fireEvent.click(screen.getByRole("radio", { name: "Construção" }));
 
     await waitFor(() => expect(changeProjectStatus).toHaveBeenCalledWith("proj-status", "construcao", ""));
     expect((await screen.findAllByText("Construção")).length).toBeGreaterThan(0);
-    expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
+    await waitFor(() => expect(screen.queryByRole("dialog")).not.toBeInTheDocument());
   });
 
   it("não mostra o controlo de estado sem a flag do servidor", async () => {
@@ -410,7 +412,7 @@ describe("ProjectsList (filtros)", () => {
     expect(screen.queryByRole("button", { name: "Alterar estado" })).not.toBeInTheDocument();
   });
 
-  it("mostra o erro ao alterar o estado na lista e mantém a confirmação aberta", async () => {
+  it("mostra o erro ao alterar o estado na lista e mantém o painel aberto", async () => {
     const project = makeProject({ id: "proj-status-error", name: "Projeto com erro de estado", lifecycle_status: "preparacao", can_change_status: true });
     listProjects.mockResolvedValue([project]);
     const actual = await vi.importActual<typeof import("../api/client")>("../api/client");
@@ -418,11 +420,11 @@ describe("ProjectsList (filtros)", () => {
 
     renderWithProviders(<ProjectsList />, { me: makeMe() });
     await screen.findByText("Projeto com erro de estado");
-    fireEvent.change(screen.getByRole("combobox", { name: "Estado do projeto" }), { target: { value: "construcao" } });
-    fireEvent.click(screen.getByRole("button", { name: "Guardar estado" }));
+    fireEvent.click(screen.getByRole("button", { name: /^Estado do projeto: Preparação/ }));
+    fireEvent.click(screen.getByRole("radio", { name: "Construção" }));
 
     expect(await screen.findByText("Sem permissão para alterar o estado deste projeto.")).toBeInTheDocument();
-    expect(screen.getByRole("dialog")).toBeInTheDocument();
+    expect(screen.getByRole("dialog", { name: "Alterar estado do projeto" })).toBeInTheDocument();
   });
 
   it("abre nos projetos em curso e o botão Todos tira o filtro de estado (fica no URL)", async () => {
@@ -532,7 +534,7 @@ describe("ProjectsList (filtros)", () => {
     await screen.findByRole("button", { name: "Apagar projeto" });
     expect(screen.getByText("sem email")).toBeInTheDocument();
     expect(screen.getByRole("combobox", { name: `PM do projeto ${project.name}` })).toBeInTheDocument();
-    expect(screen.getByRole("combobox", { name: "Estado do projeto" })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: /^Estado do projeto:/ })).toBeInTheDocument();
 
     fireEvent.click(screen.getByRole("button", { name: "Personalizar lista" }));
     fireEvent.click(screen.getByRole("checkbox", { name: "Mostrar ações na linha" }));
@@ -542,7 +544,7 @@ describe("ProjectsList (filtros)", () => {
     expect(screen.queryByRole("button", { name: "Apagar projeto" })).not.toBeInTheDocument();
     expect(screen.queryByText("sem email")).not.toBeInTheDocument();
     expect(screen.queryByRole("combobox", { name: `PM do projeto ${project.name}` })).not.toBeInTheDocument();
-    expect(screen.queryByRole("combobox", { name: "Estado do projeto" })).not.toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: /^Estado do projeto:/ })).not.toBeInTheDocument();
     expect(screen.getByText("PM Sintético Um", { selector: "span" })).toBeInTheDocument();
     expect(screen.getAllByText("Construção").length).toBeGreaterThan(1);
   });
@@ -966,5 +968,33 @@ describe("ProjectsList (filtros)", () => {
     expect(screen.getByRole("dialog", { name: "Novo projeto" })).toBeInTheDocument();
     finishCreate?.(makeProject({ id: "created-project" }));
     await waitFor(() => expect(screen.queryByRole("dialog", { name: "Novo projeto" })).not.toBeInTheDocument());
+  });
+});
+
+describe("ProjectsList (painéis do topo)", () => {
+  beforeEach(() => {
+    window.localStorage.removeItem("op_pm.projects.panels");
+    listProjects.mockReset();
+    listProjects.mockResolvedValue([makeProject()]);
+  });
+
+  it("esconde pesquisa, filtros e personalização até a pessoa os abrir e lembra a escolha", async () => {
+    renderWithProviders(<ProjectsList />, { me: makeMe() });
+    await screen.findByText(makeProject().name);
+
+    expect(screen.queryByRole("searchbox", { name: "Pesquisar" })).not.toBeInTheDocument();
+    expect(screen.queryByRole("combobox", { name: "PM" })).not.toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Personalizar lista" })).not.toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole("button", { name: /^Pesquisar/, pressed: false }));
+    expect(screen.getByRole("searchbox", { name: "Pesquisar" })).toBeVisible();
+    expect(screen.queryByRole("combobox", { name: "PM" })).not.toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole("button", { name: /^Filtros/ }));
+    expect(screen.getByRole("combobox", { name: "PM" })).toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole("button", { name: "Personalizar" }));
+    expect(screen.getByRole("button", { name: "Personalizar lista" })).toBeInTheDocument();
+    expect(JSON.parse(window.localStorage.getItem("op_pm.projects.panels") ?? "{}")).toEqual({ search: true, filters: true, settings: true });
   });
 });

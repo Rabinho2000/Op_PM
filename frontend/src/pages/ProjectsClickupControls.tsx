@@ -14,6 +14,7 @@ import {
 } from "../api/client";
 import { useToast } from "../components/Toast";
 import { errorDetail } from "../utils/errors";
+import "./ProjectsClickupView.css";
 import { LIFECYCLE_STATUS_TONES, PAYMENT_MILESTONE_LABELS, PAYMENT_MILESTONE_ORDER } from "../utils/labels";
 
 // Controlos rápidos da vista «ClickUp»: estado, PM e marcos de pagamento.
@@ -54,7 +55,7 @@ export function Avatar({ name, label }: { name: string | null; label?: string })
  * cortado pelo contentor da tabela (que faz scroll horizontal); fecha com
  * Escape, clique fora, scroll ou redimensionamento.
  */
-function Popover({
+export function Popover({
   anchor,
   label,
   onClose,
@@ -126,7 +127,7 @@ function Popover({
 }
 
 /** Navegação por setas entre as opções de um painel. */
-function onOptionKeyDown(event: React.KeyboardEvent<HTMLElement>) {
+export function onOptionKeyDown(event: React.KeyboardEvent<HTMLElement>) {
   if (event.key !== "ArrowDown" && event.key !== "ArrowUp") return;
   const options = [...(event.currentTarget.closest(".cu-popover")?.querySelectorAll<HTMLElement>(".cu-option") ?? [])];
   const index = options.indexOf(event.target as HTMLElement);

@@ -69,6 +69,26 @@ function readStoredLayout(): ListLayout {
   }
 }
 
+// Painéis do topo (pesquisa, filtros, personalização) ficam escondidos por
+// omissão para dar espaço à lista; cada pessoa abre os que quiser e a escolha
+// fica guardada neste browser.
+type TopPanel = "search" | "filters" | "settings";
+type TopPanels = Record<TopPanel, boolean>;
+const PANELS_STORAGE_KEY = "op_pm.projects.panels";
+const CLOSED_PANELS: TopPanels = { search: false, filters: false, settings: false };
+
+function readStoredPanels(): TopPanels {
+  try {
+    const raw = JSON.parse(window.localStorage.getItem(PANELS_STORAGE_KEY) ?? "null");
+    if (raw && typeof raw === "object") {
+      return { search: raw.search === true, filters: raw.filters === true, settings: raw.settings === true };
+    }
+  } catch {
+    // Sem armazenamento local ou valor inválido: tudo fechado.
+  }
+  return CLOSED_PANELS;
+}
+
 const EMPTY_FILTERS: Filters = defaultProjectListFilters();
 const PROJECT_LIST_QUERY_KEYS = ["search", "status", "estado", "pm", "active", "startFrom", "startTo", "sort_by", "sort_direction"] as const;
 
@@ -520,6 +540,18 @@ export default function ProjectsList() {
       // Sem armazenamento local (modo privado): a escolha dura só esta visita.
     }
   };
+  const [panels, setPanels] = useState<TopPanels>(readStoredPanels);
+  const togglePanel = (panel: TopPanel) => {
+    setPanels((current) => {
+      const next = { ...current, [panel]: !current[panel] };
+      try {
+        window.localStorage.setItem(PANELS_STORAGE_KEY, JSON.stringify(next));
+      } catch {
+        // Sem armazenamento local: a escolha dura só esta visita.
+      }
+      return next;
+    });
+  };
   const { notify } = useToast();
   const [preferenceStatus, setPreferenceStatus] = useState<"loading" | "ready" | "error">(initialUrlView ? "ready" : "loading");
   const [preferenceError, setPreferenceError] = useState<string | null>(null);
@@ -674,6 +706,9 @@ export default function ProjectsList() {
   const defaultFilters = defaultProjectListFilters();
   const hasFilters =
     JSON.stringify({ ...filters, lifecycle: [] }) !== JSON.stringify({ ...defaultFilters, lifecycle: [] }) || lifecycleViewState !== "in_progress";
+  const activeFilterCount =
+    (["status", "pm", "active", "startFrom", "startTo"] as const).filter((key) => filters[key] !== defaultFilters[key]).length +
+    (lifecycleViewState !== "in_progress" ? 1 : 0);
   const resetFilters = () => updateFilters(defaultFilters);
   const today = todayIsoLisbon();
   const groups = useMemo(
@@ -804,6 +839,41 @@ export default function ProjectsList() {
         subtitle="Estado, progresso e próximos passos de cada instalação."
         actions={
           <>
+            <div className="projects-page__panel-toggles" role="group" aria-label="Mostrar ou esconder opções da lista">
+              <button
+                type="button"
+                className={`btn btn--sm projects-page__panel-toggle${panels.search ? " is-open" : ""}`}
+                aria-pressed={panels.search}
+                aria-controls="projects-search-panel"
+                onClick={() => togglePanel("search")}
+              >
+                <Icon name="search" size={16} /> Pesquisar
+                {filters.search && <span className="projects-page__panel-dot" aria-label="(pesquisa ativa)" />}
+              </button>
+              <button
+                type="button"
+                className={`btn btn--sm projects-page__panel-toggle${panels.filters ? " is-open" : ""}`}
+                aria-pressed={panels.filters}
+                aria-controls="projects-filters-panel"
+                onClick={() => togglePanel("filters")}
+              >
+                <Icon name="list" size={16} /> Filtros
+                {activeFilterCount > 0 && (
+                  <span className="projects-page__panel-count" aria-label={`(${activeFilterCount} ativos)`}>
+                    {activeFilterCount}
+                  </span>
+                )}
+              </button>
+              <button
+                type="button"
+                className={`btn btn--sm projects-page__panel-toggle${panels.settings ? " is-open" : ""}`}
+                aria-pressed={panels.settings}
+                aria-controls="projects-settings-panel"
+                onClick={() => togglePanel("settings")}
+              >
+                <Icon name="columns" size={16} /> Personalizar
+              </button>
+            </div>
             {can("project.edit_all") && (
               <button type="button" className="btn" onClick={() => setCreatingProject(true)}>
                 Novo projeto
@@ -836,8 +906,14 @@ export default function ProjectsList() {
         </div>
       )}
 
-      <form className="toolbar" role="search" aria-label="Filtros de projetos" onSubmit={(event) => event.preventDefault()}>
-        <div className="field field--wide">
+      <form
+        className="toolbar"
+        role="search"
+        aria-label="Filtros de projetos"
+        hidden={!panels.search && !panels.filters}
+        onSubmit={(event) => event.preventDefault()}
+      >
+        <div className="field field--wide" id="projects-search-panel" hidden={!panels.search}>
           <label htmlFor="f-search">Pesquisar</label>
           <div className="search">
             <Icon name="search" size={16} />
@@ -851,6 +927,7 @@ export default function ProjectsList() {
             />
           </div>
         </div>
+        <div className="projects-page__filters" id="projects-filters-panel" hidden={!panels.filters}>
         <div className="field">
           <label htmlFor="f-status">Tarefas</label>
           <select id="f-status" className="select" value={filters.status} onChange={(event) => updateFilters({ status: event.target.value as ProjectStatus | "" })}>
@@ -904,9 +981,16 @@ export default function ProjectsList() {
             </button>
           </div>
         )}
+        </div>
       </form>
 
-      <div className="projects-list__settings" role="toolbar" aria-label="Configuração da lista de projetos">
+      <div
+        className="projects-list__settings"
+        id="projects-settings-panel"
+        role="toolbar"
+        aria-label="Configuração da lista de projetos"
+        hidden={!panels.settings}
+      >
         <ColumnConfigurator
           columns={config.columns}
           availableColumns={availableColumns}
@@ -983,13 +1067,13 @@ export default function ProjectsList() {
             </>
           )}
         </div>
-        {savedViewsError && (
-          <span className="small text-danger" role="alert">
-            {savedViewsError} <button type="button" className="btn btn--sm btn--ghost" onClick={() => setSavedViewsReloadKey((key) => key + 1)}>Tentar carregar vistas</button>
-          </span>
-        )}
-        {savedViewsActionError && <span className="small text-danger" role="alert">{savedViewsActionError}</span>}
       </div>
+      {panels.settings && savedViewsError && (
+        <span className="small text-danger" role="alert">
+          {savedViewsError} <button type="button" className="btn btn--sm btn--ghost" onClick={() => setSavedViewsReloadKey((key) => key + 1)}>Tentar carregar vistas</button>
+        </span>
+      )}
+      {savedViewsActionError && <span className="small text-danger" role="alert">{savedViewsActionError}</span>}
       {preferenceSaved && <p className="small text-success" role="status">Preferência de abertura guardada.</p>}
 
       <div className="card projects-page__results">

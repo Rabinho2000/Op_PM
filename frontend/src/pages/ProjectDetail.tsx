@@ -47,7 +47,7 @@ import ProjectDeletionModal from "../components/ProjectDeletionModal";
 import ProjectPrimaryPhoto from "../components/ProjectPrimaryPhoto";
 import ProjectPaymentsCard from "../components/ProjectPaymentsCard";
 import { LifecycleStatusControl, useLifecycleStatuses } from "../components/LifecycleStatus";
-import PmInlineSelect from "../components/PmInlineSelect";
+import { PmPicker } from "./ProjectsClickupControls";
 import ProjectProcess from "../components/ProjectProcess";
 import ClientReport from "../components/ClientReport";
 import ProjectCableDesigns from "../components/ProjectCableDesigns";
@@ -1030,7 +1030,7 @@ export default function ProjectDetail() {
           <div className="muted small project-detail-page__metadata">
             <span className="project-detail-page__meta project-detail-page__meta--pm">
               <span className="project-detail-page__meta-label">PM</span>
-              <PmInlineSelect project={project} people={people} onChanged={setProject} />
+              <PmPicker project={project} people={people} onChanged={setProject} />
             </span>
             <span className="project-detail-page__meta">Cliente: {project.client_name ?? "por identificar"}</span>
             <span className="project-detail-page__meta">Início: {formatDatePt(project.start_date)}</span>
