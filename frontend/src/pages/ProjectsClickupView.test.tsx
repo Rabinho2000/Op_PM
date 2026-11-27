@@ -117,6 +117,11 @@ describe("ProjectsClickupView", () => {
     expect(screen.queryByRole("button", { name: /Alterar PM de Projeto Alfa/ })).not.toBeInTheDocument();
     const alfaRow = within(screen.getByRole("link", { name: "Projeto Alfa" }).closest("tr") as HTMLElement);
     expect(alfaRow.getByRole("img", { name: "Adjudicação: pagamento recebido" })).toBeInTheDocument();
+    // Passar o cursor mostra a fase de pagamento numa etiqueta flutuante.
+    fireEvent.mouseEnter(alfaRow.getByRole("img", { name: /^Entrada de Obra:/ }));
+    expect(screen.getByRole("tooltip")).toHaveTextContent("2. Entrada em obra");
+    fireEvent.mouseLeave(alfaRow.getByRole("img", { name: /^Entrada de Obra:/ }));
+    expect(screen.queryByRole("tooltip")).not.toBeInTheDocument();
     expect(alfaRow.getByRole("img", { name: "Fim de Obra: fatura emitida" })).toBeInTheDocument();
     expect(alfaRow.getByRole("img", { name: "Entrada de Obra: fatura por emitir" })).toBeInTheDocument();
     expect(screen.getByText("+1")).toHaveAttribute("title", "sem contacto");

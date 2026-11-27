@@ -363,6 +363,14 @@ function paymentFlags(state: PaymentState): { invoiced: boolean; received: boole
   return { invoiced: state !== "none", received: state === "received" };
 }
 
+// Nomes das fases de pagamento na etiqueta flutuante (por ordem).
+const PAYMENT_PHASE_NAMES: Record<PaymentMilestoneCode, string> = {
+  adjudicacao: "Adjudicação",
+  entrada_obra: "Entrada em obra",
+  fim_obra: "Fim de obra",
+  certificado_final: "Certificado final",
+};
+
 export function PaymentDots({ project, onChanged }: { project: Project; onChanged: (project: Project) => void }) {
   const { notify } = useToast();
   const [busy, setBusy] = useState<PaymentMilestoneCode | null>(null);
@@ -397,6 +405,18 @@ export function PaymentDots({ project, onChanged }: { project: Project; onChange
     }
   }
 
+  const [tip, setTip] = useState<{ milestone: PaymentMilestoneCode; left: number; top: number } | null>(null);
+  const showTip = (milestone: PaymentMilestoneCode, element: HTMLElement) => {
+    const rect = element.getBoundingClientRect();
+    setTip({ milestone, left: rect.left + rect.width / 2, top: rect.top });
+  };
+  const tipHandlers = (milestone: PaymentMilestoneCode) => ({
+    onMouseEnter: (event: React.MouseEvent<HTMLElement>) => showTip(milestone, event.currentTarget),
+    onMouseLeave: () => setTip(null),
+    onFocus: (event: React.FocusEvent<HTMLElement>) => showTip(milestone, event.currentTarget),
+    onBlur: () => setTip(null),
+  });
+
   return (
     <span className="cu-pay" role={canEdit ? "group" : undefined} aria-label={canEdit ? `Pagamentos de ${project.name}` : undefined}>
       {PAYMENT_MILESTONE_ORDER.map((milestone) => {
@@ -410,18 +430,28 @@ export function PaymentDots({ project, onChanged }: { project: Project; onChange
             type="button"
             className={className}
             aria-label={label}
-            title={`${label} — clique para passar a «${PAYMENT_STATE_LABELS[NEXT_PAYMENT_STATE[state]]}»`}
             disabled={busy !== null}
             onClick={() => void advance(milestone)}
+            {...tipHandlers(milestone)}
           >
             {content}
           </button>
         ) : (
-          <span key={milestone} className={className} role="img" aria-label={label} title={label}>
+          <span key={milestone} className={className} role="img" aria-label={label} {...tipHandlers(milestone)}>
             {content}
           </span>
         );
       })}
+      {tip && (
+        // Etiqueta flutuante (position: fixed, para não ser cortada pela tabela).
+        <span className="cu-pay-tip" role="tooltip" style={{ left: tip.left, top: tip.top }}>
+          <strong>
+            {PAYMENT_MILESTONE_ORDER.indexOf(tip.milestone) + 1}. {PAYMENT_PHASE_NAMES[tip.milestone]}
+          </strong>
+          <span>{PAYMENT_STATE_LABELS[stateOf(tip.milestone)]}</span>
+          {canEdit && <span className="cu-pay-tip__hint">Clique para passar a «{PAYMENT_STATE_LABELS[NEXT_PAYMENT_STATE[stateOf(tip.milestone)]]}»</span>}
+        </span>
+      )}
     </span>
   );
 }
