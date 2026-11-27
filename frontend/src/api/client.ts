@@ -348,6 +348,8 @@ export interface Project {
   can_reveal_sim_secrets: boolean;
   can_edit_surplus_contracts: boolean;
   payments?: ProjectPayments | null;
+  // Fatura emitida por marco (mesma visibilidade de `payments`); recebido implica emitida.
+  payment_invoices?: ProjectPayments | null;
   can_edit_payments?: boolean;
 }
 
@@ -357,6 +359,9 @@ export type ProjectPayments = Record<PaymentMilestoneCode, boolean>;
 export interface ProjectPaymentMilestone {
   milestone: PaymentMilestoneCode;
   label: string;
+  invoiced: boolean;
+  invoiced_at: string | null;
+  invoiced_by: string | null;
   received: boolean;
   marked_at: string | null;
   marked_by: string | null;
@@ -446,6 +451,12 @@ export const getProjectPayments = (id: string) =>
   apiGet<ProjectPaymentMilestone[]>(`/api/projects/${id}/payments`);
 export const updateProjectPayment = (id: string, milestone: PaymentMilestoneCode, received: boolean) =>
   apiPut<ProjectPaymentMilestone>(`/api/projects/${id}/payments/${milestone}`, { received });
+// Marcar `received` marca também `invoiced`; desmarcar `invoiced` desmarca também `received` (servidor).
+export const setProjectPaymentState = (
+  id: string,
+  milestone: PaymentMilestoneCode,
+  change: { invoiced?: boolean; received?: boolean },
+) => apiPut<ProjectPaymentMilestone>(`/api/projects/${id}/payments/${milestone}`, change);
 export async function getProjectPhotoBlob(id: string): Promise<Blob> {
   const res = await fetch(`${API_BASE_URL}/api/projects/${id}/photo`, { headers: await authHeaders() });
   if (!res.ok) {

@@ -53,7 +53,7 @@ from app.security.project_fields import PM_EDITABLE_PROJECT_FIELDS
 from app.services.installers import PlanError, update_work_plan
 from app.services.process import progress_percent_by_project
 from app.services.project_lifecycle import LIFECYCLE_FLOW, LIFECYCLE_STATUS_CODES, LIFECYCLE_STATUSES
-from app.services.project_payments import payment_summaries_by_project
+from app.services.project_payments import PaymentSummary, empty_payment_summary, payment_summaries_by_project
 from app.services.projects import (
     DuplicateProjectName,
     change_lifecycle_status,
@@ -143,7 +143,7 @@ def _to_read(
     project: Project,
     ctx: AuthContext,
     process_percents: dict[uuid.UUID, int] | None | object = _COMPUTE,
-    payment_summaries: dict[uuid.UUID, dict[str, bool]] | None | object = _PAYMENTS_COMPUTE,
+    payment_summaries: dict[uuid.UUID, PaymentSummary] | None | object = _PAYMENTS_COMPUTE,
     *,
     include_payments: bool = True,
 ) -> ProjectRead:
@@ -192,20 +192,18 @@ def _to_read(
         summaries = (
             payment_summaries_by_project(db, ctx=ctx, projects=[project])
             if payment_summaries is _PAYMENTS_COMPUTE
-            else cast(dict[uuid.UUID, dict[str, bool]] | None, payment_summaries)
+            else cast(dict[uuid.UUID, PaymentSummary] | None, payment_summaries)
         )
-        data.payments = (
-            summaries.get(project.id, {
-                "adjudicacao": False,
-                "entrada_obra": False,
-                "fim_obra": False,
-                "certificado_final": False,
-            })
+        payment_summary = (
+            summaries.get(project.id, empty_payment_summary())
             if summaries is not None and can_view_project_payments(ctx, project)
             else None
         )
+        data.payments = dict(payment_summary.received) if payment_summary else None
+        data.payment_invoices = dict(payment_summary.invoiced) if payment_summary else None
     else:
         data.payments = None
+        data.payment_invoices = None
     data.installer_name = project.installer.name if project.installer else None
     data.installer_team_name = project.installer_team.name if project.installer_team else None
     data.installer_team_leader_name = project.installer_team.leader_name if project.installer_team else None

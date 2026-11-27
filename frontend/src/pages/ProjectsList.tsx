@@ -47,10 +47,22 @@ import {
   sortProjects,
 } from "../utils/projectListConfig";
 import "./ProjectsList.css";
+import ProjectsClickupView from "./ProjectsClickupView";
 import { errorDetail } from "../utils/errors";
 
 type ActiveFilter = ProjectListFilters["active"];
 type Filters = ProjectListFilters;
+
+type ListLayout = "classic" | "clickup";
+const LAYOUT_STORAGE_KEY = "op_pm.projects.layout";
+
+function readStoredLayout(): ListLayout {
+  try {
+    return window.localStorage.getItem(LAYOUT_STORAGE_KEY) === "clickup" ? "clickup" : "classic";
+  } catch {
+    return "classic";
+  }
+}
 
 const EMPTY_FILTERS: Filters = defaultProjectListFilters();
 const PROJECT_LIST_QUERY_KEYS = ["search", "status", "estado", "pm", "active", "startFrom", "startTo", "sort_by", "sort_direction"] as const;
@@ -481,6 +493,15 @@ export default function ProjectsList() {
   const [error, setError] = useState<string | null>(null);
   const [reloadKey, setReloadKey] = useState(0);
   const [collapsedGroups, setCollapsedGroups] = useState<Set<string>>(() => new Set());
+  const [layout, setLayoutState] = useState<ListLayout>(readStoredLayout);
+  const setLayout = (next: ListLayout) => {
+    setLayoutState(next);
+    try {
+      window.localStorage.setItem(LAYOUT_STORAGE_KEY, next);
+    } catch {
+      // Sem armazenamento local (modo privado): a escolha dura só esta visita.
+    }
+  };
   const { notify } = useToast();
   const [preferenceStatus, setPreferenceStatus] = useState<"loading" | "ready" | "error">(initialUrlView ? "ready" : "loading");
   const [preferenceError, setPreferenceError] = useState<string | null>(null);
@@ -981,16 +1002,51 @@ export default function ProjectsList() {
             </div>
             <div className="projects-list__group-toolbar" role="toolbar" aria-label="Grupos de projetos">
               <span className="projects-list__group-toolbar-label">Agrupado por estado do projeto</span>
+              <div className="cu-layout-switch" role="group" aria-label="Aspeto da lista">
+                <button type="button" aria-pressed={layout === "classic"} onClick={() => setLayout("classic")}>
+                  Clássica
+                </button>
+                <button type="button" aria-pressed={layout === "clickup"} onClick={() => setLayout("clickup")}>
+                  Compacta (ClickUp)
+                </button>
+              </div>
               <button
                 type="button"
                 className="btn btn--sm btn--ghost"
                 aria-expanded={allGroupsExpanded}
-                aria-controls={groups.map((_, index) => `projects-group-${index}`).join(" ")}
+                aria-controls={groups.map((_, index) => `${layout === "clickup" ? "cu-group" : "projects-group"}-${index}`).join(" ")}
                 onClick={toggleAllGroups}
               >
                 {allGroupsExpanded ? "Recolher todos" : "Expandir todos"}
               </button>
             </div>
+            {layout === "clickup" ? (
+              <ProjectsClickupView
+                groups={groups}
+                columns={visibleColumns}
+                statuses={lifecycleStatuses}
+                collapsedGroups={collapsedGroups}
+                onToggleGroup={toggleGroup}
+                origin={{ pathname: location.pathname, search: location.search, hash: location.hash }}
+                today={today}
+                people={people}
+                onProjectChanged={(updated) => setProjects((current) => current && current.map((row) => (row.id === updated.id ? updated : row)))}
+                renderFallback={(column, project) =>
+                  renderProjectCell(
+                    column,
+                    project,
+                    project.lifecycle_status,
+                    people,
+                    lifecycleStatuses,
+                    today,
+                    (updated) => setProjects((current) => current && current.map((row) => (row.id === updated.id ? updated : row))),
+                    setDeletingProject,
+                    location,
+                    config.row_options,
+                  )
+                }
+              />
+            ) : (
             <div
               className="table-wrap projects-list__table-wrap"
               role="region"
@@ -1067,6 +1123,7 @@ export default function ProjectsList() {
                 })}
               </table>
             </div>
+            )}
           </>
         )}
       </div>

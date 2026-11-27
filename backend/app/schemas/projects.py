@@ -99,6 +99,8 @@ class ProjectRead(BaseModel):
     can_reveal_sim_secrets: bool = False
     can_edit_surplus_contracts: bool = False
     payments: dict[str, bool] | None = None
+    # Fatura emitida por marco (mesmas chaves e visibilidade de `payments`).
+    payment_invoices: dict[str, bool] | None = None
     can_edit_payments: bool = False
     installer_name: str | None = None
     installer_team_name: str | None = None

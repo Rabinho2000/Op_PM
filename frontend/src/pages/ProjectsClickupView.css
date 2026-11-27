@@ -1,0 +1,524 @@
+/* Vista experimental «ClickUp» da lista de projetos. Só variáveis do tema
+   (app.css), por isso segue o modo claro/escuro. */
+
+.cu-list {
+  overflow-x: auto;
+  padding: 4px 0 12px;
+}
+
+.cu-list:focus-visible {
+  outline: 2px solid var(--brand);
+  outline-offset: -2px;
+}
+
+.cu-table {
+  width: 100%;
+  min-width: 760px;
+  border-collapse: separate;
+  border-spacing: 0;
+  font-size: 0.9rem;
+}
+
+/* Cores por estado: --cu-tone é a cor sólida do grupo. */
+.cu-tone-neutral { --cu-tone: var(--text-muted); }
+.cu-tone-info { --cu-tone: var(--info); }
+.cu-tone-brand { --cu-tone: var(--brand); }
+.cu-tone-violet { --cu-tone: var(--violet); }
+.cu-tone-success { --cu-tone: var(--success); }
+.cu-tone-warning { --cu-tone: var(--warning); }
+.cu-tone-danger { --cu-tone: var(--danger); }
+
+.cu-table thead th {
+  position: sticky;
+  top: 0;
+  z-index: 1;
+  padding: 8px 12px;
+  border-bottom: 1px solid var(--border);
+  background: var(--surface);
+  color: var(--text-muted);
+  font-size: 0.78rem;
+  font-weight: 500;
+  text-align: left;
+  white-space: nowrap;
+}
+
+.cu-table thead th.cu-col-name {
+  padding-left: 52px;
+}
+
+/* --- Cabeçalho de grupo ------------------------------------------------ */
+
+.cu-group__header th {
+  padding: 14px 0 6px;
+  border: 0;
+  background: transparent;
+  text-align: left;
+}
+
+.cu-group__toggle {
+  display: inline-flex;
+  align-items: center;
+  gap: 10px;
+  min-height: 32px;
+  padding: 2px 8px 2px 4px;
+  border: 0;
+  border-radius: 8px;
+  color: var(--text-muted);
+  background: transparent;
+  font: inherit;
+  cursor: pointer;
+}
+
+.cu-group__toggle:hover {
+  background: var(--surface-2);
+}
+
+.cu-group__toggle:focus-visible {
+  outline: 2px solid var(--brand);
+  outline-offset: 1px;
+}
+
+.cu-chevron {
+  display: inline-block;
+  width: 1rem;
+  font-size: 0.85rem;
+  line-height: 1;
+  text-align: center;
+  transition: transform 0.12s ease;
+}
+
+.cu-chevron--closed {
+  transform: rotate(-90deg);
+}
+
+.cu-group__pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 3px 10px 3px 7px;
+  border-radius: 6px;
+  background: var(--cu-tone);
+  color: var(--surface);
+  font-size: 0.78rem;
+  font-weight: 700;
+  letter-spacing: 0.02em;
+  text-transform: uppercase;
+  white-space: nowrap;
+}
+
+.cu-ring {
+  width: 11px;
+  height: 11px;
+  border: 2px solid currentColor;
+  border-radius: 50%;
+  background: radial-gradient(circle, currentColor 0 2px, transparent 2.5px);
+}
+
+.cu-group__count {
+  color: var(--text-muted);
+  font-size: 0.85rem;
+  font-variant-numeric: tabular-nums;
+}
+
+.cu-group__spacer td {
+  height: 10px;
+  padding: 0;
+  border: 0;
+}
+
+/* --- Linhas ------------------------------------------------------------- */
+
+.cu-row td {
+  height: 44px;
+  padding: 4px 12px;
+  border-bottom: 1px solid var(--border);
+  color: var(--text);
+  vertical-align: middle;
+  white-space: nowrap;
+}
+
+.cu-row:hover td {
+  background: var(--surface-2);
+}
+
+.cu-row--inactive td {
+  color: var(--text-muted);
+}
+
+.cu-col-name {
+  width: 38%;
+  max-width: 0;
+  padding-left: 28px !important;
+}
+
+.cu-name {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-width: 0;
+}
+
+.cu-dot {
+  flex: 0 0 auto;
+  width: 14px;
+  height: 14px;
+  border: 2px solid var(--cu-tone);
+  border-radius: 50%;
+  background: radial-gradient(circle, var(--cu-tone) 0 3px, transparent 3.5px);
+}
+
+.cu-name__link {
+  min-width: 0;
+  overflow: hidden;
+  color: inherit;
+  font-weight: 600;
+  text-decoration: none;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.cu-name__link:hover,
+.cu-name__link:focus-visible {
+  color: var(--brand-text);
+  text-decoration: underline;
+}
+
+.cu-muted {
+  color: var(--text-subtle);
+}
+
+.cu-num {
+  font-variant-numeric: tabular-nums;
+}
+
+.cu-ellipsis {
+  display: inline-block;
+  max-width: 220px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  vertical-align: middle;
+  white-space: nowrap;
+}
+
+.cu-tag {
+  flex: 0 0 auto;
+  padding: 1px 7px;
+  border-radius: 4px;
+  background: var(--surface-3);
+  color: var(--text-muted);
+  font-size: 0.74rem;
+  font-weight: 600;
+}
+
+.cu-tags {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+}
+
+.cu-tag--warn {
+  background: var(--warning-soft);
+  color: var(--warning-text);
+}
+
+.cu-pill {
+  display: inline-block;
+  min-width: 1.6rem;
+  padding: 1px 7px;
+  border-radius: 999px;
+  font-size: 0.78rem;
+  font-weight: 700;
+  text-align: center;
+}
+
+.cu-pill--danger {
+  background: var(--danger-soft);
+  color: var(--danger-text);
+}
+
+/* Avatar do PM: iniciais num círculo; a cor deriva do nome. */
+.cu-avatar {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 26px;
+  height: 26px;
+  border-radius: 50%;
+  color: var(--surface);
+  font-size: 0.68rem;
+  font-weight: 700;
+  letter-spacing: 0.02em;
+}
+
+.cu-avatar--empty {
+  border: 1.5px dashed var(--border-strong);
+}
+
+.cu-avatar--h0 { background: var(--info); }
+.cu-avatar--h1 { background: var(--violet); }
+.cu-avatar--h2 { background: var(--brand); }
+.cu-avatar--h3 { background: var(--warning); }
+.cu-avatar--h4 { background: var(--success); }
+.cu-avatar--h5 { background: var(--danger); }
+.cu-avatar--h6 { background: var(--accent); }
+.cu-avatar--h7 { background: var(--text-muted); }
+
+.cu-progress {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.cu-progress__track {
+  width: 64px;
+  height: 6px;
+  overflow: hidden;
+  border-radius: 999px;
+  background: var(--surface-3);
+}
+
+.cu-progress__fill {
+  display: block;
+  height: 100%;
+  border-radius: inherit;
+  background: var(--cu-tone);
+}
+
+.cu-progress__value {
+  color: var(--text-muted);
+  font-size: 0.8rem;
+  font-variant-numeric: tabular-nums;
+}
+
+.cu-next {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.cu-next__due {
+  color: var(--text-muted);
+  font-size: 0.8rem;
+}
+
+.cu-next__due--late {
+  color: var(--danger-text);
+  font-weight: 600;
+}
+
+/* --- Seletor de vista (ProjectsList) ----------------------------------- */
+
+.cu-layout-switch {
+  display: inline-flex;
+  padding: 2px;
+  border: 1px solid var(--border);
+  border-radius: 999px;
+  background: var(--surface-2);
+}
+
+.cu-layout-switch button {
+  min-height: 28px;
+  padding: 2px 12px;
+  border: 0;
+  border-radius: 999px;
+  color: var(--text-muted);
+  background: transparent;
+  font: inherit;
+  font-size: 0.8rem;
+  cursor: pointer;
+}
+
+.cu-layout-switch button[aria-pressed="true"] {
+  background: var(--surface);
+  color: var(--text);
+  font-weight: 600;
+  box-shadow: 0 1px 2px rgb(0 0 0 / 0.12);
+}
+
+.cu-layout-switch button:focus-visible {
+  outline: 2px solid var(--brand);
+  outline-offset: 1px;
+}
+
+@media (max-width: 760px) {
+  .cu-col-name {
+    width: auto;
+    min-width: 220px;
+  }
+}
+
+/* --- Controlos rápidos (ProjectsClickupControls) ----------------------- */
+
+.cu-dot--button {
+  padding: 0;
+  cursor: pointer;
+  transition: transform 0.1s ease;
+}
+
+.cu-dot--button:hover {
+  transform: scale(1.2);
+}
+
+.cu-dot--button:focus-visible,
+.cu-avatar-button:focus-visible,
+.cu-pay__dot:focus-visible,
+.cu-option:focus-visible {
+  outline: 2px solid var(--brand);
+  outline-offset: 2px;
+}
+
+.cu-avatar-button {
+  display: inline-flex;
+  padding: 0;
+  border: 0;
+  border-radius: 50%;
+  background: transparent;
+  cursor: pointer;
+}
+
+.cu-avatar-button:hover .cu-avatar {
+  box-shadow: 0 0 0 2px var(--surface), 0 0 0 4px var(--border-strong);
+}
+
+.cu-popover {
+  position: fixed;
+  z-index: 1000;
+  width: 260px;
+  max-height: min(380px, calc(100vh - 16px));
+  overflow-y: auto;
+  padding: 6px;
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  background: var(--surface);
+  box-shadow: 0 10px 30px rgb(0 0 0 / 0.22);
+}
+
+.cu-popover__title {
+  padding: 6px 8px 4px;
+  color: var(--text-muted);
+  font-size: 0.72rem;
+  font-weight: 700;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+}
+
+.cu-popover__search {
+  width: 100%;
+  margin: 2px 0 6px;
+}
+
+.cu-popover__empty {
+  margin: 6px 8px;
+  color: var(--text-muted);
+  font-size: 0.85rem;
+}
+
+.cu-option {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  width: 100%;
+  min-height: 36px;
+  padding: 5px 8px;
+  border: 0;
+  border-radius: 6px;
+  color: var(--text);
+  background: transparent;
+  font: inherit;
+  font-size: 0.88rem;
+  text-align: left;
+  cursor: pointer;
+}
+
+.cu-option:hover:not(:disabled) {
+  background: var(--surface-2);
+}
+
+.cu-option:disabled {
+  cursor: progress;
+  opacity: 0.7;
+}
+
+.cu-option[aria-checked="true"] {
+  background: var(--surface-2);
+  font-weight: 600;
+}
+
+.cu-option--danger {
+  margin-top: 4px;
+  border-top: 1px solid var(--border);
+  border-radius: 0 0 6px 6px;
+  color: var(--danger-text);
+}
+
+.cu-option__label {
+  flex: 1 1 auto;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.cu-option__meta {
+  color: var(--text-muted);
+  font-size: 0.78rem;
+  font-weight: 400;
+}
+
+.cu-check {
+  color: var(--brand-text);
+  font-weight: 700;
+}
+
+.cu-pay {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.cu-pay__dot {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 18px;
+  height: 18px;
+  padding: 0;
+  border: 1.5px solid var(--border-strong);
+  border-radius: 50%;
+  color: var(--surface);
+  background: transparent;
+  font-size: 0.66rem;
+  font-weight: 800;
+  line-height: 1;
+}
+
+button.cu-pay__dot {
+  cursor: pointer;
+}
+
+button.cu-pay__dot:hover:not(:disabled) {
+  border-color: var(--text-muted);
+}
+
+/* Fatura emitida: meio preenchido (cor de aviso) — falta receber. */
+.cu-pay__dot--invoiced,
+button.cu-pay__dot--invoiced:hover:not(:disabled) {
+  border-color: var(--warning);
+  background: linear-gradient(90deg, var(--warning) 50%, transparent 50%);
+}
+
+/* Pagamento recebido: cheio, verde, com visto. */
+.cu-pay__dot--received,
+button.cu-pay__dot--received:hover:not(:disabled) {
+  border-color: var(--success);
+  background: var(--success);
+  color: var(--surface);
+}
+
+.cu-pay__dot--busy {
+  opacity: 0.55;
+}
+
+button.cu-pay__dot:disabled {
+  cursor: progress;
+}
