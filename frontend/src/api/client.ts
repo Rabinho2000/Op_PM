@@ -2065,6 +2065,23 @@ function performanceFiltersToParams(filters: PerformanceFilters): string {
   return params.toString();
 }
 
+export interface CumulativeBuiltPoint {
+  date: string;
+  kwp: string;
+  installations: number;
+  cumulative_kwp: string;
+  cumulative_installations: number;
+}
+
+export interface CumulativeBuilt {
+  year: number;
+  points: CumulativeBuiltPoint[];
+  target_kwp: string | null;
+  target_installations?: string | null;
+}
+
+export const getCumulativeBuilt = (year: number) => apiGet<CumulativeBuilt>(`/api/performance/kwp-cumulative?year=${year}`);
+
 export function getPerformanceSummary(filters: PerformanceFilters = {}): Promise<PerformanceSummary> {
   const qs = performanceFiltersToParams(filters);
   return apiGet<PerformanceSummary>(`/api/performance/summary${qs ? `?${qs}` : ""}`);
@@ -3091,6 +3108,31 @@ export interface GoalChartData {
   available_years: number[];
   project_count: number;
 }
+// Painel de Metas editável (disposição partilhada; editar só Chefe/Administrador).
+export type DashboardWidgetKind =
+  | "kwp_cumulative"
+  | "goals_list"
+  | "goals_progress"
+  | "goals_comparison"
+  | "portfolio"
+  | "yearly"
+  | "weekly_tasks"
+  | "goal_chart";
+export interface DashboardWidget {
+  id: string;
+  kind: DashboardWidgetKind;
+  width: 1 | 2 | 3 | 4;
+  height: "s" | "m" | "l";
+  /** Altura livre (esticar/encolher); substitui `height`. */
+  height_px?: number | null;
+  chart_id?: string | null;
+  settings?: Record<string, string | number | boolean>;
+}
+export const getPerformanceDashboard = () => apiGet<{ widgets: DashboardWidget[] | null }>("/api/performance/dashboard");
+export const savePerformanceDashboard = (widgets: DashboardWidget[]) =>
+  apiPut<{ widgets: DashboardWidget[] | null }>("/api/performance/dashboard", { widgets });
+export const resetPerformanceDashboard = () => apiDelete<{ widgets: null }>("/api/performance/dashboard");
+
 export const listGoalCharts = () => apiGet<GoalChart[]>("/api/performance/charts");
 export const getGoalChartData = (id: string) => apiGet<GoalChartData>(`/api/performance/charts/${id}/data`);
 export const previewGoalChart = (config: GoalChartConfig) => apiPost<GoalChartData>("/api/performance/charts/preview", config);

@@ -1,0 +1,207 @@
+/* Painel de Metas editável: grelha de 4 colunas. */
+.perf-dash {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 18px;
+  align-items: start;
+}
+.perf-dash__item {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  min-width: 0;
+}
+.perf-dash__body {
+  min-width: 0;
+}
+.perf-dash__body > .card,
+.perf-dash__body > section.card {
+  margin: 0;
+}
+/* A altura escolhida limita o corpo de cada bloco (tabelas e listas fazem scroll). */
+.perf-dash__body .card__body {
+  max-height: var(--perf-h);
+  overflow: auto;
+}
+.perf-dash__body .gc-svg {
+  max-height: calc(var(--perf-h) - 70px);
+  width: 100%;
+}
+.perf-dash__bar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 8px;
+  margin-bottom: 12px;
+}
+.perf-dash__hint {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  margin-right: auto;
+  color: var(--text-muted);
+  font-size: 0.82rem;
+}
+.perf-dash__bar .perf-dash__add {
+  flex: 0 0 260px;
+  width: 260px;
+}
+.perf-dash-wrap--editing .perf-dash__item {
+  padding: 8px;
+  border: 2px dashed var(--border-strong);
+  border-radius: var(--radius);
+  background: color-mix(in srgb, var(--brand) 4%, transparent);
+}
+.perf-dash__controls {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+  font-size: 0.8rem;
+}
+.perf-dash__handle {
+  display: inline-grid;
+  place-items: center;
+  width: 26px;
+  height: 30px;
+  border-radius: 6px;
+  background: var(--surface-2);
+  color: var(--text-muted);
+  font-size: 1rem;
+  cursor: grab;
+  user-select: none;
+}
+.perf-dash__title {
+  margin-right: auto;
+  overflow: hidden;
+  font-size: 0.85rem;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+.perf-dash__field {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  color: var(--text-muted);
+}
+.perf-dash__field .select {
+  width: auto;
+  min-height: 30px;
+  padding: 2px 24px 2px 6px;
+  font-size: 0.8rem;
+}
+.perf-dash__check {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  color: var(--text-muted);
+}
+.perf-dash__remove {
+  color: var(--danger);
+  font-size: 1rem;
+}
+@media (max-width: 1100px) {
+  .perf-dash {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+  .perf-dash__item {
+    grid-column: span 2 !important;
+  }
+}
+
+/* Pegas para esticar/encolher (modo de edição). */
+.perf-dash-wrap--editing .perf-dash__item {
+  position: relative;
+}
+.perf-dash__resize {
+  position: absolute;
+  z-index: 3;
+  touch-action: none;
+}
+.perf-dash__resize--right {
+  top: 40px;
+  right: -7px;
+  bottom: 16px;
+  width: 12px;
+  cursor: ew-resize;
+}
+.perf-dash__resize--bottom {
+  left: 16px;
+  right: 16px;
+  bottom: -7px;
+  height: 12px;
+  cursor: ns-resize;
+}
+.perf-dash__resize--corner {
+  right: -8px;
+  bottom: -8px;
+  width: 20px;
+  height: 20px;
+  border-radius: 6px;
+  background: var(--brand-fill);
+  box-shadow: 0 0 0 2px var(--surface);
+  cursor: nwse-resize;
+}
+.perf-dash__resize--right::after,
+.perf-dash__resize--bottom::after {
+  content: "";
+  position: absolute;
+  border-radius: 999px;
+  background: var(--brand);
+  opacity: 0;
+  transition: opacity 0.15s;
+}
+.perf-dash__resize--right::after {
+  top: 50%;
+  left: 4px;
+  width: 4px;
+  height: 48px;
+  transform: translateY(-50%);
+}
+.perf-dash__resize--bottom::after {
+  left: 50%;
+  top: 4px;
+  width: 48px;
+  height: 4px;
+  transform: translateX(-50%);
+}
+.perf-dash__item:hover .perf-dash__resize--right::after,
+.perf-dash__item:hover .perf-dash__resize--bottom::after,
+.perf-dash__item--resizing .perf-dash__resize::after {
+  opacity: 1;
+}
+.perf-dash__item--resizing {
+  border-color: var(--brand) !important;
+  user-select: none;
+}
+
+/* Altura esticada à mão: o bloco ocupa exatamente essa altura. */
+.perf-dash__item--fixed-h .perf-dash__body .card__body {
+  height: var(--perf-h);
+}
+
+/* Arrastar: o bloco segue o cursor e o lugar de destino fica marcado. */
+.perf-dash__title--grab,
+.perf-dash__handle {
+  cursor: grab;
+  touch-action: none;
+}
+.perf-dash__placeholder {
+  border: 2px dashed var(--brand);
+  border-radius: var(--radius);
+  background: color-mix(in srgb, var(--brand) 12%, transparent);
+}
+.perf-dash-wrap .perf-dash__ghost {
+  position: fixed !important;
+  z-index: 1200;
+  overflow: hidden;
+  pointer-events: none;
+  border: 2px solid var(--brand) !important;
+  border-radius: var(--radius);
+  background: var(--bg);
+  box-shadow: 0 18px 40px rgb(0 0 0 / 0.28);
+  opacity: 0.92;
+  transform: rotate(0.6deg) scale(1.01);
+  cursor: grabbing;
+}

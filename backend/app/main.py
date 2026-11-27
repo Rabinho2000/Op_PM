@@ -24,6 +24,7 @@ from app.api.routes_migration import router as migration_router
 from app.api.routes_people import router as people_router
 from app.api.routes_performance import router as performance_router
 from app.api.routes_goal_charts import router as goal_charts_router
+from app.api.routes_performance_dashboard import router as performance_dashboard_router
 from app.api.routes_planning import preferences_router as planning_preferences_router
 from app.api.routes_planning import router as planning_router
 from app.api.routes_project_credentials import router as project_credentials_router
@@ -134,6 +135,7 @@ app.include_router(works_saved_views_router)
 app.include_router(planning_router)
 app.include_router(planning_preferences_router)
 app.include_router(goal_charts_router)
+app.include_router(performance_dashboard_router)
 app.include_router(performance_router)
 app.include_router(imports_router)
 

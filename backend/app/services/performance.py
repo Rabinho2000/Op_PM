@@ -554,3 +554,33 @@ def installations_and_kwp_by_year(
         kwp_total = sum((Decimal(str(p.power_kwp)) for _, p in rows if p.power_kwp), start=ZERO)
         result[year] = {"installations": Decimal(len(rows)), "kwp": kwp_total}
     return result
+
+
+@dataclasses.dataclass
+class CumulativePoint:
+    date: dt.date
+    kwp: Decimal
+    installations: int
+    cumulative_kwp: Decimal
+    cumulative_installations: int
+
+
+def cumulative_built_by_day(db: Session, *, year: int) -> list[CumulativePoint]:
+    """kWp e instalações construídas (comissionamento concluído) acumulados ao
+    longo do ano — um ponto por dia com obras concluídas, pela mesma regra das
+    metas (`_completed_projects_query`)."""
+    start, end = period_bounds(period_type="year", year=year, quarter=None, semester=None, month=None)
+    rows = _completed_projects_query(db, start=start, end=end, pm_person_id=None)
+    by_day: dict[dt.date, list[Decimal]] = {}
+    for task, project in rows:
+        day = task.completed_at.date()
+        by_day.setdefault(day, []).append(Decimal(str(project.power_kwp)) if project.power_kwp else ZERO)
+    points: list[CumulativePoint] = []
+    total_kwp = ZERO
+    total_count = 0
+    for day in sorted(by_day):
+        day_kwp = sum(by_day[day], start=ZERO)
+        total_kwp += day_kwp
+        total_count += len(by_day[day])
+        points.append(CumulativePoint(day, day_kwp, len(by_day[day]), total_kwp, total_count))
+    return points

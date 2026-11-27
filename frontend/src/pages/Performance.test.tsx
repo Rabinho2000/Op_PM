@@ -14,6 +14,12 @@ const api = vi.hoisted(() => ({
   createGoal: vi.fn(),
   updateGoal: vi.fn(),
   listPeople: vi.fn(),
+  listGoalCharts: vi.fn(),
+  getPerformanceDashboard: vi.fn(),
+  savePerformanceDashboard: vi.fn(),
+  resetPerformanceDashboard: vi.fn(),
+  getCumulativeBuilt: vi.fn(),
+  listInstallers: vi.fn(),
 }));
 
 vi.mock("../api/client", async () => {
@@ -90,6 +96,10 @@ function weekly(overrides: Partial<CompletedTasksWeekly> = {}): CompletedTasksWe
 
 beforeEach(() => {
   Object.values(api).forEach((fn) => fn.mockReset());
+  api.listGoalCharts.mockResolvedValue([]);
+  api.getPerformanceDashboard.mockResolvedValue({ widgets: null });
+  api.getCumulativeBuilt.mockResolvedValue({ year: 2026, points: [], target_kwp: null, target_installations: null });
+  api.listInstallers.mockResolvedValue([]);
   api.getPerformanceSummary.mockResolvedValue(summary());
   api.getCompletedTasksWeekly.mockResolvedValue(weekly());
   api.listPeople.mockResolvedValue([]);
@@ -199,7 +209,7 @@ describe("Metas e indicadores", () => {
     });
     await screen.findAllByText(/Instalações concluídas/);
 
-    fireEvent.click(screen.getByRole("button", { name: /editar/i }));
+    fireEvent.click(screen.getByRole("button", { name: /^editar$/i }));
     const targetInput = await screen.findByLabelText("Valor do objetivo");
     fireEvent.change(targetInput, { target: { value: "60" } });
 

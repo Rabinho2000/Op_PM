@@ -81,7 +81,7 @@ function FilterChecks<T extends string | number>({
   );
 }
 
-function ChartBuilderModal({
+export function ChartBuilderModal({
   chart,
   people,
   installers,
@@ -92,7 +92,7 @@ function ChartBuilderModal({
   people: Person[];
   installers: Installer[];
   onClose: () => void;
-  onSaved: () => void;
+  onSaved: (chart: GoalChart) => void;
 }) {
   const { notify } = useToast();
   const statuses = useLifecycleStatuses();
@@ -136,10 +136,11 @@ function ChartBuilderModal({
     setSaving(true);
     setError(null);
     try {
-      if (chart) await updateGoalChart(chart.id, { ...config, title: title.trim() });
-      else await createGoalChart({ ...config, title: title.trim() });
+      const saved = chart
+        ? await updateGoalChart(chart.id, { ...config, title: title.trim() })
+        : await createGoalChart({ ...config, title: title.trim() });
       notify(chart ? "Visualização atualizada." : "Visualização criada.", "success");
-      onSaved();
+      onSaved(saved);
     } catch (reason) {
       setError(errorMessage(reason, "Não foi possível guardar a visualização."));
     } finally {
@@ -271,7 +272,7 @@ function ChartBuilderModal({
   );
 }
 
-function ChartCard({
+export function ChartCard({
   chart,
   canManage,
   onEdit,

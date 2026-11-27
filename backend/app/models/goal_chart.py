@@ -38,3 +38,31 @@ class GoalChart(UUIDPk, TimestampMixin, Base):
     created_by_person_id: Mapped[uuid.UUID | None] = mapped_column(
         GUID(), ForeignKey("people.id", ondelete="SET NULL", name="fk_goal_chart_created_by"), nullable=True
     )
+
+
+DASHBOARD_WIDGET_KINDS: tuple[str, ...] = (
+    "kwp_cumulative",
+    "goals_list",
+    "goals_progress",
+    "goals_comparison",
+    "portfolio",
+    "yearly",
+    "weekly_tasks",
+    "goal_chart",
+)
+
+
+class PerformanceDashboard(UUIDPk, TimestampMixin, Base):
+    """Disposição do painel de Metas, igual para todos (uma só linha).
+
+    `widgets` é uma lista ordenada de {id, kind, width (1-4 colunas), height
+    (s|m|l), chart_id (só goal_chart), settings}. Editar exige
+    `performance.manage_goals` (Chefe e Administrador).
+    """
+
+    __tablename__ = "performance_dashboards"
+
+    widgets: Mapped[list] = mapped_column(JSON, nullable=False, default=list)
+    updated_by_person_id: Mapped[uuid.UUID | None] = mapped_column(
+        GUID(), ForeignKey("people.id", ondelete="SET NULL", name="fk_performance_dashboard_updated_by"), nullable=True
+    )

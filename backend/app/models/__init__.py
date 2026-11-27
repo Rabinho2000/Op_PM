@@ -6,7 +6,7 @@ from app.models.absence import Absence  # noqa: F401
 from app.models.holiday import Holiday  # noqa: F401
 from app.models.vacation_balance import VacationYearBalance  # noqa: F401
 from app.models.installer_worker import InstallerWorker, InstallerWorkerTraining  # noqa: F401
-from app.models.goal_chart import GoalChart  # noqa: F401
+from app.models.goal_chart import GoalChart, PerformanceDashboard  # noqa: F401
 from app.models.ai import AiAuditLog  # noqa: F401
 from app.models.calendar import CalendarEvent, CalendarEventAudit, CalendarEventSeries, Visit  # noqa: F401
 from app.models.cable_designs import (  # noqa: F401
