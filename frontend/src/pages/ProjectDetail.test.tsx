@@ -65,7 +65,7 @@ function GoBackOneEntry() {
 }
 
 describe("Detalhe do projeto — cabeçalho e navegação externa", () => {
-  it("mantém fotografia só atrás da identificação e coloca workflow e ações em fundo neutro", async () => {
+  it("junta no cabeçalho a identificação, as etapas, o progresso, as ações e a fotografia", async () => {
     api.getProject.mockResolvedValue(makeProject({
       has_project_photo: true,
       can_edit_project_photo: true,
@@ -79,17 +79,17 @@ describe("Detalhe do projeto — cabeçalho e navegação externa", () => {
     });
     await screen.findByRole("heading", { level: 1, name: makeProject().name });
 
-    const photo = container.querySelector(".project-primary-photo") as HTMLElement;
-    expect(within(photo).getByRole("heading", { level: 1, name: makeProject().name })).toBeInTheDocument();
-    expect(within(photo).getByText("Cliente: Cliente Sintético")).toBeInTheDocument();
-    expect(within(photo).queryByLabelText("Checklist padrão")).not.toBeInTheDocument();
-    expect(within(photo).queryByText("Progresso do workflow")).not.toBeInTheDocument();
-    expect(within(photo).queryByRole("button", { name: "Editar projeto" })).not.toBeInTheDocument();
-    expect(within(photo).queryByRole("button", { name: "Apagar projeto" })).not.toBeInTheDocument();
-    expect(container.querySelector(".project-detail-page__steps")).toBeInTheDocument();
-    expect(container.querySelector(".project-detail-page__actions")).toBeInTheDocument();
-    expect(screen.getByRole("button", { name: "Editar projeto" })).toBeInTheDocument();
-    expect(screen.getByRole("button", { name: "Apagar projeto" })).toBeInTheDocument();
+    const header = container.querySelector(".project-primary-photo") as HTMLElement;
+    expect(within(header).getByRole("heading", { level: 1, name: makeProject().name })).toBeInTheDocument();
+    expect(within(header).getByText("Cliente: Cliente Sintético")).toBeInTheDocument();
+    expect(within(header).getByLabelText("Checklist padrão")).toBeInTheDocument();
+    expect(within(header).getByText("Progresso do workflow")).toBeInTheDocument();
+    expect(within(header).getByRole("button", { name: "Editar projeto" })).toBeInTheDocument();
+    expect(within(header).getByRole("button", { name: "Apagar projeto" })).toBeInTheDocument();
+    // As ações da fotografia ficam dentro da imagem.
+    const media = container.querySelector(".project-primary-photo__media") as HTMLElement;
+    expect(within(media).getByRole("button", { name: "Substituir fotografia" })).toBeInTheDocument();
+    expect(container.querySelector(".project-detail-page__workflow")).not.toBeInTheDocument();
   });
   it("mantém o cabeçalho do projeto e abre a secção indicada pelo deep link", async () => {
     const project = makeProject();

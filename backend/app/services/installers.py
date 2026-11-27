@@ -235,6 +235,30 @@ def update_work_plan(db: Session, *, project: Project, changes: dict, ctx: AuthC
         project.work_dates_estimated = False
     elif dates_changed:
         project.work_dates_estimated = False
+    if dates_changed and start is not None and end is not None:
+        _follow_work_window(db, project=project, start=start, end=end, ctx=ctx)
     db.commit()
     db.refresh(project)
     return project
+
+
+def _follow_work_window(db: Session, *, project: Project, start, end, ctx: AuthContext) -> None:
+    """As datas do plano de obra mandam: as equipas afectadas acompanham-nas
+    (e, com elas, as barras no Calendário de obras)."""
+    assignments = db.query(ProjectTeamAssignment).filter(ProjectTeamAssignment.project_id == project.id).all()
+    for assignment in assignments:
+        for field_name, value in (("start_date", start), ("end_date", end)):
+            old_value = getattr(assignment, field_name)
+            if old_value == value:
+                continue
+            record_project_change(
+                db,
+                project_id=project.id,
+                field_name=f"team_assignment.{field_name}",
+                old_value=str(old_value) if old_value is not None else None,
+                new_value=str(value),
+                source="ui",
+                changed_by_person_id=ctx.person_id,
+                note="Datas da equipa ajustadas às datas da obra.",
+            )
+            setattr(assignment, field_name, value)

@@ -3602,9 +3602,7 @@ a.cell-title:hover {
 .text-danger { color: var(--danger); }
 
 .team-assignments {
-  border-top: 1px solid var(--border);
-  margin-top: 20px;
-  padding-top: 16px;
+  margin-top: 14px;
 }
 
 .team-assignments__head {
@@ -3616,6 +3614,9 @@ a.cell-title:hover {
 }
 
 .team-assignments__head h3 { font-size: 1rem; margin: 0; }
+.team-assignments__head .team-assignments__label { color: var(--text-muted); font-size: 0.875rem; font-weight: 500; }
+.team-assignments__legacy,
+.team-assignments__empty { margin: 0; }
 .team-assignments__list { list-style: none; margin: 0; padding: 0; }
 
 .team-assignments__item {
@@ -4693,4 +4694,25 @@ a.cell-title:hover {
     display: inline-flex;
     align-items: center;
   }
+}
+
+/* Plano da obra: escolha das equipas (caixas). */
+.workplan-teams {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px 16px;
+  margin: 0;
+  padding: 0;
+  border: 0;
+}
+.workplan-teams legend {
+  margin-bottom: 6px;
+  font-weight: 600;
+  font-size: 0.85rem;
+}
+.workplan-teams__option {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-weight: 500;
 }

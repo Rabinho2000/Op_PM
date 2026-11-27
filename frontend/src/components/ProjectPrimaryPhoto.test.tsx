@@ -191,7 +191,10 @@ describe("ProjectPrimaryPhoto", () => {
 
   it("keeps the photo in its own right-hand panel, whole and without text over it", () => {
     const detailCss = readFileSync("src/pages/ProjectDetail.css", "utf8");
-    expect(detailCss).toMatch(/\.project-detail-page \.project-primary-photo\s*\{[^}]*grid-template-columns:\s*minmax\(0, 1fr\) minmax\(220px, 340px\);/);
+    // Texto | progresso e ações | fotografia.
+    expect(detailCss).toMatch(/\.project-detail-page \.project-primary-photo\s*\{[^}]*grid-template-columns:\s*minmax\(0, 1fr\) minmax\(180px, 220px\) minmax\(200px, 280px\);/);
+    // Ações da fotografia dentro da imagem, quase invisíveis até passar o cursor.
+    expect(detailCss).toMatch(/\.project-primary-photo__controls\s*\{[^}]*position:\s*absolute;[^}]*opacity:\s*0\.06;/);
     expect(detailCss).toMatch(/\.project-primary-photo__image\s*\{[^}]*object-fit:\s*contain;/);
     expect(detailCss).not.toMatch(/background-image/);
   });

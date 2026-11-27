@@ -1234,7 +1234,7 @@ describe("Works (calendário de obras)", () => {
       expect(screen.queryByRole("button", { name: "Anular" })).toBeNull();
     });
 
-    it("mostra uma barra por afectação e arrastá-la grava a afectação e a janela da obra", async () => {
+    it("mostra uma barra por afectação e arrastá-la muda as datas do plano de obra", async () => {
       const today = todayIsoLisbon();
       getWorksCalendar.mockResolvedValue(
         calendar([
@@ -1265,19 +1265,19 @@ describe("Works (calendário de obras)", () => {
       const barA = bars.find((bar) => bar.getAttribute("data-entry-key") === "assignment-a")!;
       expect(barA).toHaveClass("works__bar--draggable");
 
-      updateTeamAssignment.mockResolvedValue({});
+      updateProjectWorkPlan.mockResolvedValue({});
       fireEvent.pointerDown(barA, { button: 0, clientX: 100, clientY: 0, pointerId: 1 });
       fireEvent.pointerMove(barA, { clientX: 100 + 12, clientY: 0, pointerId: 1 });
       fireEvent.pointerUp(barA, { clientX: 100 + 12, clientY: 0, pointerId: 1 });
 
+      // As datas mudam no plano de obra; as equipas acompanham-nas no servidor.
       await waitFor(() =>
-        expect(updateTeamAssignment).toHaveBeenCalledWith("same-project", "assignment-a", {
-          start_date: addDays(today, 2),
-          end_date: addDays(today, 3),
-          sync_project_window: true,
+        expect(updateProjectWorkPlan).toHaveBeenCalledWith("same-project", {
+          work_start_date: addDays(today, 2),
+          work_end_date: addDays(today, 3),
         })
       );
-      expect(updateProjectWorkPlan).not.toHaveBeenCalled();
+      expect(updateTeamAssignment).not.toHaveBeenCalled();
     });
   });
 

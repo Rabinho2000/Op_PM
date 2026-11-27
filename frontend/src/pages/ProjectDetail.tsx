@@ -47,7 +47,7 @@ import ProjectDeletionModal from "../components/ProjectDeletionModal";
 import ProjectPrimaryPhoto from "../components/ProjectPrimaryPhoto";
 import ProjectPaymentsCard from "../components/ProjectPaymentsCard";
 import { LifecycleStatusControl, useLifecycleStatuses } from "../components/LifecycleStatus";
-import { PmPicker } from "./ProjectsClickupControls";
+import { PmPicker, Popover } from "./ProjectsClickupControls";
 import ProjectProcess from "../components/ProjectProcess";
 import ClientReport from "../components/ClientReport";
 import ProjectCableDesigns from "../components/ProjectCableDesigns";
@@ -661,6 +661,48 @@ function projectListReturnPath(state: unknown): string {
   return `/projects${origin.search}${origin.hash}`;
 }
 
+// Aviso «fotografias por colocar na Drive», compacto: uma etiqueta no cabeçalho
+// que abre um pequeno painel com a explicação e «Marcar como colocadas».
+function PhotosPendingButton({ canMarkDone, busy, onMarkDone }: { canMarkDone: boolean; busy: boolean; onMarkDone: () => void }) {
+  const [anchor, setAnchor] = useState<HTMLButtonElement | null>(null);
+  return (
+    <>
+      <button
+        type="button"
+        className="badge tone-warning project-detail-page__photos-pending"
+        aria-haspopup="dialog"
+        aria-expanded={anchor !== null}
+        onClick={(event) => setAnchor(anchor ? null : event.currentTarget)}
+      >
+        <Icon name="camera" size={12} /> Fotografias por colocar na Drive
+      </button>
+      {anchor && (
+        <Popover anchor={anchor} label="Fotografias por colocar na Drive" onClose={() => setAnchor(null)}>
+          <div className="project-detail-page__photos-popover">
+            <p className="small">
+              A visita técnica ou o comissionamento já foram concluídos. Confirme que as fotografias estão na Drive e conclua a
+              tarefa «Colocar fotos na Drive».
+            </p>
+            {canMarkDone && (
+              <button
+                type="button"
+                className="btn btn--sm btn--primary"
+                disabled={busy}
+                onClick={() => {
+                  onMarkDone();
+                  setAnchor(null);
+                }}
+              >
+                <Icon name="check" size={14} /> Marcar como colocadas
+              </button>
+            )}
+          </div>
+        </Popover>
+      )}
+    </>
+  );
+}
+
 export default function ProjectDetail() {
   const { projectId } = useParams<{ projectId: string }>();
   const location = useLocation();
@@ -1005,14 +1047,28 @@ export default function ProjectDetail() {
         onPhotoChanged={(hasPhoto) => setProject((current) => (
           current?.id === project.id ? { ...current, has_project_photo: hasPhoto } : current
         ))}
+        aside={
+          <div className="project-detail-page__actions" aria-label="Progresso e ações do projeto">
+            <div className="small muted project-detail-page__progress-label">Progresso do workflow</div>
+            <ProgressBar value={project.workflow_progress_percent} label="Progresso do workflow" />
+            {canEdit && (
+              <button type="button" className="btn btn--primary btn--block btn--sm project-detail-page__edit" onClick={() => setEditing(true)}>
+                <Icon name="wrench" size={14} /> Editar projeto
+              </button>
+            )}
+            {project.can_delete === true && (
+              <button type="button" className="btn btn--danger btn--block btn--sm project-detail-page__delete" onClick={() => setDeleting(true)}>
+                Apagar projeto
+              </button>
+            )}
+          </div>
+        }
       >
         <div className="hero__main project-detail-page__summary">
           <div className="badges project-detail-page__status">
-            {hasProjectScope && (
-              <Badge tone={PROJECT_STATUS_TONES[project.status]} dot>
-                {PROJECT_STATUS_LABELS[project.status]}
-              </Badge>
-            )}
+            {/* Estado do projeto (Preparação, Construção…), alterável aqui; o estado das
+                tarefas fica nos Dados do projeto. */}
+            <LifecycleStatusControl project={project} statuses={lifecycleStatuses} onChanged={setProject} />
             {!project.is_active && <Badge>Inativo</Badge>}
             {project.overdue_tasks_count > 0 && (
               <Badge tone="danger">
@@ -1021,9 +1077,13 @@ export default function ProjectDetail() {
               </Badge>
             )}
             {project.photos_pending_warning && (
-              <Badge tone="warning">
-                <Icon name="camera" size={12} /> Fotografias pendentes
-              </Badge>
+              <PhotosPendingButton
+                canMarkDone={Boolean(
+                  photosTask?.can_edit && TASK_ALLOWED_NEXT_STATUSES[photosTask.status].includes("done") && photosTask.status !== "done",
+                )}
+                busy={photosTask ? busyId === photosTask.id : false}
+                onMarkDone={() => photosTask && changeStatus(photosTask, "done")}
+              />
             )}
           </div>
           <h1 id="project-title">{project.name}</h1>
@@ -1036,60 +1096,21 @@ export default function ProjectDetail() {
             <span className="project-detail-page__meta">Início: {formatDatePt(project.start_date)}</span>
             {project.power_kwp !== null && <span className="project-detail-page__meta">{project.power_kwp.toLocaleString("pt-PT")} kWp</span>}
           </div>
+          <div className="steps project-detail-page__steps" aria-label="Checklist padrão">
+            {STANDARD_ORDER.map((type) => {
+              const task = byType.get(type);
+              return (
+                <span key={type} className={stepClass(task)}>
+                  <Icon name={task?.status === "done" ? "check" : TASK_TYPE_ICONS[type]} size={12} />
+                  {DEFAULT_TASK_TYPE_LABELS[type]}
+                </span>
+              );
+            })}
+          </div>
         </div>
       </ProjectPrimaryPhoto>
 
-      <section className="project-detail-page__workflow" aria-label="Progresso e ações do projeto">
-        <div className="steps project-detail-page__steps" aria-label="Checklist padrão">
-          {STANDARD_ORDER.map((type) => {
-            const task = byType.get(type);
-            return (
-              <span key={type} className={stepClass(task)}>
-                <Icon name={task?.status === "done" ? "check" : TASK_TYPE_ICONS[type]} size={13} />
-                {DEFAULT_TASK_TYPE_LABELS[type]}
-              </span>
-            );
-          })}
-        </div>
-        <div className="hero__progress project-detail-page__actions">
-          <div className="small muted project-detail-page__progress-label">
-            Progresso do workflow
-          </div>
-          <ProgressBar value={project.workflow_progress_percent} large label="Progresso do workflow" />
-          {canEdit && (
-            <button type="button" className="btn btn--primary btn--block project-detail-page__edit" onClick={() => setEditing(true)}>
-              <Icon name="wrench" size={16} /> Editar projeto
-            </button>
-          )}
-          {project.can_delete === true && (
-            <button type="button" className="btn btn--danger btn--block project-detail-page__delete" onClick={() => setDeleting(true)}>
-              Apagar projeto
-            </button>
-          )}
-        </div>
-      </section>
 
-      {project.photos_pending_warning && (
-        <Alert
-          tone="warning"
-          title="Fotografias por colocar na Drive"
-          action={
-            photosTask?.can_edit && TASK_ALLOWED_NEXT_STATUSES[photosTask.status].includes("done") && photosTask.status !== "done" ? (
-              <button
-                type="button"
-                className="btn btn--sm"
-                disabled={busyId === photosTask.id}
-                onClick={() => changeStatus(photosTask, "done")}
-              >
-                <Icon name="check" size={14} /> Marcar como colocadas
-              </button>
-            ) : undefined
-          }
-        >
-          A visita técnica ou o comissionamento já foram concluídos. Confirme que as fotografias estão na Drive e conclua
-          a tarefa “Colocar fotos na Drive”.
-        </Alert>
-      )}
 
       <div className="tabs project-detail-page__tabs" role="tablist" aria-label="Secções do projeto">
         {tabs.map((t) => (
@@ -1123,15 +1144,12 @@ export default function ProjectDetail() {
         {tab === "cabos" && canViewCableDesigns && <ProjectCableDesigns projectId={project.id} />}
 
         {tab === "resumo" && (
-          <div className="grid grid--main-side">
+          <div className="project-summary">
+          <div className="project-summary__top">
             <Card title="Dados do projeto" icon="folder">
               <dl className="kv">
                 <dt>Nome</dt>
                 <dd>{project.name}</dd>
-                <dt>Estado do projeto</dt>
-                <dd>
-                  <LifecycleStatusControl project={project} statuses={lifecycleStatuses} onChanged={setProject} />
-                </dd>
                 {hasProjectScope && (
                   <>
                     <dt>Tarefas</dt>
@@ -1158,14 +1176,15 @@ export default function ProjectDetail() {
                 )}
               </dl>
             </Card>
-            <div className="grid">
-              {project.payments != null && (
-                <ProjectPaymentsCard
-                  project={project}
-                  onPaymentsChanged={(payments) => setProject((current) => current ? { ...current, payments } : current)}
-                />
-              )}
-              {hasProjectScope && <WorkPlanCard project={project} onChanged={setProject} />}
+            {hasProjectScope && <WorkPlanCard project={project} onChanged={setProject} />}
+            {project.payments != null && (
+              <ProjectPaymentsCard
+                project={project}
+                onPaymentsChanged={(payments) => setProject((current) => current ? { ...current, payments } : current)}
+              />
+            )}
+          </div>
+          <div className="project-summary__bottom">
               <Card title="Próximo passo" icon="flag" tone="info">
                 {project.next_task_title ? (
                   <>
@@ -1181,12 +1200,12 @@ export default function ProjectDetail() {
                     </div>
                   </>
                 ) : (
-                  <EmptyState compact title="Sem tarefas em aberto." />
+                  <p className="small muted" style={{ margin: 0 }}>Sem tarefas em aberto.</p>
                 )}
               </Card>
               <Card title="Dados em falta" icon="info" tone="warning">
                 {project.has_pm && project.has_email && project.has_contact && project.has_coordinates ? (
-                  <EmptyState compact title="Dados completos." />
+                  <p className="small muted" style={{ margin: 0 }}>Dados completos.</p>
                 ) : (
                   <div className="badges">
                     {!project.has_pm && <Badge tone="warning">PM</Badge>}
@@ -1202,7 +1221,7 @@ export default function ProjectDetail() {
                   Ver tarefas
                 </button>
               </Card>
-            </div>
+          </div>
           </div>
         )}
 

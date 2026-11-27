@@ -132,13 +132,16 @@ class TeamUpdate(TeamBase):
 
 
 class TeamAssignmentCreate(BaseModel):
-    """Cria uma afectação de uma equipa à janela indicada."""
+    """Cria uma afectação de uma equipa à obra.
+
+    Sem datas, a equipa fica com as datas da obra (plano de obra), que são a
+    fonte das datas no calendário."""
 
     model_config = ConfigDict(extra="forbid")
 
     team_id: uuid.UUID
-    start_date: dt.date
-    end_date: dt.date
+    start_date: dt.date | None = None
+    end_date: dt.date | None = None
     note: str = Field(default="", max_length=4000)
 
 class TeamAssignmentUpdate(BaseModel):

@@ -641,8 +641,8 @@ export interface TeamAssignment {
 
 export interface TeamAssignmentInput {
   team_id: string;
-  start_date: string;
-  end_date: string;
+  start_date?: string;
+  end_date?: string;
   note?: string;
 }
 

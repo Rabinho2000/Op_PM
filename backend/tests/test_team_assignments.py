@@ -939,3 +939,34 @@ def test_dragging_assignment_in_works_calendar_updates_project_window(api_client
         headers=_h(CHEFE),
     )
     assert only_flag.status_code == 400
+
+
+def test_team_without_dates_follows_the_work_plan(api_client, db_session):
+    project = _make_assignable(api_client, db_session)
+    team_one = _team(db_session, ALFA, "Equipa 1")
+    created = api_client.post(
+        f"/api/projects/{project.id}/team-assignments",
+        json={"team_id": str(team_one.id)},
+        headers=_h(CHEFE),
+    )
+    assert created.status_code == 201, created.text
+    assert (created.json()["start_date"], created.json()["end_date"]) == ("2034-01-10", "2034-01-20")
+
+    moved = _plan(api_client, project, work_start_date="2034-02-03", work_end_date="2034-02-14")
+    assert moved.status_code == 200, moved.text
+    rows = api_client.get(f"/api/projects/{project.id}/team-assignments", headers=_h(CHEFE)).json()
+    assert [(row["start_date"], row["end_date"]) for row in rows] == [("2034-02-03", "2034-02-14")]
+
+
+def test_team_without_dates_needs_a_work_plan_first(api_client, db_session):
+    project = _project(db_session, OTHER)
+    installer = db_session.query(Installer).filter(Installer.name == ALFA).one()
+    _plan(api_client, project, installer_id=str(installer.id), work_start_date=None, work_end_date=None)
+    team_one = _team(db_session, ALFA, "Equipa 1")
+    response = api_client.post(
+        f"/api/projects/{project.id}/team-assignments",
+        json={"team_id": str(team_one.id)},
+        headers=_h(CHEFE),
+    )
+    assert response.status_code == 400
+    assert "plano de obra" in response.json()["detail"]

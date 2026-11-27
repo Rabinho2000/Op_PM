@@ -418,33 +418,40 @@ export default function Works() {
   // ajusta logo o início/fim de obra do projeto. Mudar de linha só muda de
   // equipa dentro do mesmo instalador (mudar de instalador faz-se no projeto).
   async function changeAssignment(work: WorkItem, assignmentId: string, changes: WorkPlanInput) {
-    const update: { start_date?: string; end_date?: string; team_id?: string; sync_project_window: boolean } = { sync_project_window: true };
-    if (changes.work_start_date && changes.work_end_date) {
-      update.start_date = changes.work_start_date;
-      update.end_date = changes.work_end_date;
-    }
+    // As datas mandam no plano de obra: mover/esticar a barra muda as datas da
+    // obra, e todas as equipas afectadas acompanham-nas. Mudar de linha só
+    // muda de equipa dentro do mesmo instalador.
+    const newDates =
+      changes.work_start_date && changes.work_end_date
+        ? { work_start_date: changes.work_start_date, work_end_date: changes.work_end_date }
+        : null;
+    let newTeam: string | null = null;
     if ("installer_id" in changes) {
       if (changes.installer_id !== work.installer_id || !changes.installer_team_id) {
         notify("Para mudar de instalador, altere o instalador no projeto.", "error");
         setReloadKey((k) => k + 1);
         return;
       }
-      if (changes.installer_team_id !== work.team_id) update.team_id = changes.installer_team_id;
+      if (changes.installer_team_id !== work.team_id) newTeam = changes.installer_team_id;
     }
-    if (!update.start_date && !update.team_id) return;
-    const undo: typeof update = { sync_project_window: true };
-    if (update.start_date) {
-      undo.start_date = work.assignment_start_date ?? work.work_start_date;
-      undo.end_date = work.assignment_end_date ?? work.work_end_date;
-    }
-    if (update.team_id && work.team_id) undo.team_id = work.team_id;
+    if (!newDates && !newTeam) return;
+    const previousDates = {
+      work_start_date: work.assignment_start_date ?? work.work_start_date,
+      work_end_date: work.assignment_end_date ?? work.work_end_date,
+    };
+    const previousTeam = work.team_id ?? null;
     try {
-      await updateTeamAssignment(work.project_id, assignmentId, update);
+      if (newTeam) await updateTeamAssignment(work.project_id, assignmentId, { team_id: newTeam });
+      if (newDates) await updateProjectWorkPlan(work.project_id, newDates);
       setReloadKey((k) => k + 1);
-      notify(`Obra «${work.name}» atualizada (datas de obra do projeto ajustadas).`, "success", {
+      notify(`Obra «${work.name}» atualizada (datas da obra ajustadas).`, "success", {
         label: "Anular",
         onClick: () => {
-          updateTeamAssignment(work.project_id, assignmentId, undo)
+          const undo = async () => {
+            if (newDates) await updateProjectWorkPlan(work.project_id, previousDates);
+            if (newTeam && previousTeam) await updateTeamAssignment(work.project_id, assignmentId, { team_id: previousTeam });
+          };
+          undo()
             .then(() => notify("Alteração anulada."))
             .catch((e) => notify(errorMessage(e, "Não foi possível anular."), "error"))
             .finally(() => setReloadKey((k) => k + 1));

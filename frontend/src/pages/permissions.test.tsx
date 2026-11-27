@@ -115,7 +115,8 @@ describe("Detalhe do projeto — permissões", () => {
     api.updateTask.mockResolvedValue(makeTask({ id: "t-fotos", title: "Colocar fotos na Drive", status: "done" }));
     renderWithProviders(<ProjectDetail />, { me: makeMe(), route: "/projects/proj-1", path: "/projects/:projectId" });
 
-    expect(await screen.findByText("Fotografias por colocar na Drive")).toBeInTheDocument();
+    // Aviso compacto no cabeçalho: abre um pequeno painel com a ação.
+    fireEvent.click(await screen.findByRole("button", { name: /Fotografias por colocar na Drive/ }));
     fireEvent.click(await screen.findByRole("button", { name: /Marcar como colocadas/ }));
     await waitFor(() => expect(api.updateTask).toHaveBeenCalledWith("t-fotos", { status: "done" }));
     expect(await screen.findByText("Tarefa concluída: Colocar fotos na Drive")).toBeInTheDocument();
@@ -126,7 +127,8 @@ describe("Detalhe do projeto — permissões", () => {
     api.listTasks.mockResolvedValue([makeTask({ task_type: "fotos_drive", can_edit: false })]);
     renderWithProviders(<ProjectDetail />, { me: COMERCIAL_ME, route: "/projects/proj-1", path: "/projects/:projectId" });
 
-    expect(await screen.findByText("Fotografias por colocar na Drive")).toBeInTheDocument();
+    fireEvent.click(await screen.findByRole("button", { name: /Fotografias por colocar na Drive/ }));
+    expect(screen.getByRole("dialog", { name: "Fotografias por colocar na Drive" })).toBeInTheDocument();
     expect(screen.queryByRole("button", { name: /Marcar como colocadas/ })).not.toBeInTheDocument();
   });
 });

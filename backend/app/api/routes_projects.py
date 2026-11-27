@@ -571,13 +571,19 @@ def create_team_assignment_endpoint(
 ) -> TeamAssignmentRead:
     _require_installer_mutation_scope(ctx)
     project = visible_project_or_404(db, ctx, project_id)
+    start_date = body.start_date or project.work_start_date
+    end_date = body.end_date or project.work_end_date
+    if start_date is None or end_date is None:
+        raise HTTPException(
+            status_code=400, detail="Defina primeiro as datas da obra no plano de obra («Editar plano»)."
+        )
     try:
         result = create_project_assignment(
             db,
             project=project,
             team_id=body.team_id,
-            start_date=body.start_date,
-            end_date=body.end_date,
+            start_date=start_date,
+            end_date=end_date,
             note=body.note,
             ctx=ctx,
         )

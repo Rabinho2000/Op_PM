@@ -67,50 +67,22 @@ afterEach(() => {
 });
 
 describe("TeamAssignments", () => {
-  it("limita o selector às equipas activas e cria uma afectação", async () => {
+  it("lista as equipas afectadas, só para leitura (escolhem-se em «Editar plano»)", async () => {
     renderWithProviders(<TeamAssignments project={PROJECT} />);
 
     expect(await screen.findByText("Equipa Activa")).toBeInTheDocument();
     expect(screen.getByText(/chefe Chefe Sintético/)).toBeInTheDocument();
     expect(screen.getByText(/910 000 002/)).toBeInTheDocument();
     expect(screen.getByText("Nota sintética")).toBeInTheDocument();
-    expect(screen.getByRole("button", { name: "Adicionar equipa" })).toBeInTheDocument();
-
-    fireEvent.click(screen.getByRole("button", { name: "Adicionar equipa" }));
-    const select = screen.getByLabelText("Equipa");
-    expect(screen.getByRole("option", { name: /Equipa Activa/ })).toBeInTheDocument();
-    expect(screen.queryByRole("option", { name: /Equipa Inactiva/ })).not.toBeInTheDocument();
-    fireEvent.change(select, { target: { value: "team-active" } });
-    fireEvent.change(screen.getByLabelText(/Nota/), { target: { value: "Nova nota" } });
-    fireEvent.click(screen.getByRole("button", { name: "Guardar" }));
-
-    await waitFor(() => expect(createTeamAssignment).toHaveBeenCalledWith("project-1", {
-      team_id: "team-active",
-      start_date: "2026-09-01",
-      end_date: "2026-09-30",
-      note: "Nova nota",
-    }));
-    expect(await screen.findByText("Nova nota")).toBeInTheDocument();
-  });
-
-  it("confirma a remoção e esconde a afectação removida", async () => {
-    const confirm = vi.spyOn(window, "confirm").mockReturnValue(true);
-    renderWithProviders(<TeamAssignments project={PROJECT} />);
-
-    expect(await screen.findByText("Nota sintética")).toBeInTheDocument();
-    fireEvent.click(screen.getByRole("button", { name: "Remover" }));
-
-    await waitFor(() => expect(deleteTeamAssignment).toHaveBeenCalledWith("project-1", "assignment-1"));
-    expect(confirm).toHaveBeenCalledWith(expect.stringContaining("Equipa Activa"));
-    await waitFor(() => expect(screen.queryByText("Nota sintética")).not.toBeInTheDocument());
-  });
-
-  it("não mostra operações quando o servidor não autoriza planear", async () => {
-    renderWithProviders(<TeamAssignments project={{ ...PROJECT, can_plan_work: false }} />);
-
-    expect(await screen.findByText("Nota sintética")).toBeInTheDocument();
     expect(screen.queryByRole("button", { name: "Adicionar equipa" })).not.toBeInTheDocument();
-    expect(screen.queryByRole("button", { name: "Editar" })).not.toBeInTheDocument();
     expect(screen.queryByRole("button", { name: "Remover" })).not.toBeInTheDocument();
+  });
+
+  it("volta a carregar a lista quando o plano é guardado", async () => {
+    const { rerender } = renderWithProviders(<TeamAssignments project={PROJECT} reloadToken={0} />);
+    await screen.findByText("Equipa Activa");
+    listTeamAssignments.mockResolvedValue([]);
+    rerender(<TeamAssignments project={PROJECT} reloadToken={1} />);
+    expect(await screen.findByText("Sem equipa atribuída.")).toBeInTheDocument();
   });
 });

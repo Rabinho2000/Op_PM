@@ -28,12 +28,12 @@
 .project-detail-page .project-primary-photo {
   position: relative;
   display: grid;
-  grid-template-columns: minmax(0, 1fr) minmax(220px, 340px);
+  grid-template-columns: minmax(0, 1fr) minmax(180px, 220px) minmax(200px, 280px);
   align-items: center;
   gap: 24px;
-  min-height: 190px;
-  margin: 0;
-  padding: 20px 20px 20px 28px;
+  min-height: 0;
+  margin: 0 0 14px;
+  padding: 16px 16px 16px 24px;
   overflow: hidden;
   border: 1px solid var(--border);
   border-radius: 12px;
@@ -52,7 +52,7 @@
   align-items: center;
   justify-content: center;
   aspect-ratio: 4 / 3;
-  max-height: 260px;
+  max-height: 200px;
   margin: 0;
   overflow: hidden;
   border: 1px solid var(--border);
@@ -85,15 +85,57 @@
   font-weight: 700;
 }
 
+/* Ações da fotografia dentro da imagem, em baixo, quase invisíveis até passar o cursor. */
 .project-primary-photo__controls {
-  position: relative;
+  position: absolute;
+  right: 0;
+  bottom: 0;
+  left: 0;
   z-index: 1;
-  min-height: 44px;
-  padding: 8px 12px;
-  border: 1px solid var(--border);
-  border-top: 0;
-  border-radius: 0 0 10px 10px;
-  background: var(--surface-2);
+  display: flex;
+  flex-wrap: nowrap;
+  justify-content: center;
+  gap: 4px;
+  padding: 6px;
+  background: linear-gradient(to top, rgb(0 0 0 / 0.4), transparent);
+  opacity: 0.06;
+  transition: opacity 0.2s ease;
+}
+
+.project-primary-photo__media:hover .project-primary-photo__controls,
+.project-primary-photo__controls:focus-within,
+.project-primary-photo__controls--active {
+  opacity: 1;
+}
+
+/* Botões pequenos, lado a lado, para não taparem a fotografia. */
+.project-primary-photo__controls .btn {
+  min-height: 24px;
+  padding: 2px 8px;
+  font-size: 0.68rem;
+  white-space: nowrap;
+}
+
+@media (hover: none) {
+  .project-primary-photo__controls { opacity: 0.85; }
+}
+
+/* Coluna do meio: progresso e ações do projeto. */
+.project-primary-photo__aside {
+  min-width: 0;
+}
+
+.project-detail-page__actions {
+  display: grid;
+  gap: 8px;
+}
+
+.project-detail-page .project-detail-page__steps {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 12px;
+  margin-top: 10px !important;
+  font-size: 0.8rem;
 }
 
 .project-detail-page__workflow {
@@ -310,4 +352,60 @@
     padding-inline: 9px;
     font-size: 0.82rem;
   }
+}
+
+/* Resumo: dados do projeto | obra e equipas | pagamentos; por baixo, os próximos passos. */
+.project-summary {
+  display: grid;
+  gap: 16px;
+}
+.project-summary__top {
+  display: grid;
+  grid-template-columns: minmax(0, 1.7fr) minmax(0, 1.1fr) minmax(220px, 0.5fr);
+  align-items: start;
+  gap: 16px;
+}
+.project-summary__bottom {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  align-items: stretch;
+  gap: 16px;
+}
+.project-summary .card {
+  margin: 0;
+}
+.project-summary .kv {
+  grid-template-columns: minmax(110px, auto) minmax(0, 1fr);
+}
+@media (max-width: 1100px) {
+  .project-summary__top {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+  .project-summary__top > :first-child {
+    grid-column: 1 / -1;
+  }
+}
+@media (max-width: 760px) {
+  .project-summary__top,
+  .project-summary__bottom {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+
+/* Aviso compacto das fotografias por colocar na Drive (abre um pequeno painel). */
+.project-detail-page__photos-pending {
+  border: 0;
+  cursor: pointer;
+  font-family: inherit;
+}
+.project-detail-page__photos-pending:hover {
+  filter: brightness(0.96);
+}
+.project-detail-page__photos-popover {
+  display: grid;
+  gap: 8px;
+  padding: 4px 6px 6px;
+}
+.project-detail-page__photos-popover p {
+  margin: 0;
 }
