@@ -10,6 +10,7 @@ import {
   errorMessage,
 } from "../api/client";
 import Icon from "../components/Icon";
+import InstallerWorkers from "../components/InstallerWorkers";
 import { useToast } from "../components/Toast";
 import { Alert, Badge, Card, EmptyState, ErrorState, LoadingState, Modal, PageHeader } from "../components/ui";
 import { useSession } from "../session/SessionContext";
@@ -60,7 +61,7 @@ export default function Installers() {
     <div className="installers-page">
       <PageHeader
         title="Instaladores"
-        subtitle="Subempreiteiros, as suas equipas e os respetivos chefes de equipa."
+        subtitle="Subempreiteiros, as suas equipas, chefes de equipa e trabalhadores (identificação, cargo e formações)."
         actions={
           canManage && (
             <button type="button" className="btn btn--primary" onClick={() => setDialog({ kind: "installer" })}>
@@ -147,6 +148,7 @@ export default function Installers() {
                   </table>
                 </div>
               )}
+              {canManage && <InstallerWorkers installer={i} />}
             </Card>
           ))}
         </div>

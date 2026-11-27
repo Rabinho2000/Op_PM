@@ -20,6 +20,7 @@ import {
 import Icon from "../components/Icon";
 import { useToast } from "../components/Toast";
 import { GoalComparisonBars, GoalDonut, GoalPaceLegend } from "./PerformanceCharts";
+import GoalCharts from "../components/GoalCharts";
 import { Alert, Badge, Card, EmptyState, ErrorState, LoadingState, Modal, PageHeader, ProgressBar, Tone } from "../components/ui";
 import { useSession } from "../session/SessionContext";
 import { addDaysIso, formatDatePt, todayIsoLisbon } from "../utils/dates";
@@ -552,6 +553,8 @@ export default function Performance() {
               )}
             </Card>
           </div>
+
+          <GoalCharts canManage={canManageGoals} people={people} />
 
           <Card title="Tarefas concluídas por semana e PM" icon="activity" flush>
             <form className="toolbar" role="search" aria-label="Intervalo de tarefas concluídas" onSubmit={(event) => { event.preventDefault(); loadWeekly(); }}>

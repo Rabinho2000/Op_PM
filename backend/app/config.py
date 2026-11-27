@@ -183,6 +183,12 @@ class Settings(BaseSettings):
     # enquanto o Graph real não estiver configurado.
     graph_fallback_dir: str = Field(default="./data/outbox", alias="GRAPH_FALLBACK_DIR")
 
+    # --- Caixas de etapas na lista de projetos (process_checkpoints) ---
+    # Liga cada caixa a uma etapa do processo, ex.:
+    # "visita_tecnica=etapa-06,projeto_eletrotecnico=etapa-08,fps=etapa-05,dgeg=etapa-13".
+    # Vazio: a etapa é encontrada pelo título (ver app/services/process_checkpoints.py).
+    process_checkpoint_stages: str = Field(default="", alias="PROCESS_CHECKPOINT_STAGES")
+
     # --- Scheduler do relatório semanal (app/cli/client_reports.py) ---
     # Utilizador de serviço com client_report.manage e âmbito global
     # (project.view_all ou project.edit_all). Vazio: usa o primeiro utilizador

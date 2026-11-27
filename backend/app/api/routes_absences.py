@@ -12,7 +12,7 @@ from fastapi import APIRouter, Depends, HTTPException
 from sqlalchemy.orm import Session
 
 from app.db import get_db
-from app.models.absence import STATUS_APROVADA, STATUS_PENDENTE, Absence
+from app.models.absence import APPROVAL_TYPES, STATUS_APROVADA, STATUS_PENDENTE, Absence
 from app.models.people import Person
 from app.models.project import Project
 from app.schemas.absences import (
@@ -35,6 +35,7 @@ from app.services.absences import (
     reject_absence,
 )
 from app.services.absences import update_absence as update_absence_service
+from app.services.vacation_balances import VacationBalance, compute_balances, working_days, holiday_dates
 from app.security.guards import permission_denied_message
 
 router = APIRouter(prefix="/api/absences", tags=["absences"])
@@ -56,6 +57,22 @@ def _people_by_id(db: Session, absences: list[Absence]) -> dict[uuid.UUID, Perso
     return {person.id: person for person in db.query(Person).filter(Person.id.in_(ids)).all()}
 
 
+BalanceMap = dict[tuple[uuid.UUID, int], VacationBalance]
+
+
+def _balance_map(db: Session, absences: list[Absence]) -> BalanceMap:
+    """Saldos das pessoas com ausências pendentes que descontam, por ano (para quem aprova)."""
+    by_year: dict[int, set[uuid.UUID]] = {}
+    for absence in absences:
+        if absence.status == STATUS_PENDENTE and absence.type in APPROVAL_TYPES:
+            by_year.setdefault(absence.start_date.year, set()).add(absence.person_id)
+    result: BalanceMap = {}
+    for year, person_ids in by_year.items():
+        for pid, balance in compute_balances(db, person_ids, year).items():
+            result[(pid, year)] = balance
+    return result
+
+
 def _to_read(
     db: Session,
     absence: Absence,
@@ -63,6 +80,7 @@ def _to_read(
     *,
     warning_map: dict[uuid.UUID, dict[str, list[Absence | Project]]] | None = None,
     people: dict[uuid.UUID, Person] | None = None,
+    balances: BalanceMap | None = None,
 ) -> AbsenceRead:
     data = AbsenceRead.model_validate(absence)
     people = people or _people_by_id(db, [absence])
@@ -86,6 +104,15 @@ def _to_read(
         data.overlapping_absences_count = len(data.overlapping_absences)
         data.overlapping_projects = [WorkOverlapRead.model_validate(item) for item in overlapping_projects]
         data.overlapping_projects_count = len(data.overlapping_projects)
+
+        if absence.status == STATUS_PENDENTE and absence.type in APPROVAL_TYPES:
+            year = absence.start_date.year
+            balance = (balances if balances is not None else _balance_map(db, [absence])).get((absence.person_id, year))
+            if balance is not None:
+                end = min(absence.end_date, dt.date(year, 12, 31))
+                days = working_days(absence.start_date, end, holiday_dates(db, absence.start_date, end))
+                data.balance_remaining_days = balance.remaining_days
+                data.balance_after_approval_days = balance.remaining_days - days
     return data
 
 
@@ -109,8 +136,10 @@ def list_absences_endpoint(
 ) -> list[AbsenceRead]:
     absences = list_absences(db, ctx, person_id=person_id, status=status, active_on_or_after=active_on_or_after)
     people = _people_by_id(db, absences)
-    warning_map = build_absence_warning_map(db, absences) if can_approve_absence(ctx) else None
-    return [_to_read(db, a, ctx, warning_map=warning_map, people=people) for a in absences]
+    approver = can_approve_absence(ctx)
+    warning_map = build_absence_warning_map(db, absences) if approver else None
+    balances = _balance_map(db, absences) if approver else None
+    return [_to_read(db, a, ctx, warning_map=warning_map, people=people, balances=balances) for a in absences]
 
 
 @router.get("/{absence_id}", response_model=AbsenceRead)

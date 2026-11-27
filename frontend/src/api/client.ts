@@ -350,6 +350,9 @@ export interface Project {
   payments?: ProjectPayments | null;
   // Fatura emitida por marco (mesma visibilidade de `payments`); recebido implica emitida.
   payment_invoices?: ProjectPayments | null;
+  // Caixas de etapas-chave: true/false = etapa do processo feita ou não; null = sem etapa correspondente.
+  process_checkpoints?: Partial<Record<ProcessCheckpointKey, boolean | null>> | null;
+  can_update_process?: boolean;
   can_edit_payments?: boolean;
 }
 
@@ -504,6 +507,47 @@ export interface WorkPlanInput {
 }
 
 export const listInstallers = () => apiGet<Installer[]>("/api/installers");
+
+// --- Trabalhadores das empresas instaladoras (installer.manage) ---
+export interface WorkerTraining {
+  id: string;
+  name: string;
+  provider: string;
+  completed_on: string | null;
+  expires_on: string | null;
+  notes: string;
+}
+export interface InstallerWorker {
+  id: string;
+  installer_id: string;
+  team_id: string | null;
+  full_name: string;
+  job_title: string;
+  phone: string | null;
+  email: string | null;
+  citizen_card_number: string | null;
+  citizen_card_expiry: string | null;
+  nif: string | null;
+  birth_date: string | null;
+  social_security_number: string | null;
+  notes: string;
+  is_active: boolean;
+  trainings: WorkerTraining[];
+}
+export type InstallerWorkerInput = Omit<InstallerWorker, "id" | "installer_id" | "trainings">;
+export type WorkerTrainingInput = Omit<WorkerTraining, "id">;
+export const listInstallerWorkers = (installerId: string) =>
+  apiGet<InstallerWorker[]>(`/api/installers/${installerId}/workers`);
+export const createInstallerWorker = (installerId: string, body: InstallerWorkerInput) =>
+  apiPost<InstallerWorker>(`/api/installers/${installerId}/workers`, body);
+export const updateInstallerWorker = (installerId: string, workerId: string, body: InstallerWorkerInput) =>
+  apiPut<InstallerWorker>(`/api/installers/${installerId}/workers/${workerId}`, body);
+export const deleteInstallerWorker = (installerId: string, workerId: string) =>
+  apiDelete<void>(`/api/installers/${installerId}/workers/${workerId}`);
+export const addWorkerTraining = (installerId: string, workerId: string, body: WorkerTrainingInput) =>
+  apiPost<InstallerWorker>(`/api/installers/${installerId}/workers/${workerId}/trainings`, body);
+export const deleteWorkerTraining = (installerId: string, workerId: string, trainingId: string) =>
+  apiDelete<InstallerWorker>(`/api/installers/${installerId}/workers/${workerId}/trainings/${trainingId}`);
 
 // Canal mínimo de consulta para instaladores colaboradores. Nunca substitui os
 // endpoints de staff: o servidor aplica o âmbito da membership em cada pedido.
@@ -703,6 +747,15 @@ export interface ProcessRead {
 export const getProjectProcess = (projectId: string) => apiGet<ProcessRead>(`/api/projects/${projectId}/process`);
 export const setProcessSubtaskDone = (projectId: string, subtaskId: string, done: boolean) =>
   apiPatch<ProcessRead>(`/api/projects/${projectId}/process/subtasks/${subtaskId}`, { done });
+export type ProcessCheckpointKey = "visita_tecnica" | "projeto_eletrotecnico" | "fps" | "dgeg";
+export interface ProcessCheckpoint {
+  key: ProcessCheckpointKey;
+  label: string;
+  stage_id: string | null;
+  stage_code: string | null;
+  stage_title: string | null;
+}
+export const listProcessCheckpoints = () => apiGet<ProcessCheckpoint[]>("/api/process/checkpoints");
 export const setProcessStageSubtasksDone = (projectId: string, stageId: string, done: boolean) =>
   apiPatch<ProcessRead>(`/api/projects/${projectId}/process/stages/${stageId}/subtasks`, { done });
 export const setProcessContactDone = (projectId: string, stageId: string, done: boolean) =>
@@ -1131,14 +1184,48 @@ export const updateTask = (id: string, payload: TaskUpdatePayload) => apiPatch<T
 
 // --- /api/absences ---
 
-export type AbsenceType = "ferias" | "baixa_medica" | "outro";
+export type AbsenceType = "ferias" | "baixa_medica" | "outro" | "aniversario";
 export type AbsenceStatus = "pendente" | "aprovada" | "rejeitada" | "cancelada";
 
 export const ABSENCE_TYPE_LABELS: Record<AbsenceType, string> = {
   ferias: "Férias",
   baixa_medica: "Baixa médica",
   outro: "Outro",
+  aniversario: "Dia de aniversário",
 };
+
+// --- Saldo anual de férias e aniversários (/api/vacations) ---
+export interface VacationBalance {
+  person_id: string;
+  display_name: string;
+  year: number;
+  entitled_days: number;
+  birthday_days: number;
+  carried_over_days: number;
+  carried_over_is_manual: boolean;
+  used_days: number;
+  pending_days: number;
+  birthday_day_used: boolean;
+  remaining_days: number;
+  note: string;
+  birthday_month: number | null;
+  birthday_day: number | null;
+}
+export interface CollaboratorBirthday {
+  person_id: string;
+  display_name: string;
+  month: number;
+  day: number;
+}
+export const listVacationBalances = (year: number) => apiGet<VacationBalance[]>(`/api/vacations/balances?year=${year}`);
+export const updateVacationBalance = (
+  personId: string,
+  year: number,
+  body: { entitled_days: number; carried_over_days: number | null; note: string },
+) => apiPut<VacationBalance>(`/api/vacations/balances/${personId}/${year}`, body);
+export const listCollaboratorBirthdays = () => apiGet<CollaboratorBirthday[]>("/api/vacations/birthdays");
+export const setPersonBirthDate = (personId: string, birthDate: string | null) =>
+  apiPut<CollaboratorBirthday | null>(`/api/vacations/people/${personId}/birth-date`, { birth_date: birthDate });
 
 export interface Absence {
   id: string;
@@ -1165,6 +1252,9 @@ export interface Absence {
   overlapping_projects_count: number;
   can_approve: boolean;
   can_reject: boolean;
+  // Só para quem aprova, em pedidos pendentes que descontam do saldo.
+  balance_remaining_days?: number | null;
+  balance_after_approval_days?: number | null;
   can_cancel: boolean;
 }
 
@@ -2950,3 +3040,48 @@ export const listClientReports = (filters: ClientReportListFilters = {}) => {
   const query = params.toString();
   return apiGet<ClientReportListItem[]>(`/api/client-reports${query ? `?${query}` : ""}`);
 };
+
+
+// --- Visualizações configuráveis das metas (/api/performance/charts) ---
+export type GoalChartType = "bar" | "line" | "scatter" | "pie";
+export type GoalChartMetric = "projects" | "kwp";
+export type GoalChartGroup = "lifecycle_status" | "construction_year" | "installer" | "pm";
+export interface GoalChartFilters {
+  lifecycle_statuses: string[];
+  construction_years: number[];
+  installer_ids: string[];
+  pm_person_ids: string[];
+  active: "active" | "all";
+  // Só por ano de construção: total acumulado desde o primeiro ano até ao atual.
+  cumulative?: boolean;
+}
+export interface GoalChartConfig {
+  chart_type: GoalChartType;
+  metric: GoalChartMetric;
+  group_by: GoalChartGroup;
+  filters: GoalChartFilters;
+}
+export interface GoalChart extends GoalChartConfig {
+  id: string;
+  title: string;
+  sort_order: number;
+  updated_at: string;
+}
+export interface GoalChartPoint {
+  key: string;
+  label: string;
+  value: number;
+  count: number;
+}
+export interface GoalChartData {
+  points: GoalChartPoint[];
+  available_years: number[];
+  project_count: number;
+}
+export const listGoalCharts = () => apiGet<GoalChart[]>("/api/performance/charts");
+export const getGoalChartData = (id: string) => apiGet<GoalChartData>(`/api/performance/charts/${id}/data`);
+export const previewGoalChart = (config: GoalChartConfig) => apiPost<GoalChartData>("/api/performance/charts/preview", config);
+export const createGoalChart = (body: GoalChartConfig & { title: string }) => apiPost<GoalChart>("/api/performance/charts", body);
+export const updateGoalChart = (id: string, body: GoalChartConfig & { title: string }) =>
+  apiPut<GoalChart>(`/api/performance/charts/${id}`, body);
+export const deleteGoalChart = (id: string) => apiDelete<void>(`/api/performance/charts/${id}`);

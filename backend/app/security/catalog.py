@@ -118,6 +118,7 @@ PERMISSIONS: dict[str, str] = {
     "cable_design.view": "Consultar estudos de dimensionamento de cabos no âmbito do projeto",
     "cable_design.edit": "Criar, editar, aprovar e desativar estudos de dimensionamento de cabos",
     "cable_design.view_costs": "Abrir a ferramenta de dimensionamento (inclui preços e catálogos comerciais)",
+    # Banco de Horas: só Chefe de Operações, Administrador e PMs (migração c2e4a6b8d0f1).
     "time_bank.view_own": "Consultar os próprios lançamentos e saldo do Banco de Horas",
     "time_bank.view_all": "Consultar os lançamentos e saldos de todas as pessoas",
     "time_bank.manage_all": "Registar, ajustar, anular e importar Banco de Horas de qualquer pessoa",
@@ -283,8 +284,6 @@ ROLE_PERMISSIONS: dict[str, list[str]] = {
         # O formulário de notas iniciais é usado pelo Comercial/Sales
         # Support (papel não modelado à parte — reaproveita Comercial).
         "import.notes",
-        "time_bank.view_own",
-        "time_bank.log_own",
         "requests.create",
         "process_alert.use",
     ],
@@ -305,8 +304,6 @@ ROLE_PERMISSIONS: dict[str, list[str]] = {
         "project_issue.view",
         "calendar.view",
         "performance.view_all",
-        "time_bank.view_own",
-        "time_bank.log_own",
         "requests.create",
         "process_alert.use",
     ],
@@ -327,8 +324,6 @@ ROLE_PERMISSIONS: dict[str, list[str]] = {
         "calendar.view",
         "absence.view_own",
         "absence.manage_own",
-        "time_bank.view_own",
-        "time_bank.log_own",
         "requests.create",
         "process_alert.use",
     ],
@@ -338,8 +333,6 @@ ROLE_PERMISSIONS: dict[str, list[str]] = {
         "works_calendar.view_assigned_installer",
         "installer_team.view_assigned_installer",
         "inventory.view_assigned_installer",
-        "time_bank.view_own",
-        "time_bank.log_own",
         "requests.create",
     ],
 }

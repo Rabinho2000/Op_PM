@@ -125,15 +125,20 @@ export default function ProjectPrimaryPhoto({
       className={`project-primary-photo${visiblePhotoUrl ? " project-primary-photo--has-image" : ""}`}
       role="region"
       aria-label="Cabeçalho do projeto"
-      style={visiblePhotoUrl ? { backgroundImage: `url("${visiblePhotoUrl}")` } : undefined}
     >
-      <div className="project-primary-photo__overlay" aria-hidden="true" />
       <div className="project-primary-photo__content">
         {children}
-        {!visiblePhotoUrl && <EmptyState compact icon="camera" title={hasPhotoLocal ? "A carregar fotografia…" : "Sem fotografia principal."} />}
-        {previewing && <span className="project-primary-photo__preview-label">Pré-visualização — por guardar</span>}
         {error && <Alert tone="danger">{error}</Alert>}
       </div>
+      {/* A fotografia fica num painel à direita (inteira, sem texto por cima). */}
+      <figure className="project-primary-photo__media">
+        {visiblePhotoUrl ? (
+          <img className="project-primary-photo__image" src={visiblePhotoUrl} alt="Fotografia principal do projeto" />
+        ) : (
+          <EmptyState compact icon="camera" title={hasPhotoLocal ? "A carregar fotografia…" : "Sem fotografia principal."} />
+        )}
+        {previewing && <figcaption className="project-primary-photo__preview-label">Pré-visualização — por guardar</figcaption>}
+      </figure>
     </section>
     {canEdit && (
       <div className="cluster project-primary-photo__controls">

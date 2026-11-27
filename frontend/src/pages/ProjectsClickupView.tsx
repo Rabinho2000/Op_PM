@@ -1,10 +1,10 @@
 import { ReactNode } from "react";
 import { Link } from "react-router-dom";
-import type { LifecycleStatus, Person, Project } from "../api/client";
+import type { Installer, LifecycleStatus, Person, ProcessCheckpoint, ProcessCheckpointKey, Project } from "../api/client";
 import type { ProjectListColumn } from "../api/projectListViews";
 import type { ProjectLifecycleGroup } from "../utils/projectGrouping";
 import { PROJECT_LIST_COLUMN_LABELS } from "../utils/projectListConfig";
-import { PaymentDots, PmPicker, StatusDot, toneOf } from "./ProjectsClickupControls";
+import { CheckpointBox, InstallerPicker, PaymentDots, PmPicker, StatusDot, toneOf } from "./ProjectsClickupControls";
 import "./ProjectsClickupView.css";
 
 // Vista experimental «ClickUp»: a mesma lista (filtros, ordenação, colunas e
@@ -19,7 +19,11 @@ const PAYMENTS_LEGEND =
 const SHORT_LABELS: Partial<Record<ProjectListColumn, string>> = {
   project: "Nome",
   progress: "Progresso",
-  power_kwp: "Potência",
+  power_kwp: "kWp",
+  projeto_eletrotecnico: "P.E.",
+  fps: "FPS",
+  dgeg: "Registo DGEG",
+  installer: "Instalador",
   contact: "Contacto",
 };
 
@@ -52,6 +56,8 @@ export interface ClickupViewProps {
   origin: { pathname: string; search: string; hash: string };
   today: string;
   people: Person[];
+  installers: Installer[];
+  checkpoints: ProcessCheckpoint[];
   onProjectChanged: (project: Project) => void;
   /** Desenho clássico de uma célula, usado nas colunas sem versão compacta. */
   renderFallback: (column: ProjectListColumn, project: Project) => ReactNode;
@@ -66,9 +72,12 @@ export default function ProjectsClickupView({
   origin,
   today,
   people,
+  installers,
+  checkpoints,
   onProjectChanged,
   renderFallback,
 }: ClickupViewProps) {
+  const checkpointByKey = new Map(checkpoints.map((checkpoint) => [checkpoint.key, checkpoint]));
   // O estado é o agrupamento — a coluna repetiria a etiqueta do grupo.
   const dataColumns = columns.filter((column) => column !== "project" && column !== "lifecycle");
 
@@ -130,7 +139,14 @@ export default function ProjectsClickupView({
         );
       }
       case "installer":
-        return project.installer_name ? <span className="cu-tag">{project.installer_name}</span> : <Empty />;
+        return <InstallerPicker project={project} installers={installers} onChanged={onProjectChanged} />;
+      case "visita_tecnica":
+      case "projeto_eletrotecnico":
+      case "fps":
+      case "dgeg": {
+        const checkpoint = checkpointByKey.get(column as ProcessCheckpointKey);
+        return checkpoint ? <CheckpointBox project={project} checkpoint={checkpoint} onChanged={onProjectChanged} /> : <Empty />;
+      }
       case "client":
       case "address":
       case "notes": {

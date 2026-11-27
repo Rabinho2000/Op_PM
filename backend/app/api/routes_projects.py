@@ -42,6 +42,7 @@ from app.security.permissions import (
     can_view_project_payments,
     can_plan_project_work,
     can_edit_project_payments,
+    can_update_process,
     is_installer_readonly_scope,
     can_edit_project_credentials,
     can_reveal_project_credential,
@@ -53,6 +54,7 @@ from app.security.project_fields import PM_EDITABLE_PROJECT_FIELDS
 from app.services.installers import PlanError, update_work_plan
 from app.services.process import progress_percent_by_project
 from app.services.project_lifecycle import LIFECYCLE_FLOW, LIFECYCLE_STATUS_CODES, LIFECYCLE_STATUSES
+from app.services.process_checkpoints import checkpoint_states_by_project
 from app.services.project_payments import PaymentSummary, empty_payment_summary, payment_summaries_by_project
 from app.services.projects import (
     DuplicateProjectName,
@@ -116,7 +118,7 @@ _FOREIGN_PM_READABLE_FIELDS = frozenset({
     "can_manage_tasks", "can_view_project_scope", "can_change_status", "can_plan_work",
     "can_edit_project_photo", "can_delete", "can_restore", "can_edit_credentials",
     "can_reveal_credentials", "can_edit_sim_cards", "can_reveal_sim_secrets",
-    "can_edit_surplus_contracts", "can_edit_payments",
+    "can_edit_surplus_contracts", "can_edit_payments", "can_update_process",
 })
 _REQUIRED_FIELD_BLANKS: dict[str, object] = {"notes": "", "work_dates_estimated": False}
 
@@ -144,6 +146,7 @@ def _to_read(
     ctx: AuthContext,
     process_percents: dict[uuid.UUID, int] | None | object = _COMPUTE,
     payment_summaries: dict[uuid.UUID, PaymentSummary] | None | object = _PAYMENTS_COMPUTE,
+    checkpoint_states: dict[uuid.UUID, dict[str, bool | None]] | None = None,
     *,
     include_payments: bool = True,
 ) -> ProjectRead:
@@ -188,6 +191,9 @@ def _to_read(
     data.can_reveal_sim_secrets = can_reveal_project_sim_secrets(ctx, project)
     data.can_edit_surplus_contracts = can_edit_project_surplus_contracts(ctx, project)
     data.can_edit_payments = can_edit_project_payments(ctx, project)
+    data.can_update_process = can_update_process(ctx, project)
+    states = checkpoint_states if checkpoint_states is not None else checkpoint_states_by_project(db, [project.id])
+    data.process_checkpoints = states.get(project.id)
     if include_payments and ctx.has_permission(Perm.PAYMENT_VIEW):
         summaries = (
             payment_summaries_by_project(db, ctx=ctx, projects=[project])
@@ -239,6 +245,7 @@ def _to_read(
         data.can_edit_sim_cards = False
         data.can_reveal_sim_secrets = False
         data.can_edit_surplus_contracts = False
+        data.can_update_process = False
         if project.installer_id not in ctx.active_installer_ids:
             data.installer_id = None
             data.installer_team_id = None
@@ -289,7 +296,8 @@ def list_projects_endpoint(
         if ctx.has_permission(Perm.PAYMENT_VIEW)
         else None
     )
-    result = [_to_read(db, p, ctx, percents, payments) for p in projects]
+    checkpoints = checkpoint_states_by_project(db, [p.id for p in projects])
+    result = [_to_read(db, p, ctx, percents, payments, checkpoints) for p in projects]
     # Estado derivado da checklist e dos estados finais do ciclo de vida
     # (compute_project_task_summary), por isso o filtro aplica-se depois do
     # cálculo — nunca uma segunda regra.

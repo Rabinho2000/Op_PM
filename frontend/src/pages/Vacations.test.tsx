@@ -13,6 +13,10 @@ const api = vi.hoisted(() => ({
   createHoliday: vi.fn(),
   updateHoliday: vi.fn(),
   deleteHoliday: vi.fn(),
+  listCollaboratorBirthdays: vi.fn(),
+  listVacationBalances: vi.fn(),
+  updateVacationBalance: vi.fn(),
+  setPersonBirthDate: vi.fn(),
 }));
 
 vi.mock("../api/client", async () => {
@@ -48,7 +52,29 @@ beforeEach(() => {
     })
   );
   api.listHolidays.mockResolvedValue([holiday(todayIsoLisbon())]);
+  const today = todayIsoLisbon();
+  api.listCollaboratorBirthdays.mockResolvedValue([
+    { person_id: "p-birthday", display_name: "Pessoa Aniversariante", month: Number(today.slice(5, 7)), day: Number(today.slice(8, 10)) },
+  ]);
+  api.listVacationBalances.mockResolvedValue([BALANCE]);
 });
+
+const BALANCE = {
+  person_id: "p-balance",
+  display_name: "Pessoa Saldo",
+  year: Number(todayIsoLisbon().slice(0, 4)),
+  entitled_days: 23,
+  birthday_days: 1,
+  carried_over_days: 2,
+  carried_over_is_manual: false,
+  used_days: 5,
+  pending_days: 3,
+  birthday_day_used: false,
+  remaining_days: 20,
+  note: "",
+  birthday_month: 5,
+  birthday_day: 14,
+};
 
 describe("Calendário de férias — feriados e aniversários", () => {
   it("marca feriados e aniversários na grelha e distingue visualmente o feriado", async () => {
@@ -154,5 +180,31 @@ describe("Calendário de férias — erros do resumo", () => {
     expect(await screen.findByText("Ninguém ausente hoje.")).toBeInTheDocument();
     expect(screen.queryByTestId("error-state")).not.toBeInTheDocument();
     expect(api.getDashboardSummary).toHaveBeenCalledTimes(2);
+  });
+
+  it("mostra o saldo anual de cada pessoa e só o Chefe o pode ajustar", async () => {
+    const { unmount } = renderWithProviders(<Vacations />, { me: COMERCIAL_ME });
+    const row = (await screen.findByText("Pessoa Saldo")).closest("tr") as HTMLElement;
+    expect(within(row).getByText("20 dias")).toBeInTheDocument();
+    expect(within(row).getByText("14/05")).toBeInTheDocument();
+    expect(within(row).getByText("3")).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Ajustar férias de Pessoa Saldo" })).not.toBeInTheDocument();
+    unmount();
+
+    api.updateVacationBalance.mockResolvedValue(BALANCE);
+    renderWithProviders(<Vacations />, {
+      me: makeMe({ permissions: ["absence.view_all", "absence.manage_all", "absence.approve"] }),
+    });
+    fireEvent.click(await screen.findByRole("button", { name: "Ajustar férias de Pessoa Saldo" }));
+    fireEvent.change(screen.getByLabelText("Dias transitados do ano anterior"), { target: { value: "4" } });
+    fireEvent.click(screen.getByRole("button", { name: "Guardar" }));
+    await waitFor(() =>
+      expect(api.updateVacationBalance).toHaveBeenCalledWith("p-balance", BALANCE.year, {
+        entitled_days: 23,
+        carried_over_days: 4,
+        note: "",
+      }),
+    );
+    expect(api.setPersonBirthDate).not.toHaveBeenCalled();
   });
 });

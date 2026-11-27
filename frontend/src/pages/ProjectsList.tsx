@@ -1,8 +1,12 @@
 import { Fragment, useEffect, useMemo, useRef, useState } from "react";
 import { Link, useLocation, useNavigate, useSearchParams } from "react-router-dom";
 import {
+  Installer,
+  listInstallers,
   listPeople,
+  listProcessCheckpoints,
   listProjects,
+  ProcessCheckpoint,
   Person,
   Project,
   PROJECT_STATUS_LABELS,
@@ -48,6 +52,7 @@ import {
 } from "../utils/projectListConfig";
 import "./ProjectsList.css";
 import ProjectsClickupView from "./ProjectsClickupView";
+import { CheckpointBox, InstallerPicker } from "./ProjectsClickupControls";
 import { errorDetail } from "../utils/errors";
 
 type ActiveFilter = ProjectListFilters["active"];
@@ -319,6 +324,7 @@ function renderProjectCell(
   onDelete: (project: Project) => void,
   origin: { pathname: string; search: string; hash: string },
   rowOptions: ProjectListRowOptions,
+  extras: { checkpoints: ProcessCheckpoint[]; installers: Installer[] } = { checkpoints: [], installers: [] },
 ) {
   const missing = missingLabels(project);
   const dueOverdue = project.next_task_due_date !== null && project.next_task_due_date < today;
@@ -431,7 +437,17 @@ function renderProjectCell(
           })}
         </span>
       );
+    case "visita_tecnica":
+    case "projeto_eletrotecnico":
+    case "fps":
+    case "dgeg": {
+      const checkpoint = extras.checkpoints.find((item) => item.key === column);
+      return checkpoint ? <CheckpointBox project={project} checkpoint={checkpoint} onChanged={onChanged} /> : <span className="muted">—</span>;
+    }
     case "installer":
+      if (rowOptions.inline_controls && project.can_plan_work) {
+        return <InstallerPicker project={project} installers={extras.installers} onChanged={onChanged} />;
+      }
       return project.installer_name ? (
         <>
           <span>{project.installer_name}</span>
@@ -489,6 +505,8 @@ export default function ProjectsList() {
   const [deletingProject, setDeletingProject] = useState<Project | null>(null);
   const [creatingProject, setCreatingProject] = useState(false);
   const [people, setPeople] = useState<Person[]>([]);
+  const [installers, setInstallers] = useState<Installer[]>([]);
+  const [checkpoints, setCheckpoints] = useState<ProcessCheckpoint[]>([]);
   const lifecycleStatuses = useLifecycleStatuses();
   const [error, setError] = useState<string | null>(null);
   const [reloadKey, setReloadKey] = useState(0);
@@ -531,6 +549,13 @@ export default function ProjectsList() {
         notify("Não foi possível carregar a lista de pessoas.", "error");
       });
   }, [notify]);
+
+  useEffect(() => {
+    // Catálogos auxiliares das colunas de etapas e do seletor de instalador; sem eles as
+    // colunas ficam só de leitura (não bloqueiam a lista).
+    listProcessCheckpoints().then(setCheckpoints).catch(() => setCheckpoints([]));
+    listInstallers().then(setInstallers).catch(() => setInstallers([]));
+  }, []);
 
   useEffect(() => {
     const handle = window.setTimeout(() => setDebouncedSearch(config.filters.search), 250);
@@ -1030,6 +1055,8 @@ export default function ProjectsList() {
                 origin={{ pathname: location.pathname, search: location.search, hash: location.hash }}
                 today={today}
                 people={people}
+                installers={installers}
+                checkpoints={checkpoints}
                 onProjectChanged={(updated) => setProjects((current) => current && current.map((row) => (row.id === updated.id ? updated : row)))}
                 renderFallback={(column, project) =>
                   renderProjectCell(
@@ -1043,6 +1070,7 @@ export default function ProjectsList() {
                     setDeletingProject,
                     location,
                     config.row_options,
+                    { checkpoints, installers },
                   )
                 }
               />
@@ -1112,6 +1140,7 @@ export default function ProjectsList() {
                                   setDeletingProject,
                                   location,
                                   config.row_options,
+                                  { checkpoints, installers },
                                 )}
                               </td>
                             ))}

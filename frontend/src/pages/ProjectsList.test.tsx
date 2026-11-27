@@ -484,19 +484,24 @@ describe("ProjectsList (filtros)", () => {
     const table = screen.getByRole("table");
     const headings = () => [...table.querySelectorAll("thead th")].map((cell) => cell.textContent);
 
-    expect(headings()).toEqual(["Projeto", "PM", "Estado", "Tarefas e progresso", "Próxima tarefa", "Atrasadas", "Avisos"]);
+    // A preferência guardada (mock) tem as colunas antigas; «Restaurar» aplica as novas por omissão.
+    const saved = ["Projeto", "PM", "Estado", "Tarefas e progresso", "Próxima tarefa", "Atrasadas", "Avisos"];
+    expect(headings()).toEqual(saved);
     fireEvent.click(screen.getByRole("button", { name: "Personalizar lista" }));
     expect(screen.getByRole("dialog", { name: "Personalizar lista" })).toBeInTheDocument();
     fireEvent.click(screen.getByRole("button", { name: "Descer coluna Projeto" }));
     expect(headings()).toEqual(["PM", "Projeto", "Estado", "Tarefas e progresso", "Próxima tarefa", "Atrasadas", "Avisos"]);
     fireEvent.click(screen.getByRole("button", { name: "Subir coluna Projeto" }));
-    expect(headings()).toEqual(["Projeto", "PM", "Estado", "Tarefas e progresso", "Próxima tarefa", "Atrasadas", "Avisos"]);
+    expect(headings()).toEqual(saved);
     fireEvent.click(screen.getByRole("checkbox", { name: "Mostrar PM" }));
     expect(headings()).toEqual(["Projeto", "Estado", "Tarefas e progresso", "Próxima tarefa", "Atrasadas", "Avisos"]);
     fireEvent.click(screen.getByRole("button", { name: "Subir coluna Tarefas e progresso" }));
     expect(headings()).toEqual(["Projeto", "Tarefas e progresso", "Estado", "Próxima tarefa", "Atrasadas", "Avisos"]);
     fireEvent.click(screen.getByRole("button", { name: "Restaurar colunas padrão" }));
-    expect(headings()).toEqual(["Projeto", "PM", "Estado", "Tarefas e progresso", "Próxima tarefa", "Atrasadas", "Avisos"]);
+    expect(headings()).toEqual([
+      "Projeto", "PM", "Estado", "Potência (kWp)", "Visita técnica", "Projeto eletrotécnico", "FPS aprovado",
+      "Registo DGEG", "Instalador", "Tarefas e progresso", "Próxima tarefa", "Atrasadas", "Avisos",
+    ]);
     fireEvent.keyDown(document, { key: "Escape" });
     expect(screen.queryByRole("dialog", { name: "Personalizar lista" })).not.toBeInTheDocument();
   });

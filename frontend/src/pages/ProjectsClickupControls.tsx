@@ -1,6 +1,10 @@
 import { ReactNode, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import {
   changeProjectStatus,
+  Installer,
+  ProcessCheckpoint,
+  setProcessStageSubtasksDone,
+  updateProjectWorkPlan,
   LifecycleStatus,
   PaymentMilestoneCode,
   Person,
@@ -418,5 +422,176 @@ export function PaymentDots({ project, onChanged }: { project: Project; onChange
         );
       })}
     </span>
+  );
+}
+
+// --- Caixas de etapas-chave -------------------------------------------------
+// Espelham etapas do processo: marcar a caixa marca a etapa inteira, e uma
+// etapa fechada no processo aparece aqui marcada (o servidor é a fonte única).
+
+export function CheckpointBox({
+  project,
+  checkpoint,
+  onChanged,
+}: {
+  project: Project;
+  checkpoint: ProcessCheckpoint;
+  onChanged: (project: Project) => void;
+}) {
+  const { notify } = useToast();
+  const [busy, setBusy] = useState(false);
+  const value = project.process_checkpoints?.[checkpoint.key] ?? null;
+  const unmapped = checkpoint.stage_id === null || value === null;
+  const canEdit = project.can_update_process === true && !unmapped;
+  const label = `${checkpoint.label} — ${project.name}`;
+
+  const withValue = (next: boolean, percent?: number): Project => ({
+    ...project,
+    process_checkpoints: { ...(project.process_checkpoints ?? {}), [checkpoint.key]: next },
+    ...(percent === undefined ? {} : { workflow_progress_percent: percent }),
+  });
+
+  async function toggle(next: boolean) {
+    if (!checkpoint.stage_id || busy) return;
+    setBusy(true);
+    onChanged(withValue(next));
+    try {
+      const process = await setProcessStageSubtasksDone(project.id, checkpoint.stage_id, next);
+      onChanged(withValue(next, process.summary.percent));
+    } catch (reason) {
+      onChanged(withValue(!next));
+      notify(errorDetail(reason, `Não foi possível atualizar «${checkpoint.label}».`), "error");
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  return (
+    <input
+      type="checkbox"
+      className="cu-check-box"
+      aria-label={label}
+      title={
+        unmapped
+          ? `${checkpoint.label}: sem etapa correspondente no processo`
+          : `${checkpoint.label}${checkpoint.stage_title ? ` (etapa «${checkpoint.stage_title}»)` : ""}`
+      }
+      checked={value === true}
+      disabled={!canEdit || busy}
+      onChange={(event) => void toggle(event.target.checked)}
+    />
+  );
+}
+
+// --- Empresa instaladora ----------------------------------------------------
+
+export function InstallerTag({ name }: { name: string }) {
+  return <span className={`cu-company cu-company--h${avatarHue(name)}`} title={name}>{name}</span>;
+}
+
+export function InstallerPicker({
+  project,
+  installers,
+  onChanged,
+}: {
+  project: Project;
+  installers: Installer[];
+  onChanged: (project: Project) => void;
+}) {
+  const { notify } = useToast();
+  const [anchor, setAnchor] = useState<HTMLButtonElement | null>(null);
+  const [query, setQuery] = useState("");
+  const [saving, setSaving] = useState(false);
+
+  const options = useMemo(() => {
+    const needle = query.trim().toLocaleLowerCase("pt-PT");
+    return installers
+      .filter((installer) => installer.is_active || installer.id === project.installer_id)
+      .filter((installer) => !needle || installer.name.toLocaleLowerCase("pt-PT").includes(needle))
+      .sort((a, b) => a.name.localeCompare(b.name, "pt-PT"));
+  }, [installers, query, project.installer_id]);
+
+  const current = project.installer_name ? <InstallerTag name={project.installer_name} /> : <span className="cu-muted">–</span>;
+  if (!project.can_plan_work) return current;
+
+  async function choose(installerId: string | null) {
+    if (installerId === project.installer_id) {
+      setAnchor(null);
+      return;
+    }
+    setSaving(true);
+    try {
+      // A equipa pertence ao instalador: ao trocar de empresa, a equipa fica por definir.
+      const updated = await updateProjectWorkPlan(project.id, { installer_id: installerId, installer_team_id: null });
+      onChanged(updated);
+      notify(installerId ? "Instalador atualizado." : "Instalador removido do projeto.", "success");
+      setAnchor(null);
+    } catch (reason) {
+      notify(errorDetail(reason, "Não foi possível atualizar o instalador."), "error");
+    } finally {
+      setSaving(false);
+    }
+  }
+
+  return (
+    <>
+      <button
+        type="button"
+        className="cu-company-button"
+        aria-label={`Alterar instalador de ${project.name} (atual: ${project.installer_name ?? "sem instalador"})`}
+        aria-haspopup="dialog"
+        aria-expanded={anchor !== null}
+        title="Clique para alterar o instalador"
+        onClick={(event) => {
+          setQuery("");
+          setAnchor(anchor ? null : event.currentTarget);
+        }}
+      >
+        {project.installer_name ? <InstallerTag name={project.installer_name} /> : <span className="cu-company cu-company--empty">+ Instalador</span>}
+      </button>
+      {anchor && (
+        <Popover anchor={anchor} label={`Instalador de ${project.name}`} onClose={() => setAnchor(null)}>
+          <div className="cu-popover__title">Empresa instaladora</div>
+          <input
+            className="input cu-popover__search"
+            type="search"
+            placeholder="Procurar instalador…"
+            aria-label="Procurar instalador"
+            value={query}
+            onChange={(event) => setQuery(event.target.value)}
+          />
+          <div className="cu-popover__list" role="radiogroup" aria-label="Instalador do projeto" onKeyDown={onOptionKeyDown}>
+            {options.map((installer) => {
+              const selected = installer.id === project.installer_id;
+              return (
+                <button
+                  key={installer.id}
+                  type="button"
+                  role="radio"
+                  aria-checked={selected}
+                  className="cu-option"
+                  disabled={saving}
+                  onClick={() => void choose(installer.id)}
+                >
+                  <span className={`cu-swatch cu-avatar--h${avatarHue(installer.name)}`} aria-hidden="true" />
+                  <span className="cu-option__label">
+                    {installer.name}
+                    {!installer.is_active && <span className="cu-option__meta"> (inativo)</span>}
+                  </span>
+                  {selected && <span className="cu-check" aria-hidden="true">✓</span>}
+                </button>
+              );
+            })}
+            {options.length === 0 && <p className="cu-popover__empty">Nenhum instalador encontrado.</p>}
+          </div>
+          {project.installer_id && (
+            <button type="button" className="cu-option cu-option--danger" disabled={saving} onClick={() => void choose(null)}>
+              <span className="cu-swatch cu-swatch--empty" aria-hidden="true" />
+              <span className="cu-option__label">Remover instalador</span>
+            </button>
+          )}
+        </Popover>
+      )}
+    </>
   );
 }
