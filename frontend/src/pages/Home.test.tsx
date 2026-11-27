@@ -1,232 +1,223 @@
 import { fireEvent, screen, waitFor, within } from "@testing-library/react";
-import { beforeEach, describe, expect, it, vi } from "vitest";
-import { ApiError } from "../api/client";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import type { GoalPeriod, PerformanceSummary } from "../api/client";
 import { makeMe, makeSummary } from "../test/fixtures";
 import { renderWithProviders } from "../test/render";
+import type { Perm } from "../generated/permissions";
 import Home from "./Home";
 
-// vi.mock é elevado acima de tudo — o mock tem de ser criado com vi.hoisted.
-const { getDashboardSummary, getDashboardWorks, getMapData } = vi.hoisted(() => ({
+const api = vi.hoisted(() => ({
   getDashboardSummary: vi.fn(),
   getDashboardWorks: vi.fn(),
-  getMapData: vi.fn(),
+  getPerformanceSummary: vi.fn(),
+  previewGoalChart: vi.fn(),
+  listCalendarEvents: vi.fn(),
+  listHolidays: vi.fn(),
+  getLifecycleStatuses: vi.fn(),
 }));
 
 vi.mock("../api/client", async () => {
   const actual = await vi.importActual<typeof import("../api/client")>("../api/client");
-  return { ...actual, getDashboardSummary, getDashboardWorks, getMapData };
+  return { ...actual, ...api };
 });
 
-const task = {
-  id: "t1",
-  title: "Preparação da instalação",
-  task_type: "preparacao_instalacao",
-  priority: "medium" as const,
-  project_id: "p1",
-  project_name: "Projeto Sintético A",
-  assigned_to_display_name: null,
-  due_date: "2026-09-10",
-};
+// Sexta-feira, 27/11/2026 (semana de 23 a 29).
+const FIXED_NOW = new Date("2026-11-27T12:00:00.000Z");
 
-function statValue(label: string): string | null {
-  return screen.getByTestId(`stat-${label}`).textContent;
+function goal(overrides: Partial<GoalPeriod>): GoalPeriod {
+  return {
+    id: "g1",
+    period_type: "year",
+    year: 2026,
+    quarter: null,
+    semester: null,
+    month: null,
+    metric: "kwp",
+    target_value: "500",
+    scope: "company",
+    pm_person_id: null,
+    pm_display_name: null,
+    notes: "",
+    realized: "120.5",
+    percent: 24.1,
+    missing: "379.5",
+    expected_pace: "450",
+    projection: "135",
+    pace_status: "behind",
+    ...overrides,
+  };
 }
 
-describe("Home (painel)", () => {
+const PERFORMANCE: PerformanceSummary = {
+  goals: [goal({}), goal({ id: "g2", metric: "installations", target_value: "40", realized: "12", expected_pace: "36", projection: "13" })],
+  portfolio: {
+    not_started: 0,
+    in_progress: 0,
+    completed: 0,
+    kwp_not_started: "0",
+    kwp_in_progress: "0",
+    kwp_completed: "0",
+    certified_count: 0,
+    pending_certification_count: 0,
+  },
+  yearly: [{ year: 2026, installations: "12", kwp: "120.5" }],
+};
+
+const ALL: Perm[] = ["project.view_all", "task.view_all", "performance.view_all", "calendar.view"];
+
+function render(permissions: Perm[] = ALL) {
+  return renderWithProviders(<Home />, { me: makeMe({ permissions }) });
+}
+
+function work(id: string, name: string, start: string | null = null) {
+  return {
+    id,
+    name,
+    expected_start_date: start,
+    pm_display_name: "PM Sintético Um",
+    installer_display_name: "Instalador Sintético",
+    team_display_name: null,
+    next_task_title: "Visita técnica",
+    next_task_due_date: null,
+  };
+}
+
+describe("Home (visão geral)", () => {
   beforeEach(() => {
-    getDashboardSummary.mockReset();
-    getDashboardWorks.mockReset().mockResolvedValue({ construction: [], preparation: [] });
-    getMapData.mockReset();
-  });
-
-  it("mostra os indicadores exatamente como vêm da API", async () => {
-    getDashboardSummary.mockResolvedValue(
-      makeSummary({
-        active_projects_count: 22,
-        overdue_tasks: [task],
-        urgent_tasks: [{ ...task, id: "t2", priority: "urgent" }],
-        projects_without_pm: [{ id: "p2", name: "Projeto Sem PM", pm_display_name: null, start_date: null, missing_fields: [] }],
-        upcoming_birthdays: [
-          { person_id: "u1", person_display_name: "Comercial Sintético", birth_date: "1996-09-16", days_until: 0 },
-        ],
-        current_absences: [
-          {
-            id: "a1",
-            person_id: "u2",
-            person_display_name: "PM Sintético Um",
-            start_date: "2026-09-14",
-            end_date: "2026-09-19",
-            type: "ferias",
-          },
-        ],
-        week_overview: [
-          { date: "2026-09-14", tasks_due_count: 2, tasks_completed_count: 1, people_absent_count: 1 },
-          { date: "2026-09-15", tasks_due_count: 0, tasks_completed_count: 0, people_absent_count: 0 },
-        ],
-      })
+    vi.useFakeTimers({ toFake: ["Date"] });
+    vi.setSystemTime(FIXED_NOW);
+    Object.values(api).forEach((fn) => fn.mockReset());
+    api.getDashboardSummary.mockResolvedValue(makeSummary());
+    api.getDashboardWorks.mockResolvedValue({
+      construction: [work("c1", "Obra Sintética em Curso")],
+      preparation: [
+        work("p1", "Obra Sintética Próxima", "2026-12-04"),
+        work("p2", "Obra Sintética Distante", "2027-02-01"),
+        work("p3", "Obra Sintética Sem Data"),
+      ],
+    });
+    api.getPerformanceSummary.mockResolvedValue(PERFORMANCE);
+    api.previewGoalChart.mockImplementation((config: { metric: string }) =>
+      Promise.resolve(
+        config.metric === "kwp"
+          ? {
+              points: [
+                { key: "construcao", label: "Construção", value: 80.5, count: 3 },
+                { key: "preparacao", label: "Preparação", value: 20, count: 2 },
+              ],
+              available_years: [],
+              project_count: 5,
+            }
+          : {
+              points: [
+                { key: "construcao", label: "Construção", value: 3, count: 3 },
+                { key: "preparacao", label: "Preparação", value: 4, count: 4 },
+              ],
+              available_years: [2026],
+              project_count: 7,
+            }
+      )
     );
-
-    renderWithProviders(<Home />, { me: makeMe() });
-
-    expect(await screen.findByRole("heading", { level: 1, name: /Chefe/ })).toBeInTheDocument();
-    expect(statValue("Projetos ativos")).toBe("22");
-    expect(statValue("Tarefas atrasadas")).toBe("1");
-    expect(statValue("Tarefas urgentes")).toBe("1");
-    expect(statValue("Projetos sem PM")).toBe("1");
-    expect(statValue("Tarefas desta semana")).toBe("0");
-    expect(statValue("Fotografias por colocar")).toBe("0");
-
-    const overdue = screen.getByRole("region", { name: "Tarefas atrasadas" });
-    expect(within(overdue).getByText("Projeto Sintético A")).toBeInTheDocument();
-    expect(screen.getByText("Comercial Sintético")).toBeInTheDocument();
-    expect(screen.getByText(/hoje/, { selector: ".badge" })).toBeInTheDocument();
-    expect(screen.getByRole("list", { name: "Resumo da semana por dia" })).toBeInTheDocument();
-    expect(getDashboardSummary).toHaveBeenCalledTimes(1);
+    api.listCalendarEvents.mockResolvedValue([
+      {
+        id: "e1",
+        title: "Deslocação sintética",
+        starts_at: "2026-11-25T09:00:00Z",
+        ends_at: "2026-11-25T10:00:00Z",
+        status: "agendado",
+        project_id: "c1",
+        project_name: "Obra Sintética em Curso",
+        responsible_display_names: ["PM Sintético Um"],
+        category_color: "#0e7490",
+      },
+      { id: "e2", title: "Evento cancelado sintético", starts_at: "2026-11-26T09:00:00Z", ends_at: "2026-11-26T10:00:00Z", status: "cancelado" },
+    ]);
+    api.listHolidays.mockResolvedValue([]);
+    api.getLifecycleStatuses.mockResolvedValue([
+      { code: "preparacao", label: "Preparação", flow_position: 1 },
+      { code: "construcao", label: "Construção", flow_position: 2 },
+    ]);
   });
 
-  it("prioriza título e indicadores antes do mapa, das obras e dos widgets de tarefas", async () => {
-    getDashboardSummary.mockResolvedValue(makeSummary());
-    renderWithProviders(<Home />, { me: makeMe() });
-
-    const title = await screen.findByRole("heading", { level: 1, name: /Chefe/ });
-    const indicators = screen.getByRole("region", { name: "Indicadores principais" });
-    const works = screen.getByRole("region", { name: "Obras em curso e próximas obras" });
-    const weekly = screen.getByRole("region", { name: "Resumo da semana" });
-    const follows = Node.DOCUMENT_POSITION_FOLLOWING;
-
-    expect(title.compareDocumentPosition(indicators) & follows).toBeTruthy();
-    expect(indicators.compareDocumentPosition(works) & follows).toBeTruthy();
-    expect(works.compareDocumentPosition(weekly) & follows).toBeTruthy();
-    expect(screen.getByTestId("stat-Projetos ativos")).toBeInTheDocument();
+  afterEach(() => {
+    vi.useRealTimers();
   });
 
-  it("mostra o estado de carregamento enquanto a API não responde", () => {
-    getDashboardSummary.mockReturnValue(new Promise(() => undefined));
-    renderWithProviders(<Home />, { me: makeMe() });
-    expect(screen.getAllByTestId("loading-state").length).toBeGreaterThan(0);
-    expect(screen.getByText("A carregar os indicadores…")).toBeInTheDocument();
+  it("mostra kWp e instalações construídas no ano face à meta anual", async () => {
+    render();
+    expect(await screen.findByText("kWp construídos em 2026")).toBeInTheDocument();
+    expect(screen.getByTestId("kpi-kWp")).toHaveTextContent("120,5");
+    expect(screen.getByText("/ 500 kWp")).toBeInTheDocument();
+    expect(screen.getByRole("progressbar", { name: "kWp construídos em 2026: 24% da meta anual" })).toBeInTheDocument();
+    expect(screen.getByTestId("kpi-instalações")).toHaveTextContent("12");
+    expect(screen.getByRole("progressbar", { name: "Instalações construídas em 2026: 30% da meta anual" })).toBeInTheDocument();
+    expect(api.getPerformanceSummary).toHaveBeenCalledWith({ year: 2026, period_type: "year" });
+  });
+
+  it("sem meta anual mostra o realizado e o convite para a definir", async () => {
+    api.getPerformanceSummary.mockResolvedValue({ ...PERFORMANCE, goals: [] });
+    render([...ALL, "performance.manage_goals"]);
+    expect(await screen.findByText("kWp construídos em 2026")).toBeInTheDocument();
+    expect(screen.getByTestId("kpi-kWp")).toHaveTextContent("120,5");
+    expect(screen.getAllByRole("link", { name: "Definir em Metas e indicadores" })).toHaveLength(2);
+  });
+
+  it("mostra os kWp em construção e em preparação e os projetos do ano por estado", async () => {
+    render();
+    expect(await screen.findByTestId("kpi-pipeline-kwp")).toHaveTextContent("100,5");
+    const pipeline = screen.getByRole("region", { name: "kWp em construção e em preparação" });
+    expect(within(pipeline).getByText("80,5 kWp")).toBeInTheDocument();
+    expect(within(pipeline).getByText("20 kWp")).toBeInTheDocument();
+
+    expect(await screen.findByTestId("kpi-projects-year")).toHaveTextContent("7");
+    expect(api.previewGoalChart).toHaveBeenCalledWith(
+      expect.objectContaining({ metric: "projects", group_by: "lifecycle_status", filters: expect.objectContaining({ construction_years: [2026], active: "all" }) })
+    );
+    expect(api.previewGoalChart).toHaveBeenCalledWith(
+      expect.objectContaining({ metric: "kwp", filters: expect.objectContaining({ lifecycle_statuses: ["construcao", "preparacao"], active: "active" }) })
+    );
+  });
+
+  it("lista as obras a decorrer e só as que começam nas próximas 2 semanas", async () => {
+    render();
+    expect(await screen.findByRole("link", { name: "Obra Sintética em Curso" })).toBeInTheDocument();
+    expect(screen.getByRole("link", { name: "Obra Sintética Próxima" })).toBeInTheDocument();
+    expect(screen.queryByRole("link", { name: "Obra Sintética Distante" })).not.toBeInTheDocument();
+    expect(screen.queryByRole("link", { name: "Obra Sintética Sem Data" })).not.toBeInTheDocument();
+    expect(screen.getByText("A começar nas próximas 2 semanas (1)")).toBeInTheDocument();
+  });
+
+  it("mostra as deslocações e tarefas da semana do planeamento, sem cancelados", async () => {
+    render();
+    expect(await screen.findByText("Deslocação sintética")).toBeInTheDocument();
+    expect(screen.queryByText("Evento cancelado sintético")).not.toBeInTheDocument();
+    expect(screen.getAllByTestId("home-week-day")).toHaveLength(5);
+    const [filters] = api.listCalendarEvents.mock.calls[0];
+    expect(filters.starts_from.startsWith("2026-11-23")).toBe(true);
+    expect(api.listHolidays).toHaveBeenCalledWith("2026-11-23", "2026-11-29");
+  });
+
+  it("esconde metas e semana a quem não tem essas permissões", async () => {
+    render(["project.view_all", "task.view_all"]);
+    expect(await screen.findByRole("link", { name: "Obra Sintética em Curso" })).toBeInTheDocument();
+    expect(screen.queryByText("kWp construídos em 2026")).not.toBeInTheDocument();
+    expect(screen.queryByText(/Deslocações e tarefas da semana/)).not.toBeInTheDocument();
+    expect(api.getPerformanceSummary).not.toHaveBeenCalled();
+    expect(api.listCalendarEvents).not.toHaveBeenCalled();
   });
 
   it("mostra o erro e permite tentar novamente", async () => {
-    getDashboardSummary
-      .mockRejectedValueOnce(new ApiError(500, "Servidor indisponível"))
-      .mockResolvedValueOnce(makeSummary({ active_projects_count: 3 }));
-
-    renderWithProviders(<Home />, { me: makeMe() });
-
-    expect(await screen.findByTestId("error-state")).toHaveTextContent("Servidor indisponível");
-    fireEvent.click(screen.getByRole("button", { name: /Tentar novamente/ }));
-    await waitFor(() => expect(statValue("Projetos ativos")).toBe("3"));
-  });
-
-  it("mostra estados vazios quando não há dados", async () => {
-    getDashboardSummary.mockResolvedValue(makeSummary());
-    renderWithProviders(<Home />, { me: makeMe() });
-
-    expect(await screen.findByText("Sem tarefas atrasadas.")).toBeInTheDocument();
-    expect(screen.getByText("Sem tarefas urgentes em aberto.")).toBeInTheDocument();
-    expect(screen.getByText("Todos os projetos ativos têm PM atribuído.")).toBeInTheDocument();
-    expect(screen.getByText("Sem aniversários nos próximos 30 dias.")).toBeInTheDocument();
+    const { ApiError } = await vi.importActual<typeof import("../api/client")>("../api/client");
+    api.getDashboardSummary.mockRejectedValueOnce(new ApiError(500, "Falha sintética."));
+    render();
+    expect(await screen.findByText("Falha sintética.")).toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: /Tentar/ }));
+    await waitFor(() => expect(api.getDashboardSummary).toHaveBeenCalledTimes(2));
   });
 
   it("explica quando o perfil não vê projetos (scope none)", async () => {
-    getDashboardSummary.mockResolvedValue(makeSummary({ scope: "none" }));
-    renderWithProviders(<Home />, { me: makeMe({ permissions: [] }) });
+    api.getDashboardSummary.mockResolvedValue(makeSummary({ scope: "none" }));
+    render();
     expect(await screen.findByText("Sem projetos visíveis para o seu perfil")).toBeInTheDocument();
-  });
-
-  it("mostra o aviso de fotografias pendentes com ligação aos projetos", async () => {
-    getDashboardSummary.mockResolvedValue(
-      makeSummary({
-        projects_photos_pending: [
-          { id: "p9", name: "Fábrica Sintética", pm_display_name: "PM Sintético Um", start_date: null, missing_fields: [] },
-        ],
-      })
-    );
-    renderWithProviders(<Home />, { me: makeMe() });
-
-    const alert = await screen.findByText(/Fotografias por colocar na Drive em 1 projeto/);
-    expect(alert).toBeInTheDocument();
-    expect(screen.getByRole("link", { name: "Fábrica Sintética" })).toHaveAttribute("href", "/projects/p9");
-    expect(statValue("Fotografias por colocar")).toBe("1");
-  });
-
-  it("não mostra o aviso de fotografias quando não há pendentes", async () => {
-    getDashboardSummary.mockResolvedValue(makeSummary({ active_projects_count: 1 }));
-    renderWithProviders(<Home />, { me: makeMe() });
-    await screen.findByTestId("stat-Projetos ativos");
-    expect(screen.queryByText(/Fotografias por colocar na Drive em/)).not.toBeInTheDocument();
-  });
-
-  it("mostra as listas de obras sem carregar o mapa sem map.view", async () => {
-    getDashboardSummary.mockResolvedValue(makeSummary());
-    getDashboardWorks.mockResolvedValue({
-      construction: [
-        {
-          id: "work-build",
-          name: "Obra Sintética em Construção",
-          expected_start_date: "2026-10-24",
-          pm_display_name: "PM Sintético Um",
-          installer_display_name: "Instalador Sintético",
-          team_display_name: "Equipa Sintética",
-          next_task_title: "Montar estrutura sintética",
-          next_task_due_date: "2026-10-25",
-        },
-      ],
-      preparation: [
-        {
-          id: "work-prep",
-          name: "Obra Sintética em Preparação",
-          expected_start_date: "2026-11-02",
-          pm_display_name: "PM Sintético Um",
-          installer_display_name: "Instalador Sintético",
-          team_display_name: "Equipa Sintética",
-          next_task_title: "Confirmar material sintético",
-          next_task_due_date: null,
-        },
-      ],
-    });
-
-    renderWithProviders(<Home />, { me: makeMe() });
-
-    expect(await screen.findByRole("heading", { name: "Obras a decorrer" })).toBeInTheDocument();
-    expect(screen.getByRole("heading", { name: "Próximas obras" })).toBeInTheDocument();
-    expect(screen.getByRole("link", { name: "Obra Sintética em Construção" })).toHaveAttribute(
-      "href",
-      "/projects/work-build"
-    );
-    expect(screen.getByText(/Montar estrutura sintética/)).toBeInTheDocument();
-    expect(screen.getByText(/Confirmar material sintético/)).toBeInTheDocument();
-    expect(getMapData).not.toHaveBeenCalled();
-  });
-
-  it("mostra o fallback do provider quando tem map.view e mantém as listas", async () => {
-    getDashboardSummary.mockResolvedValue(makeSummary());
-    getDashboardWorks.mockResolvedValue({ construction: [], preparation: [] });
-    getMapData.mockResolvedValue({
-      config: { provider_enabled: false, tile_url: "", tile_attribution: "" },
-      projects: [],
-      projects_without_coordinates: [],
-      suppliers: [],
-      pickup_points: [],
-      issues: [],
-      summary: {},
-    });
-
-    renderWithProviders(<Home />, { me: makeMe({ permissions: [...makeMe().permissions, "map.view"] }) });
-
-    expect(await screen.findByText(/Sem provider de mapa configurado/)).toBeInTheDocument();
-    expect(screen.getByRole("heading", { name: "Obras a decorrer" })).toBeInTheDocument();
-    expect(getMapData).toHaveBeenCalledTimes(1);
-  });
-
-  it("mostra estados vazios para ambas as listas de obras", async () => {
-    getDashboardSummary.mockResolvedValue(makeSummary());
-    getDashboardWorks.mockResolvedValue({ construction: [], preparation: [] });
-
-    renderWithProviders(<Home />, { me: makeMe() });
-
-    expect(await screen.findByText("Nenhuma obra a decorrer." )).toBeInTheDocument();
-    expect(screen.getByText("Nenhuma obra em preparação." )).toBeInTheDocument();
   });
 });
