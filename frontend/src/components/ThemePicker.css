@@ -51,3 +51,31 @@
     display: none;
   }
 }
+/* Miniatura da formatação: barra (menu) + página. */
+.theme-picker__layout {
+  display: grid;
+  flex-shrink: 0;
+  width: 26px;
+  height: 24px;
+  overflow: hidden;
+  border: 1px solid var(--border-strong);
+  border-radius: 5px;
+  background: var(--surface);
+}
+.theme-picker__layout--atual,
+.theme-picker__layout--compacta {
+  grid-template-columns: 8px 1fr;
+}
+.theme-picker__layout--atual span:first-child {
+  background: var(--sidebar-bg);
+}
+.theme-picker__layout--compacta span:first-child {
+  background: var(--surface-3);
+  border-right: 1px solid var(--border);
+}
+.theme-picker__layout--topo {
+  grid-template-rows: 6px 1fr;
+}
+.theme-picker__layout--topo span:first-child {
+  background: var(--sidebar-bg);
+}

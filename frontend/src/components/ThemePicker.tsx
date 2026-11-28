@@ -1,12 +1,12 @@
 import { useState } from "react";
 import { Popover, onOptionKeyDown } from "../pages/ProjectsClickupControls";
 import { useTheme } from "../theme/ThemeContext";
-import { PALETTES, PaletteId, readPalette, setPalette, ThemePreference } from "../theme/theme";
+import { LAYOUTS, LayoutId, PALETTES, PaletteId, readLayout, readPalette, setLayout, setPalette, ThemePreference } from "../theme/theme";
 import Icon from "./Icon";
 import "./ThemePicker.css";
 
 // Botão «Aparência» da barra de topo: cada pessoa escolhe o modo (claro, escuro
-// ou do sistema) e a paleta de cores. Fica guardado neste browser.
+// ou do sistema), a formatação e a paleta de cores. Fica guardado neste browser.
 
 const MODES: { value: ThemePreference; label: string }[] = [
   { value: "light", label: "Claro" },
@@ -18,6 +18,12 @@ export default function ThemePicker({ className = "" }: { className?: string }) 
   const { preference, effective, setPreference } = useTheme();
   const [palette, setPaletteState] = useState<PaletteId>(readPalette);
   const [anchor, setAnchor] = useState<HTMLButtonElement | null>(null);
+  const [layout, setLayoutState] = useState<LayoutId>(readLayout);
+
+  function chooseLayout(id: LayoutId) {
+    setLayout(id);
+    setLayoutState(id);
+  }
 
   function choose(id: PaletteId) {
     setPalette(id);
@@ -30,7 +36,7 @@ export default function ThemePicker({ className = "" }: { className?: string }) 
         type="button"
         className={`btn theme-picker__trigger ${className}`}
         aria-label="Aparência"
-        title="Aparência: modo e cores"
+        title="Aparência: modo, formatação e cores"
         aria-haspopup="dialog"
         aria-expanded={anchor !== null}
         onClick={(event) => setAnchor(anchor ? null : event.currentTarget)}
@@ -48,6 +54,32 @@ export default function ThemePicker({ className = "" }: { className?: string }) 
                   {mode.label}
                 </button>
               ))}
+            </div>
+            <div className="cu-popover__title">Formatação</div>
+            <div role="radiogroup" aria-label="Formatação" onKeyDown={onOptionKeyDown}>
+              {LAYOUTS.map((option) => {
+                const current = option.id === layout;
+                return (
+                  <button
+                    key={option.id}
+                    type="button"
+                    role="radio"
+                    aria-checked={current}
+                    className="cu-option theme-picker__option"
+                    onClick={() => chooseLayout(option.id)}
+                  >
+                    <span className={`theme-picker__layout theme-picker__layout--${option.id}`} aria-hidden="true">
+                      <span />
+                      <span />
+                    </span>
+                    <span className="theme-picker__text">
+                      <span className="cu-option__label">{option.label}</span>
+                      <span className="theme-picker__desc">{option.description}</span>
+                    </span>
+                    {current && <span className="cu-check" aria-hidden="true">✓</span>}
+                  </button>
+                );
+              })}
             </div>
             <div className="cu-popover__title">Cores</div>
             <div role="radiogroup" aria-label="Cores" onKeyDown={onOptionKeyDown}>

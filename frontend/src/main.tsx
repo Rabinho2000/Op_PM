@@ -10,8 +10,15 @@ import "@fontsource/manrope/700.css";
 import "@fontsource/archivo/600.css";
 import "@fontsource/archivo/700.css";
 import "@fontsource/archivo/800.css";
+import "@fontsource/public-sans/400.css";
+import "@fontsource/public-sans/500.css";
+import "@fontsource/public-sans/600.css";
+import "@fontsource/ibm-plex-sans/400.css";
+import "@fontsource/ibm-plex-sans/500.css";
+import "@fontsource/ibm-plex-sans/600.css";
 import "./styles/app.css";
 import "./styles/palettes.css";
+import "./styles/layouts.css";
 import { ensureMsalReady } from "./auth/msal";
 
 // ensureMsalReady() inicializa o MSAL e, se a app acabou de voltar de um

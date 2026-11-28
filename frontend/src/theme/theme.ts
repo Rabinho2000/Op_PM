@@ -212,3 +212,56 @@ export function setPalette(palette: PaletteId): void {
   }
   applyPalette(palette);
 }
+
+// --- Formatação (estrutura da interface) -------------------------------------
+// Independente das cores: muda o menu, a barra de topo, botões, abas e letra.
+// Aplica-se como `data-layout` no <html> (estilos em styles/layouts.css);
+// «atual» é a formatação de sempre, sem atributo.
+
+export type LayoutId = "atual" | "compacta" | "topo";
+
+export interface LayoutOption {
+  id: LayoutId;
+  label: string;
+  description: string;
+}
+
+export const LAYOUTS: LayoutOption[] = [
+  { id: "atual", label: "Atual", description: "Menu lateral escuro e cartões amplos." },
+  { id: "compacta", label: "Compacta", description: "Menu claro com secções, pesquisa no topo e mais informação no ecrã." },
+  { id: "topo", label: "Navegação no topo", description: "Sem menu lateral: as áreas ficam numa barra no topo." },
+];
+
+export const LAYOUT_STORAGE_KEY = "op_pm_layout_v1";
+export const DEFAULT_LAYOUT: LayoutId = "atual";
+export const LAYOUT_CHANGE_EVENT = "op-pm-layout-change";
+
+function isLayoutId(value: string | null): value is LayoutId {
+  return LAYOUTS.some((layout) => layout.id === value);
+}
+
+export function readLayout(): LayoutId {
+  try {
+    const value = window.localStorage.getItem(LAYOUT_STORAGE_KEY);
+    return isLayoutId(value) ? value : DEFAULT_LAYOUT;
+  } catch {
+    return DEFAULT_LAYOUT;
+  }
+}
+
+export function applyLayout(layout: LayoutId): void {
+  if (typeof document === "undefined") return;
+  const root = document.documentElement;
+  if (layout === DEFAULT_LAYOUT) delete root.dataset.layout;
+  else root.dataset.layout = layout;
+}
+
+export function setLayout(layout: LayoutId): void {
+  try {
+    window.localStorage.setItem(LAYOUT_STORAGE_KEY, layout);
+  } catch {
+    // Sem armazenamento local: a formatação dura só esta visita.
+  }
+  applyLayout(layout);
+  window.dispatchEvent(new Event(LAYOUT_CHANGE_EVENT));
+}
