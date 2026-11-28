@@ -14,8 +14,8 @@ def _project(db):
     return db.query(Project).filter(Project.name == "Instalação Sintética de Demonstração").one()
 
 
-def _item(db, api_client, sku: str, stock: str | None = None) -> InventoryItem:
-    item = InventoryItem(sku=sku, name=f"Artigo {sku}", unit="un")
+def _item(db, api_client, sku: str, stock: str | None = None, category: str | None = "Inversores") -> InventoryItem:
+    item = InventoryItem(sku=sku, name=f"Artigo {sku}", unit="un", category=category)
     db.add(item)
     db.commit()
     db.refresh(item)
@@ -97,3 +97,55 @@ def test_cannot_remove_a_line_with_reserved_material(db_session, api_client):
     resp = api_client.delete(f"{base}/requirements/{rid}", headers=PM)
     assert resp.status_code == 400
     assert "Cancele a reserva" in resp.json()["detail"]
+
+
+def test_material_groups_are_listed_in_order_and_loose_pieces_are_refused(db_session, api_client):
+    project = _project(db_session)
+    groups = _summary(api_client, project)["material_groups"]
+    assert [g["label"] for g in groups] == [
+        "Painéis",
+        "Estrutura",
+        "Lastro",
+        "Cabo DC",
+        "Inversores",
+        "Baterias",
+        "Quadro de backup (Gateway)",
+        "Carregadores VE",
+        "Quadro FV",
+        "Contador de produção",
+        "Placas de linha de vida",
+    ]
+    assert next(g for g in groups if g["key"] == "lastro")["parent"] == "estrutura"
+
+    breaker = _item(db_session, api_client, "DISJ-SOLTO", category="Proteções/Quadros")
+    resp = api_client.post(
+        f"/api/projects/{project.id}/inventory/requirements",
+        json={"item_id": str(breaker.id), "quantity_required": "2"},
+        headers=PM,
+    )
+    assert resp.status_code == 400
+    assert "Quadro FV" in resp.json()["detail"]
+
+
+def test_not_applicable_group(db_session, api_client):
+    project = _project(db_session)
+    base = f"/api/projects/{project.id}/inventory"
+    resp = api_client.put(f"{base}/groups/baterias", json={"not_applicable": True}, headers=PM)
+    assert resp.status_code == 200, resp.text
+    assert next(g for g in resp.json() if g["key"] == "baterias")["not_applicable"] is True
+    assert next(g for g in _summary(api_client, project)["material_groups"] if g["key"] == "baterias")["not_applicable"]
+    assert api_client.put(f"{base}/groups/baterias", json={"not_applicable": True}, headers=COMERCIAL).status_code in (403, 404)
+    assert api_client.put(f"{base}/groups/inexistente", json={"not_applicable": True}, headers=PM).status_code == 404
+
+    # Adicionar um artigo do grupo desfaz o "não se aplica".
+    battery = _item(db_session, api_client, "BAT-1", category="Baterias")
+    created = api_client.post(
+        f"{base}/requirements", json={"item_id": str(battery.id), "quantity_required": "1"}, headers=PM
+    )
+    assert created.status_code == 201
+    assert created.json()["group_key"] == "baterias"
+    assert not next(g for g in _summary(api_client, project)["material_groups"] if g["key"] == "baterias")["not_applicable"]
+
+    # Com artigos na lista, não pode ser marcado como não se aplica.
+    blocked = api_client.put(f"{base}/groups/baterias", json={"not_applicable": True}, headers=PM)
+    assert blocked.status_code == 400

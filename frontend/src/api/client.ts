@@ -1859,6 +1859,17 @@ export interface ProjectMaterialRequirement {
   consumed: string;
   missing: string;
   available_stock_sufficient: boolean;
+  // Grupo do material a enviar; null = peça solta, fora da lista de envio.
+  group_key?: string | null;
+}
+
+// Material a enviar para obra: grupos fixos (Painéis, Estrutura, Lastro, …).
+export interface ProjectMaterialGroup {
+  key: string;
+  label: string;
+  parent: string | null;
+  categories: string[];
+  not_applicable: boolean;
 }
 
 export interface ProjectOnSite {
@@ -1873,7 +1884,11 @@ export interface ProjectInventorySummary {
   requirements: ProjectMaterialRequirement[];
   reservations: InventoryMovement[];
   on_site: ProjectOnSite[];
+  material_groups?: ProjectMaterialGroup[];
 }
+
+export const setMaterialGroupNotApplicable = (projectId: string, groupKey: string, notApplicable: boolean) =>
+  apiPut<ProjectMaterialGroup[]>(`/api/projects/${projectId}/inventory/groups/${groupKey}`, { not_applicable: notApplicable });
 
 export const getProjectInventory = (projectId: string, owner: InventoryOwner = "solcor") =>
   apiGet<ProjectInventorySummary>(`/api/projects/${projectId}/inventory?owner=${owner}`);

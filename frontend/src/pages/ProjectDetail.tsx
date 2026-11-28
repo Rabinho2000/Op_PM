@@ -52,7 +52,7 @@ import ProjectProcess from "../components/ProjectProcess";
 import ClientReport from "../components/ClientReport";
 import ProjectCableDesigns from "../components/ProjectCableDesigns";
 import ProjectLicensingPanel from "../components/ProjectLicensingPanel";
-import ProjectInventoryPanel, { shortageCount } from "../components/ProjectInventoryPanel";
+import ProjectInventoryPanel, { inventoryAttentionCount } from "../components/ProjectInventoryPanel";
 import ProjectSafetySheet from "../components/ProjectSafetySheet";
 import WorkPlanCard from "../components/WorkPlan";
 import TaskFormModal from "../components/TaskForm";
@@ -782,7 +782,7 @@ export default function ProjectDetail() {
     ...(canViewLicensing || canViewCommunication ? [{ key: "licenciamento" as TabKey, label: "Licenciamento e comunicações" }] : []),
     ...(hasProjectScope ? [{ key: "seguranca" as TabKey, label: "Segurança" }] : []),
     ...(hasProjectScope ? [{ key: "tarefas" as TabKey, label: "Tarefas", count: tasks?.length }] : []),
-    ...(canViewInventory ? [{ key: "inventario" as TabKey, label: "Inventário", count: shortageCount(inventory) || undefined }] : []),
+    ...(canViewInventory ? [{ key: "inventario" as TabKey, label: "Inventário", count: inventoryAttentionCount(inventory) || undefined }] : []),
     ...(hasProjectScope ? [{ key: "historico" as TabKey, label: "Histórico", count: history?.length }] : []),
     ...(hasProjectScope ? [{ key: "cliente" as TabKey, label: "Cliente" }] : []),
     ...(hasProjectScope ? [{ key: "relatorio" as TabKey, label: "Relatório semanal" }] : []),

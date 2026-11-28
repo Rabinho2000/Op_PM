@@ -18,11 +18,13 @@ import {
   InventoryOwner,
   ProjectInventoryOperationCreate,
   ProjectInventorySummary,
+  ProjectMaterialGroup,
   ProjectMaterialRequirement,
   releaseProjectMaterial,
   reserveProjectMaterial,
   returnProjectMaterial,
   reverseProjectMovement,
+  setMaterialGroupNotApplicable,
   updateMaterialRequirement,
 } from "../api/client";
 import { formatDateTimePt } from "../utils/dates";
@@ -118,7 +120,22 @@ export function rowStatus(row: MaterialRow): { label: string; tone: Tone; hint: 
 }
 
 export function shortageCount(summary: ProjectInventorySummary | null): number {
-  return summary ? summary.requirements.filter((r) => num(r.missing) > 0 && !r.available_stock_sufficient).length : 0;
+  // Só o material a enviar (com grupo) conta: peças soltas não se pedem por obra.
+  return summary
+    ? summary.requirements.filter((r) => r.group_key && num(r.missing) > 0 && !r.available_stock_sufficient).length
+    : 0;
+}
+
+/** Grupos do material a enviar ainda por definir (sem artigo e sem "Não se aplica"). */
+export function undefinedGroups(summary: ProjectInventorySummary | null): ProjectMaterialGroup[] {
+  if (!summary) return [];
+  const used = new Set(summary.requirements.map((r) => r.group_key).filter(Boolean));
+  return (summary.material_groups ?? []).filter((g) => !g.not_applicable && !used.has(g.key));
+}
+
+/** Número no separador: grupos por definir + materiais em falta no armazém. */
+export function inventoryAttentionCount(summary: ProjectInventorySummary | null): number {
+  return undefinedGroups(summary).length + shortageCount(summary);
 }
 
 // --- Histórico em frases ------------------------------------------------------
@@ -353,7 +370,12 @@ function MaterialFigures({ row }: { row: MaterialRow }) {
 // --- Adicionar material / alterar quantidade -------------------------------------
 
 function normalize(text: string): string {
-  return text.normalize("NFD").replace(/[̀-ͯ]/g, "").toLocaleLowerCase("pt");
+  return text.normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLocaleLowerCase("pt");
+}
+
+// Mesma chave do servidor para categorias: sem acentos, minúsculas, só letras e números.
+function categoryKey(text: string): string {
+  return normalize(text).replace(/[^\p{L}\p{N}]/gu, "");
 }
 
 function AddMaterialModal({
@@ -362,6 +384,7 @@ function AddMaterialModal({
   catalog,
   rows,
   editing,
+  group,
   onClose,
   onDone,
 }: {
@@ -370,6 +393,7 @@ function AddMaterialModal({
   catalog: InventoryItem[];
   rows: MaterialRow[];
   editing: MaterialRow | null;
+  group: ProjectMaterialGroup | null;
   onClose: () => void;
   onDone: (message: string) => void;
 }) {
@@ -381,14 +405,19 @@ function AddMaterialModal({
   const [error, setError] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
 
+  // Só artigos do grupo escolhido (peças elétricas soltas nunca aparecem).
+  const groupItems = useMemo(() => {
+    const keys = new Set((group?.categories ?? []).map(categoryKey));
+    return catalog.filter((i) => i.is_active && keys.has(categoryKey(i.category ?? "")));
+  }, [catalog, group]);
+
   const results = useMemo(() => {
     const q = normalize(query.trim());
-    if (!q) return [];
-    return catalog
-      .filter((i) => i.is_active)
-      .filter((i) => normalize([i.name, i.sku, i.manufacturer, i.model, i.category].filter(Boolean).join(" ")).includes(q))
+    if (!q) return groupItems.slice(0, 8);
+    return groupItems
+      .filter((i) => normalize([i.name, i.sku, i.manufacturer, i.model].filter(Boolean).join(" ")).includes(q))
       .slice(0, 8);
-  }, [catalog, query]);
+  }, [groupItems, query]);
 
   const existing = selected ? rows.find((r) => r.itemId === selected.id && r.requirement) : undefined;
   const target = editing ?? existing ?? null;
@@ -424,7 +453,7 @@ function AddMaterialModal({
 
   return (
     <Modal
-      title={editing ? `Quantidade necessária: ${editing.name}` : "Adicionar material à obra"}
+      title={editing ? `Quantidade necessária: ${editing.name}` : `Escolher ${group?.label ?? "material"}`}
       onClose={onClose}
       footer={
         <>
@@ -459,11 +488,16 @@ function AddMaterialModal({
                   className="input"
                   type="search"
                   autoComplete="off"
-                  placeholder="Escreva o nome, a referência ou o fabricante"
+                  placeholder="Pesquise pelo nome, referência ou fabricante"
                   value={query}
                   onChange={(e) => setQuery(e.target.value)}
                 />
-                {query.trim() && (
+                {groupItems.length === 0 ? (
+                  <p className="muted small add-material__empty">
+                    Ainda não há artigos de {group?.label ?? "este grupo"} no catálogo. Peça ao Chefe de Operações para os criar na
+                    página Inventário, na categoria {group?.categories.join(" ou ") ?? ""}.
+                  </p>
+                ) : (
                   <ul className="add-material__results" aria-label="Resultados">
                     {results.length === 0 && <li className="muted add-material__empty">Nenhum artigo encontrado.</li>}
                     {results.map((item) => (
@@ -596,7 +630,7 @@ export default function ProjectInventoryPanel({
   const canInstall = canAllocate && canConsume;
 
   const [action, setAction] = useState<{ action: RowAction; row: MaterialRow } | null>(null);
-  const [adding, setAdding] = useState<MaterialRow | "new" | null>(null);
+  const [adding, setAdding] = useState<{ group: ProjectMaterialGroup | null; editing: MaterialRow | null } | null>(null);
   const [requesting, setRequesting] = useState(false);
   const [reversing, setReversing] = useState<{ movement: InventoryMovement; sentence: string } | null>(null);
   const [showAllHistory, setShowAllHistory] = useState(false);
@@ -604,7 +638,7 @@ export default function ProjectInventoryPanel({
   const [reversedLocal, setReversedLocal] = useState<Set<string>>(() => new Set());
 
   const rows = useMemo(() => (summary ? buildMaterialRows(summary, catalog) : []), [summary, catalog]);
-  const shortages = rows.filter((r) => r.missing > 0 && !r.stockSufficient);
+  const shortages = rows.filter((r) => r.requirement?.group_key && r.missing > 0 && !r.stockSufficient);
   const unitOf = (itemId: string) => catalog.find((i) => i.id === itemId)?.unit;
 
   async function refreshAfter(message: string) {
@@ -628,6 +662,101 @@ export default function ProjectInventoryPanel({
     } catch (err) {
       notify(errorMessage(err, "Não foi possível tirar da lista."), "error");
     }
+  }
+
+  const groups = summary?.material_groups ?? [];
+  const groupKeys = new Set(groups.map((g) => g.key));
+  const rowsByGroup = new Map<string, MaterialRow[]>();
+  const otherRows: MaterialRow[] = [];
+  for (const row of rows) {
+    const key = row.requirement?.group_key ?? null;
+    if (key && groupKeys.has(key)) rowsByGroup.set(key, [...(rowsByGroup.get(key) ?? []), row]);
+    else otherRows.push(row);
+  }
+  const definedCount = groups.filter((g) => g.not_applicable || rowsByGroup.has(g.key)).length;
+
+  async function toggleNotApplicable(group: ProjectMaterialGroup, value: boolean) {
+    try {
+      await setMaterialGroupNotApplicable(projectId, group.key, value);
+      await refreshAfter(value ? `${group.label}: não se aplica a esta obra.` : `${group.label} volta a estar por definir.`);
+    } catch (err) {
+      notify(errorMessage(err, "Não foi possível guardar."), "error");
+    }
+  }
+
+  function renderRow(row: MaterialRow) {
+    const status = rowStatus(row);
+    const q = (value: number) => `${formatQuantity(value, row.unit)} ${row.unit}`;
+    const pct = row.required ? Math.min(100, Math.round((row.installed / row.required) * 100)) : null;
+    const toInstall = row.required !== null ? row.required - row.installed : row.onSite;
+    // Sem nada reservado e sem stock livre, instalar daria erro: primeiro é preciso pedir material.
+    const installable = row.reserved > 0 || (row.available ?? 0) > 0;
+    const more: { label: string; run: () => void }[] = [];
+    if (canDeliver) more.push({ label: "Levar para a obra", run: () => setAction({ action: "deliver", row }) });
+    if (canRelease && row.reserved > 0) more.push({ label: "Cancelar reserva", run: () => setAction({ action: "release", row }) });
+    if (canCollect && row.onSite > 0) more.push({ label: "Recolher da obra", run: () => setAction({ action: "collect", row }) });
+    if (canConsume && row.installed > 0) more.push({ label: "Devolver ao armazém", run: () => setAction({ action: "return", row }) });
+    if (canManageList && row.requirement) {
+      more.push({ label: "Alterar quantidade necessária", run: () => setAdding({ group: null, editing: row }) });
+      if (row.reserved === 0 && row.installed === 0) more.push({ label: "Tirar da lista", run: () => void removeFromList(row) });
+    }
+    return (
+      <li key={row.key} className="material-row">
+        <div className="material-row__main">
+          <div className="material-row__title">
+            <strong>{row.name}</strong>
+            <Badge tone={status.tone}>{status.label}</Badge>
+            {row.requirement === null && <span className="muted small">fora da lista</span>}
+          </div>
+          <div className="material-row__figures">
+            {row.required !== null && <span>Instalado <strong>{q(row.installed)}</strong> de {q(row.required)}</span>}
+            {row.reserved > 0 && <span>Reservado {q(row.reserved)}</span>}
+            {row.onSite > 0 && <span>Na obra {q(row.onSite)}</span>}
+            {row.missing > 0 && <span className={row.stockSufficient ? "" : "material-row__missing"}>Por reservar {q(row.missing)}</span>}
+          </div>
+          {pct !== null && (
+            <div className="material-row__bar" role="progressbar" aria-label={`Instalado em ${row.name}`} aria-valuenow={pct} aria-valuemin={0} aria-valuemax={100}>
+              <span style={{ width: `${pct}%` }} />
+            </div>
+          )}
+          {status.hint && <div className="muted small">{status.hint}</div>}
+        </div>
+        <div className="material-row__actions">
+          {canAllocate && row.missing > 0 && row.stockSufficient && (
+            <button type="button" className="btn btn--sm" onClick={() => setAction({ action: "reserve", row })} aria-label={`Reservar ${row.name}`}>
+              Reservar
+            </button>
+          )}
+          {canInstall && toInstall > 0 && installable && (
+            <button type="button" className="btn btn--sm btn--primary" onClick={() => setAction({ action: "install", row })} aria-label={`Marcar ${row.name} como instalado`}>
+              <Icon name="check" size={14} /> Marcar instalado
+            </button>
+          )}
+          {more.length > 0 && (
+            <details className="material-row__more">
+              <summary className="btn btn--sm btn--ghost" aria-label={`Mais ações para ${row.name}`}>
+                Mais
+              </summary>
+              <div className="material-row__menu" role="menu">
+                {more.map((m) => (
+                  <button
+                    key={m.label}
+                    type="button"
+                    role="menuitem"
+                    onClick={(e) => {
+                      (e.currentTarget.closest("details") as HTMLDetailsElement | null)?.removeAttribute("open");
+                      m.run();
+                    }}
+                  >
+                    {m.label}
+                  </button>
+                ))}
+              </div>
+            </details>
+          )}
+        </div>
+      </li>
+    );
   }
 
   if (summary === null) {
@@ -661,101 +790,82 @@ export default function ProjectInventoryPanel({
       )}
 
       <Card
-        title="Material da obra"
+        title="Material a enviar para a obra"
         icon="database"
         actions={
-          canManageList ? (
-            <button type="button" className="btn btn--sm btn--primary" onClick={() => setAdding("new")} disabled={!catalogReady}>
-              <Icon name="plus" size={14} /> Adicionar material
-            </button>
+          groups.length > 0 ? (
+            <span className="muted small">
+              {definedCount} de {groups.length} definidos
+            </span>
           ) : undefined
         }
       >
-        {rows.length === 0 ? (
-          <EmptyState
-            compact
-            icon="database"
-            title="Ainda não há material na lista desta obra."
-            text={canManageList ? "Use \"Adicionar material\" para dizer o que a obra precisa." : undefined}
-          />
-        ) : (
-          <ul className="material-rows">
-            {rows.map((row) => {
-              const status = rowStatus(row);
-              const q = (value: number) => `${formatQuantity(value, row.unit)} ${row.unit}`;
-              const pct = row.required ? Math.min(100, Math.round((row.installed / row.required) * 100)) : null;
-              const toInstall = row.required !== null ? row.required - row.installed : row.onSite;
-              // Sem nada reservado e sem stock livre, instalar daria erro: primeiro é preciso pedir material.
-              const installable = row.reserved > 0 || (row.available ?? 0) > 0;
-              const more: { label: string; run: () => void }[] = [];
-              if (canDeliver) more.push({ label: "Levar para a obra", run: () => setAction({ action: "deliver", row }) });
-              if (canRelease && row.reserved > 0) more.push({ label: "Cancelar reserva", run: () => setAction({ action: "release", row }) });
-              if (canCollect && row.onSite > 0) more.push({ label: "Recolher da obra", run: () => setAction({ action: "collect", row }) });
-              if (canConsume && row.installed > 0) more.push({ label: "Devolver ao armazém", run: () => setAction({ action: "return", row }) });
-              if (canManageList && row.requirement) {
-                more.push({ label: "Alterar quantidade necessária", run: () => setAdding(row) });
-                if (row.reserved === 0 && row.installed === 0) more.push({ label: "Tirar da lista", run: () => void removeFromList(row) });
-              }
-              return (
-                <li key={row.key} className="material-row">
-                  <div className="material-row__main">
-                    <div className="material-row__title">
-                      <strong>{row.name}</strong>
-                      <Badge tone={status.tone}>{status.label}</Badge>
-                      {row.requirement === null && <span className="muted small">fora da lista</span>}
-                    </div>
-                    <div className="material-row__figures">
-                      {row.required !== null && <span>Instalado <strong>{q(row.installed)}</strong> de {q(row.required)}</span>}
-                      {row.reserved > 0 && <span>Reservado {q(row.reserved)}</span>}
-                      {row.onSite > 0 && <span>Na obra {q(row.onSite)}</span>}
-                      {row.missing > 0 && <span className={row.stockSufficient ? "" : "material-row__missing"}>Por reservar {q(row.missing)}</span>}
-                    </div>
-                    {pct !== null && (
-                      <div className="material-row__bar" role="progressbar" aria-label={`Instalado em ${row.name}`} aria-valuenow={pct} aria-valuemin={0} aria-valuemax={100}>
-                        <span style={{ width: `${pct}%` }} />
-                      </div>
-                    )}
-                    {status.hint && <div className="muted small">{status.hint}</div>}
-                  </div>
-                  <div className="material-row__actions">
-                    {canAllocate && row.missing > 0 && row.stockSufficient && (
-                      <button type="button" className="btn btn--sm" onClick={() => setAction({ action: "reserve", row })} aria-label={`Reservar ${row.name}`}>
-                        Reservar
-                      </button>
-                    )}
-                    {canInstall && toInstall > 0 && installable && (
-                      <button type="button" className="btn btn--sm btn--primary" onClick={() => setAction({ action: "install", row })} aria-label={`Marcar ${row.name} como instalado`}>
-                        <Icon name="check" size={14} /> Marcar instalado
-                      </button>
-                    )}
-                    {more.length > 0 && (
-                      <details className="material-row__more">
-                        <summary className="btn btn--sm btn--ghost" aria-label={`Mais ações para ${row.name}`}>
-                          Mais
-                        </summary>
-                        <div className="material-row__menu" role="menu">
-                          {more.map((m) => (
+        <div className="material-groups">
+          {groups.map((group) => {
+            const groupRows = rowsByGroup.get(group.key) ?? [];
+            const isChild = group.parent !== null;
+            return (
+              <section key={group.key} className={`material-group${isChild ? " material-group--child" : ""}`} aria-label={group.label}>
+                <div className="material-group__head">
+                  <h3>{group.label}</h3>
+                  {groupRows.length === 0 && group.not_applicable && <Badge tone="neutral">Não se aplica</Badge>}
+                  {groupRows.length === 0 && !group.not_applicable && <Badge tone="warning">Por definir</Badge>}
+                  {canManageList && (
+                    <span className="material-group__actions">
+                      {groupRows.length === 0 && group.not_applicable ? (
+                        <button
+                          type="button"
+                          className="btn btn--sm btn--ghost"
+                          onClick={() => void toggleNotApplicable(group, false)}
+                          aria-label={`Desfazer: ${group.label} não se aplica`}
+                        >
+                          Desfazer
+                        </button>
+                      ) : (
+                        <>
+                          <button
+                            type="button"
+                            className="btn btn--sm"
+                            disabled={!catalogReady}
+                            onClick={() => setAdding({ group, editing: null })}
+                            aria-label={groupRows.length ? `Juntar outro artigo a ${group.label}` : `Escolher ${group.label}`}
+                          >
+                            <Icon name="plus" size={14} /> {groupRows.length ? "Outro artigo" : "Escolher artigo"}
+                          </button>
+                          {groupRows.length === 0 && (
                             <button
-                              key={m.label}
                               type="button"
-                              role="menuitem"
-                              onClick={(e) => {
-                                (e.currentTarget.closest("details") as HTMLDetailsElement | null)?.removeAttribute("open");
-                                m.run();
-                              }}
+                              className="btn btn--sm btn--ghost"
+                              onClick={() => void toggleNotApplicable(group, true)}
+                              aria-label={`${group.label} não se aplica`}
                             >
-                              {m.label}
+                              Não se aplica
                             </button>
-                          ))}
-                        </div>
-                      </details>
-                    )}
-                  </div>
-                </li>
-              );
-            })}
-          </ul>
-        )}
+                          )}
+                        </>
+                      )}
+                    </span>
+                  )}
+                </div>
+                {groupRows.length > 0 && <ul className="material-rows">{groupRows.map(renderRow)}</ul>}
+              </section>
+            );
+          })}
+          {otherRows.length > 0 && (
+            <section className="material-group" aria-label="Outro material registado">
+              <div className="material-group__head">
+                <h3>Outro material registado</h3>
+              </div>
+              <p className="muted small material-group__note">
+                Peças soltas que já estavam associadas a esta obra. O material elétrico não se envia em peças separadas: vai no Quadro FV.
+              </p>
+              <ul className="material-rows">{otherRows.map(renderRow)}</ul>
+            </section>
+          )}
+          {groups.length === 0 && otherRows.length === 0 && (
+            <EmptyState compact icon="database" title="Ainda não há material na lista desta obra." />
+          )}
+        </div>
       </Card>
 
       <Card title="O que aconteceu" icon="history">
@@ -812,7 +922,8 @@ export default function ProjectInventoryPanel({
           owner={owner}
           catalog={catalog}
           rows={rows}
-          editing={adding === "new" ? null : adding}
+          editing={adding.editing}
+          group={adding.group}
           onClose={() => setAdding(null)}
           onDone={(message) => void finish(message)}
         />
