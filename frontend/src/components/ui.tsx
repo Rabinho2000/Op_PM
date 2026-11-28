@@ -246,10 +246,22 @@ export function initials(name: string | null | undefined): string {
   return (first + last).toUpperCase();
 }
 
-export function Avatar({ name, small }: { name: string | null | undefined; small?: boolean }) {
+export function Avatar({
+  name,
+  small,
+  src,
+  size,
+}: {
+  name: string | null | undefined;
+  small?: boolean;
+  /** Fotografia de perfil (URL); sem ela mostra as iniciais. */
+  src?: string | null;
+  size?: "lg";
+}) {
+  const className = `avatar ${small ? "avatar--sm" : ""} ${size === "lg" ? "avatar--lg" : ""} ${src ? "avatar--photo" : ""}`;
   return (
-    <span className={`avatar ${small ? "avatar--sm" : ""}`} title={name ?? undefined} aria-hidden="true">
-      {initials(name)}
+    <span className={className} title={name ?? undefined} aria-hidden="true">
+      {src ? <img src={src} alt="" /> : initials(name)}
     </span>
   );
 }

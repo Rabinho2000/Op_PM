@@ -172,9 +172,9 @@ async function request<T>(path: string, init?: RequestInit): Promise<T> {
 
 // Upload multipart — nunca define Content-Type manualmente, o browser
 // tem de gerar o boundary do multipart/form-data sozinho.
-async function requestUpload<T>(path: string, formData: FormData): Promise<T> {
+async function requestUpload<T>(path: string, formData: FormData, method: "POST" | "PUT" = "POST"): Promise<T> {
   const headers = await authHeaders();
-  const res = await fetch(`${API_BASE_URL}${path}`, { method: "POST", body: formData, headers });
+  const res = await fetch(`${API_BASE_URL}${path}`, { method, body: formData, headers });
   return handleResponse<T>(res);
 }
 
@@ -188,6 +188,7 @@ export const apiPost = <T>(path: string, body?: unknown) =>
 export const apiDelete = <T>(path: string, body?: unknown) =>
   request<T>(path, { method: "DELETE", ...(body !== undefined ? { body: JSON.stringify(body) } : {}) });
 export const apiUpload = <T>(path: string, formData: FormData) => requestUpload<T>(path, formData);
+export const apiPutUpload = <T>(path: string, formData: FormData) => requestUpload<T>(path, formData, "PUT");
 
 export { ApiError };
 
@@ -473,6 +474,23 @@ export const uploadProjectPhoto = (id: string, file: File) => {
   formData.append("file", file);
   return requestUpload<{ has_project_photo: boolean; content_type: string }>(`/api/projects/${id}/photo`, formData);
 };
+// Fotografia de perfil da própria pessoa (null quando ainda não tem).
+export async function getMyPhotoBlob(): Promise<Blob | null> {
+  const res = await fetch(`${API_BASE_URL}/api/me/photo`, { headers: await authHeaders() });
+  if (res.status === 404) return null;
+  if (!res.ok) {
+    await handleResponse<void>(res);
+    throw new Error("Não foi possível carregar a fotografia de perfil.");
+  }
+  return res.blob();
+}
+export const uploadMyPhoto = (photo: Blob, source: "upload" | "microsoft") => {
+  const formData = new FormData();
+  formData.append("file", photo, "perfil");
+  formData.append("source", source);
+  return apiPutUpload<{ content_type: string; source: string }>("/api/me/photo", formData);
+};
+export const deleteMyPhoto = () => apiDelete<void>("/api/me/photo");
 export const deleteProjectPhoto = (id: string) => apiDelete<void>(`/api/projects/${id}/photo`);
 export const deleteProject = (id: string, reason: string) =>
   apiDelete<void>(`/api/projects/${id}`, { reason });

@@ -1,5 +1,6 @@
 // Estrutura das páginas autenticadas: sidebar de navegação, cabeçalho com
 // o utilizador atual, banner do modo demonstração e área de conteúdo.
+import { createPortal } from "react-dom";
 import { ReactNode, useEffect, useRef, useState, MouseEvent as ReactMouseEvent } from "react";
 import { NavLink, useLocation, useNavigate } from "react-router-dom";
 import { SolcorLogo } from "./SolcorLogo";
@@ -17,6 +18,8 @@ import ProcessAlertBell from "./ProcessAlertBell";
 import QuickSearch from "./QuickSearch";
 import { applyLayout, LAYOUT_CHANGE_EVENT, LayoutId, readLayout } from "../theme/theme";
 import { syncAppearanceFromServer } from "../theme/appearance";
+import { clearMyPhoto, loadMyPhoto, useMyPhoto } from "../profile/profilePhoto";
+import ProfilePhotoModal from "./ProfilePhotoModal";
 
 interface NavItem {
   to: string;
@@ -180,6 +183,8 @@ export default function Layout({ children }: { children: ReactNode }) {
   const [storedRailExpanded, setRailExpanded] = useState(() => readNavRailExpanded(accountKey));
   const [menuOpen, setMenuOpen] = useState(false);
   const [loggingOut, setLoggingOut] = useState(false);
+  const [photoOpen, setPhotoOpen] = useState(false);
+  const myPhoto = useMyPhoto();
   const [openRequestCount, setOpenRequestCount] = useState<number | null>(null);
   const [railTooltip, setRailTooltip] = useState<RailTooltip | null>(null);
   const layout = useLayoutChoice();
@@ -210,7 +215,12 @@ export default function Layout({ children }: { children: ReactNode }) {
   useEffect(() => setRailExpanded(readNavRailExpanded(accountKey)), [accountKey]);
   // A aparência personalizada acompanha a conta: ao entrar, aplica a guardada no servidor.
   useEffect(() => {
-    if (accountKey !== "anonymous") void syncAppearanceFromServer();
+    if (accountKey !== "anonymous") {
+      void syncAppearanceFromServer();
+      void loadMyPhoto();
+    } else {
+      clearMyPhoto();
+    }
   }, [accountKey]);
   useEffect(() => setMenuOpen(false), [location.pathname]);
   useEffect(() => setRailTooltip(null), [location]);
@@ -572,8 +582,17 @@ export default function Layout({ children }: { children: ReactNode }) {
               <span className="user-chip__name">{displayName}</span>
               {roleLabel && <span className="user-chip__role">{roleLabel}</span>}
             </span>
-            <Avatar name={displayName} />
+            <button
+              type="button"
+              className="user-chip__photo"
+              onClick={() => setPhotoOpen(true)}
+              aria-label="Fotografia de perfil"
+              title="Alterar fotografia de perfil"
+            >
+              <Avatar name={displayName} src={myPhoto} />
+            </button>
           </div>
+          {photoOpen && createPortal(<ProfilePhotoModal name={displayName} onClose={() => setPhotoOpen(false)} />, document.body)}
           <button
             type="button"
             className="btn btn--ghost btn--icon"
