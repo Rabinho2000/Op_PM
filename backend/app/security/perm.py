@@ -93,6 +93,8 @@ class Perm(StrEnum):
     PROJECT_VIEW_OWN = "project.view_own"
     PROJECT_ISSUE_MANAGE = "project_issue.manage"
     PROJECT_ISSUE_VIEW = "project_issue.view"
+    REPORTS_VIEW_ALL = "reports.view_all"
+    REPORTS_VIEW_OWN = "reports.view_own"
     REQUESTS_CREATE = "requests.create"
     REQUESTS_MANAGE = "requests.manage"
     SUPPLIER_MANAGE = "supplier.manage"

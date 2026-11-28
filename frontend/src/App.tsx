@@ -14,6 +14,7 @@ import Works from "./pages/Works";
 import WorksTeams from "./pages/WorksTeams";
 import Suppliers from "./pages/Suppliers";
 import AppCredentials from "./pages/AppCredentials";
+import ActivityReport from "./pages/ActivityReport";
 import Login from "./pages/Login";
 import MapPage from "./pages/Map";
 import Performance from "./pages/Performance";
@@ -215,6 +216,7 @@ function AppRoutes() {
           <Route path="/inventory" element={<ScopedOrStaff capability="inventory.view_assigned_installer" scoped={<InstallerInventoryPage />} staff={<Inventory />} />} />
           <Route path="/suppliers" element={<StaffOnly><Suppliers /></StaffOnly>} />
           <Route path="/credentials" element={<StaffOnly><AppCredentials /></StaffOnly>} />
+          <Route path="/activity-report" element={<StaffOnly><ActivityReport /></StaffOnly>} />
           <Route path="/installers" element={<StaffOnly><Installers /></StaffOnly>} />
           <Route path="/works" element={<ScopedOrStaff capability="works_calendar.view_assigned_installer" scoped={<InstallerWorksPage />} staff={<Works />} />} />
           <Route path="/works/teams" element={<ScopedOrStaff capability="installer_team.view_assigned_installer" scoped={<InstallerTeamsPage />} staff={<WorksTeams />} />} />

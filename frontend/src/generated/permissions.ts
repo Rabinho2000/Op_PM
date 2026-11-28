@@ -82,6 +82,8 @@ export const PERMISSION_CODES = [
   "project.view_own",
   "project_issue.manage",
   "project_issue.view",
+  "reports.view_all",
+  "reports.view_own",
   "requests.create",
   "requests.manage",
   "supplier.manage",

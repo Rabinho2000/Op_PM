@@ -3216,3 +3216,49 @@ export const revealAppCredential = (id: string) =>
   apiPost<{ id: string; password: string }>(`/api/app-credentials/${id}/reveal`);
 export const getAppCredentialHistory = (id: string) =>
   apiGet<AppCredentialHistoryEntry[]>(`/api/app-credentials/${id}/history`);
+
+// --- Relatório de atividade (semanal/mensal) ---------------------------------
+
+export interface ActivityTrip {
+  date: string;
+  start: string;
+  end: string;
+  title: string;
+  category: string;
+  project: string | null;
+  place: string | null;
+  hours: number;
+  km: number | null;
+}
+
+export interface ActivityPersonReport {
+  person_id: string;
+  name: string;
+  activity: {
+    counts: Partial<Record<"projetos" | "dados_projeto" | "tarefas" | "planeamento" | "material", number>>;
+    active_days: number;
+  };
+  projects_by_status: { status: string; label: string; count: number }[];
+  works_starting: { project_id: string; project: string; date: string }[];
+  works_finishing: { project_id: string; project: string; date: string }[];
+  status_changes: { project_id: string; project: string; from: string; to: string; date: string }[];
+  tasks_done: { title: string; project: string; date: string }[];
+  tasks_overdue: number;
+  trips: ActivityTrip[];
+  trips_total: { count: number; hours: number; km: number | null; km_partial: boolean };
+}
+
+export interface ActivityReport {
+  period: { kind: "week" | "month"; start: string; end: string; label: string };
+  km_configured: boolean;
+  can_view_all: boolean;
+  available_people: { person_id: string; name: string }[];
+  people: ActivityPersonReport[];
+}
+
+export const getActivityReport = (params: { period: "week" | "month"; date?: string; personId?: string | null }) => {
+  const query = new URLSearchParams({ period: params.period });
+  if (params.date) query.set("date", params.date);
+  if (params.personId) query.set("person_id", params.personId);
+  return apiGet<ActivityReport>(`/api/reports/activity?${query.toString()}`);
+};

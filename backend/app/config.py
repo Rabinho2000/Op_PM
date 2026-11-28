@@ -190,6 +190,25 @@ class Settings(BaseSettings):
     def calendar_sync_active(self) -> bool:
         return bool(self.graph_enabled and self.graph_calendar_sync_enabled and self.graph_planning_mailbox.strip())
 
+    # --- Relatório semanal/mensal: ponto de partida das deslocações ---
+    # Coordenadas (graus decimais) de onde os PMs saem, normalmente o escritório
+    # ou o armazém. Vazias: o relatório lista as deslocações sem quilómetros.
+    report_base_lat: float | None = Field(default=None, alias="REPORT_BASE_LAT")
+    report_base_lon: float | None = Field(default=None, alias="REPORT_BASE_LON")
+
+    @field_validator("report_base_lat", "report_base_lon", mode="before")
+    @classmethod
+    def _blank_coordinate_is_none(cls, value: object) -> object:
+        # `REPORT_BASE_LAT=` vazio no .env significa "não configurado".
+        if isinstance(value, str) and not value.strip():
+            return None
+        return value
+
+    def report_base_coordinates(self) -> tuple[float, float] | None:
+        if self.report_base_lat is None or self.report_base_lon is None:
+            return None
+        return (self.report_base_lat, self.report_base_lon)
+
     # --- Caixas de etapas na lista de projetos (process_checkpoints) ---
     # Liga cada caixa a uma etapa do processo, ex.:
     # "visita_tecnica=etapa-06,projeto_eletrotecnico=etapa-08,fps=etapa-05,dgeg=etapa-13".
