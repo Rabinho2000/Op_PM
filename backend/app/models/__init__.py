@@ -1,6 +1,7 @@
 """Modelos SQLAlchemy. Importar este pacote garante que todas as tabelas
 estão registadas em `Base.metadata` antes de `create_all`/Alembic correrem.
 """
+from app.models.app_credential import AppCredential, AppCredentialHistory  # noqa: F401
 from app.models.client_report import ClientReportConfig, ClientReportSend  # noqa: F401
 from app.models.absence import Absence  # noqa: F401
 from app.models.holiday import Holiday  # noqa: F401

@@ -32,6 +32,7 @@ from app.api.routes_project_data import router as project_data_router
 from app.api.routes_safety_sheet import router as safety_sheet_router
 from app.api.routes_project_sim_cards import router as project_sim_cards_router
 from app.api.routes_project_wifi import router as project_wifi_router
+from app.api.routes_app_credentials import router as app_credentials_router
 from app.api.routes_project_surplus import router as project_surplus_router
 from app.api.routes_projects import router as projects_router
 from app.api.routes_project_photos import router as project_photos_router
@@ -127,6 +128,7 @@ app.include_router(project_credentials_router)
 app.include_router(project_surplus_router)
 app.include_router(project_sim_cards_router)
 app.include_router(project_wifi_router)
+app.include_router(app_credentials_router)
 app.include_router(map_router)
 app.include_router(suppliers_router)
 app.include_router(installers_router)

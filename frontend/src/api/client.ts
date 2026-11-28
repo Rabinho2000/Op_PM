@@ -3153,3 +3153,46 @@ export const createGoalChart = (body: GoalChartConfig & { title: string }) => ap
 export const updateGoalChart = (id: string, body: GoalChartConfig & { title: string }) =>
   apiPut<GoalChart>(`/api/performance/charts/${id}`, body);
 export const deleteGoalChart = (id: string) => apiDelete<void>(`/api/performance/charts/${id}`);
+
+// --- Credenciais das aplicações da empresa (página "Credenciais") ----------
+// A lista nunca traz a password (só `has_password`); ver é um pedido próprio
+// que fica registado no histórico.
+
+export interface AppCredential {
+  id: string;
+  name: string;
+  url: string | null;
+  username: string | null;
+  email: string | null;
+  notes: string | null;
+  has_password: boolean;
+  updated_at: string | null;
+  updated_by_name: string | null;
+}
+
+export interface AppCredentialInput {
+  name?: string;
+  url?: string | null;
+  username?: string | null;
+  email?: string | null;
+  notes?: string | null;
+  // Ausente = manter; "" ou null = remover.
+  password?: string | null;
+}
+
+export interface AppCredentialHistoryEntry {
+  action: "created" | "updated" | "password_changed" | "password_removed" | "revealed" | "deleted";
+  detail: string | null;
+  person_name: string | null;
+  created_at: string;
+}
+
+export const listAppCredentials = () => apiGet<AppCredential[]>("/api/app-credentials");
+export const createAppCredential = (body: AppCredentialInput) => apiPost<AppCredential>("/api/app-credentials", body);
+export const updateAppCredential = (id: string, body: AppCredentialInput) =>
+  apiPatch<AppCredential>(`/api/app-credentials/${id}`, body);
+export const deleteAppCredential = (id: string) => apiDelete<void>(`/api/app-credentials/${id}`);
+export const revealAppCredential = (id: string) =>
+  apiPost<{ id: string; password: string }>(`/api/app-credentials/${id}/reveal`);
+export const getAppCredentialHistory = (id: string) =>
+  apiGet<AppCredentialHistoryEntry[]>(`/api/app-credentials/${id}/history`);
