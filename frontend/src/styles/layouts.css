@@ -417,3 +417,35 @@
 :root[data-layout="compacta"] .sidebar__collapse {
   display: none;
 }
+
+/* ======================================================================
+   Personalização avançada (por pessoa): tipo de letra e tamanho do texto.
+   Vêm depois das formatações para a letra escolhida prevalecer.
+   ====================================================================== */
+
+:root[data-font="public_sans"] {
+  --font: "Public Sans", -apple-system, BlinkMacSystemFont, "Segoe UI", system-ui, sans-serif;
+  --font-display: "Public Sans", -apple-system, BlinkMacSystemFont, "Segoe UI", system-ui, sans-serif;
+}
+
+:root[data-font="ibm_plex"] {
+  --font: "IBM Plex Sans", -apple-system, BlinkMacSystemFont, "Segoe UI", system-ui, sans-serif;
+  --font-display: "IBM Plex Sans", -apple-system, BlinkMacSystemFont, "Segoe UI", system-ui, sans-serif;
+}
+
+:root[data-font="manrope"] {
+  --font: Manrope, -apple-system, BlinkMacSystemFont, "Segoe UI", system-ui, sans-serif;
+  --font-display: Manrope, -apple-system, BlinkMacSystemFont, "Segoe UI", system-ui, sans-serif;
+}
+
+:root[data-text-size="grande"] {
+  font-size: 112.5%;
+}
+
+:root[data-text-size="grande"] body {
+  font-size: 16.5px;
+}
+
+:root[data-text-size="grande"][data-layout="compacta"] body {
+  font-size: 15.5px;
+}

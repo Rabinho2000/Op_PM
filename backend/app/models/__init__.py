@@ -2,6 +2,7 @@
 estão registadas em `Base.metadata` antes de `create_all`/Alembic correrem.
 """
 from app.models.project_material_group import ProjectMaterialGroupStatus  # noqa: F401
+from app.models.appearance import UserAppearancePreference  # noqa: F401
 from app.models.app_credential import AppCredential, AppCredentialHistory  # noqa: F401
 from app.models.client_report import ClientReportConfig, ClientReportSend  # noqa: F401
 from app.models.absence import Absence  # noqa: F401

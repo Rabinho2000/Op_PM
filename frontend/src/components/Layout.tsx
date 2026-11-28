@@ -16,6 +16,7 @@ import RequestsWidget from "./RequestsWidget";
 import ProcessAlertBell from "./ProcessAlertBell";
 import QuickSearch from "./QuickSearch";
 import { applyLayout, LAYOUT_CHANGE_EVENT, LayoutId, readLayout } from "../theme/theme";
+import { syncAppearanceFromServer } from "../theme/appearance";
 
 interface NavItem {
   to: string;
@@ -207,6 +208,10 @@ export default function Layout({ children }: { children: ReactNode }) {
   const mainRef = useRef<HTMLElement>(null);
 
   useEffect(() => setRailExpanded(readNavRailExpanded(accountKey)), [accountKey]);
+  // A aparência personalizada acompanha a conta: ao entrar, aplica a guardada no servidor.
+  useEffect(() => {
+    if (accountKey !== "anonymous") void syncAppearanceFromServer();
+  }, [accountKey]);
   useEffect(() => setMenuOpen(false), [location.pathname]);
   useEffect(() => setRailTooltip(null), [location]);
 

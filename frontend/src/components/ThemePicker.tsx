@@ -1,7 +1,10 @@
 import { useState } from "react";
+import { createPortal } from "react-dom";
 import { Popover, onOptionKeyDown } from "../pages/ProjectsClickupControls";
 import { useTheme } from "../theme/ThemeContext";
-import { LAYOUTS, LayoutId, PALETTES, PaletteId, readLayout, readPalette, setLayout, setPalette, ThemePreference } from "../theme/theme";
+import { LAYOUTS, LayoutId, PALETTES, PaletteId, readLayout, readPalette, ThemePreference } from "../theme/theme";
+import { updateAppearance } from "../theme/appearance";
+import AppearanceCustomizer from "./AppearanceCustomizer";
 import Icon from "./Icon";
 import "./ThemePicker.css";
 
@@ -15,18 +18,19 @@ const MODES: { value: ThemePreference; label: string }[] = [
 ];
 
 export default function ThemePicker({ className = "" }: { className?: string }) {
-  const { preference, effective, setPreference } = useTheme();
+  const { preference, effective } = useTheme();
+  const [customizing, setCustomizing] = useState(false);
   const [palette, setPaletteState] = useState<PaletteId>(readPalette);
   const [anchor, setAnchor] = useState<HTMLButtonElement | null>(null);
   const [layout, setLayoutState] = useState<LayoutId>(readLayout);
 
   function chooseLayout(id: LayoutId) {
-    setLayout(id);
+    updateAppearance({ layout: id });
     setLayoutState(id);
   }
 
   function choose(id: PaletteId) {
-    setPalette(id);
+    updateAppearance({ palette: id });
     setPaletteState(id);
   }
 
@@ -39,7 +43,12 @@ export default function ThemePicker({ className = "" }: { className?: string }) 
         title="Aparência: modo, formatação e cores"
         aria-haspopup="dialog"
         aria-expanded={anchor !== null}
-        onClick={(event) => setAnchor(anchor ? null : event.currentTarget)}
+        onClick={(event) => {
+          // A janela avançada pode ter mudado a paleta ou a formatação: lê o estado atual.
+          setPaletteState(readPalette());
+          setLayoutState(readLayout());
+          setAnchor(anchor ? null : event.currentTarget);
+        }}
       >
         <Icon name="sun" size={16} />
         <span className="theme-picker__trigger-label">Aparência</span>
@@ -47,10 +56,20 @@ export default function ThemePicker({ className = "" }: { className?: string }) 
       {anchor && (
         <Popover anchor={anchor} label="Aparência" onClose={() => setAnchor(null)}>
           <div className="theme-picker">
+            <button
+              type="button"
+              className="btn btn--sm theme-picker__advanced"
+              onClick={() => {
+                setAnchor(null);
+                setCustomizing(true);
+              }}
+            >
+              <Icon name="wrench" size={14} /> Personalização avançada…
+            </button>
             <div className="cu-popover__title">Modo</div>
             <div className="segmented theme-picker__modes" role="group" aria-label="Modo">
               {MODES.map((mode) => (
-                <button key={mode.value} type="button" aria-pressed={preference === mode.value} onClick={() => setPreference(mode.value)}>
+                <button key={mode.value} type="button" aria-pressed={preference === mode.value} onClick={() => updateAppearance({ mode: mode.value })}>
                   {mode.label}
                 </button>
               ))}
@@ -112,6 +131,8 @@ export default function ThemePicker({ className = "" }: { className?: string }) 
           </div>
         </Popover>
       )}
+      {/* Fora da barra de topo (que cria a sua própria camada), para a janela ficar por cima de tudo. */}
+      {customizing && createPortal(<AppearanceCustomizer onClose={() => setCustomizing(false)} />, document.body)}
     </>
   );
 }

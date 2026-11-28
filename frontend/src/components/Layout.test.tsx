@@ -350,7 +350,13 @@ describe("Layout (navegação principal)", () => {
 
     fireEvent.click(within(header).getByRole("button", { name: "Aparência" }));
     const panel = screen.getByRole("dialog", { name: "Aparência" });
-    expect(within(panel).getAllByRole("button").map((b) => b.textContent).slice(0, 3)).toEqual(["Claro", "Escuro", "Sistema"]);
+    // Primeiro o atalho para a personalização avançada, depois o modo.
+    expect(within(panel).getAllByRole("button").map((b) => b.textContent?.trim()).slice(0, 4)).toEqual([
+      "Personalização avançada…",
+      "Claro",
+      "Escuro",
+      "Sistema",
+    ]);
 
     fireEvent.click(within(panel).getByRole("button", { name: "Escuro" }));
     expect(window.localStorage.getItem("op_pm_theme_v1")).toBe("dark");

@@ -79,3 +79,7 @@
 .theme-picker__layout--topo span:first-child {
   background: var(--sidebar-bg);
 }
+.theme-picker__advanced {
+  margin-bottom: 6px;
+  justify-content: center;
+}

@@ -23,6 +23,19 @@
       const layout = window.localStorage.getItem("op_pm_layout_v1");
       if (layout === "compacta" || layout === "topo") root.dataset.layout = layout;
     } catch {}
+    try {
+      // Personalização avançada: letra, tamanho do texto e cores (tons já calculados).
+      const extras = JSON.parse(window.localStorage.getItem("op_pm_appearance_v1") || "{}");
+      if (extras.font === "public_sans" || extras.font === "ibm_plex" || extras.font === "manrope") root.dataset.font = extras.font;
+      if (extras.text_size === "grande") root.dataset.textSize = "grande";
+      const vars = JSON.parse(window.localStorage.getItem("op_pm_appearance_vars_v1") || "null");
+      const forTheme = vars && vars[theme];
+      if (forTheme) {
+        for (const name of Object.keys(forTheme)) {
+          if (/^--[a-z0-9-]+$/.test(name) && typeof forTheme[name] === "string") root.style.setProperty(name, forTheme[name]);
+        }
+      }
+    } catch {}
     root.style.colorScheme = theme;
     const meta = document.querySelector('meta[name="theme-color"]');
     if (meta) meta.setAttribute("content", theme === "dark" ? "#101d1a" : "#1e7a4b");

@@ -20,6 +20,9 @@ import "./styles/app.css";
 import "./styles/palettes.css";
 import "./styles/layouts.css";
 import { ensureMsalReady } from "./auth/msal";
+import { initAppearance } from "./theme/appearance";
+
+initAppearance();
 
 // ensureMsalReady() inicializa o MSAL e, se a app acabou de voltar de um
 // loginRedirect, troca o código de autorização por tokens (PKCE) e marca
