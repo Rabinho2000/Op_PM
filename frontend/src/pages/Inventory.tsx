@@ -2,11 +2,9 @@
 import { FormEvent, KeyboardEvent, MouseEvent as ReactMouseEvent, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useLocation, useNavigate, useSearchParams } from "react-router-dom";
 import {
-  createCentralMovement,
   createInventoryCategory,
   createInventoryItem,
   createInventoryLocation,
-  createOpeningStock,
   deactivateInventoryItem,
   deactivateInventoryLocation,
   InventoryItem,
@@ -28,6 +26,7 @@ import {
 import Icon from "../components/Icon";
 import InventoryItemDocuments from "../components/InventoryItemDocuments";
 import { InventoryCategoryImage, InventoryItemPhoto } from "../components/InventoryVisuals";
+import InventoryStockModal, { OWNER_LABELS, StockOperation } from "../components/InventoryStockModal";
 import { useToast } from "../components/Toast";
 import { Alert, Badge, Card, EmptyState, ErrorState, LoadingState, Modal, PageHeader } from "../components/ui";
 import { useSession } from "../session/SessionContext";
@@ -46,7 +45,15 @@ const MOVEMENT_TYPE_LABELS: Record<string, string> = {
   ajuste: "Ajuste",
   transito_entrada: "Trânsito (entrada)",
   transito_saida: "Transferência",
+  entrega: "Levado para a obra",
+  recolha: "Recolhido da obra",
 };
+
+// Um ajuste negativo é uma saída ou perda; positivo, uma correção para cima.
+function movementLabel(movement: { movement_type: string; quantity: string }): string {
+  if (movement.movement_type === "ajuste") return Number(movement.quantity) < 0 ? "Saída ou perda" : "Correção (+)";
+  return MOVEMENT_TYPE_LABELS[movement.movement_type] ?? movement.movement_type;
+}
 
 const LOCATION_TYPE_LABELS: Record<string, string> = {
   central: "Central",
@@ -57,151 +64,6 @@ const LOCATION_TYPE_LABELS: Record<string, string> = {
 };
 
 type LocationType = "central" | "project" | "vehicle" | "supplier" | "office";
-
-function newIdempotencyKey(): string {
-  if (typeof crypto !== "undefined" && typeof crypto.randomUUID === "function") {
-    return crypto.randomUUID();
-  }
-  return `opening-${Date.now()}-${Math.random().toString(36).slice(2)}`;
-}
-
-function RegisterMovementModal({
-  items,
-  locations,
-  onClose,
-  onDone,
-}: {
-  items: InventoryItem[];
-  locations: InventoryLocation[];
-  onClose: () => void;
-  onDone: () => void;
-}) {
-  const [itemId, setItemId] = useState(items[0]?.id ?? "");
-  const [movementType, setMovementType] = useState<"entrada" | "ajuste" | "transito_saida">("entrada");
-  const initialLocationId = locations.find((location) => location.location_type === "central")?.id ?? locations[0]?.id ?? "";
-  const [locationId, setLocationId] = useState(initialLocationId);
-  const [destinationLocationId, setDestinationLocationId] = useState(
-    locations.find((location) => location.id !== initialLocationId)?.id ?? initialLocationId,
-  );
-  const [quantity, setQuantity] = useState("");
-  const [reference, setReference] = useState("");
-  const [error, setError] = useState<string | null>(null);
-  const [saving, setSaving] = useState(false);
-
-  async function handleSubmit(e: FormEvent) {
-    e.preventDefault();
-    setError(null);
-    const isTransfer = movementType === "transito_saida";
-    if (!itemId || !quantity || !locationId || (isTransfer && !destinationLocationId)) {
-      setError("Indique o artigo, as localizações e a quantidade.");
-      return;
-    }
-    setSaving(true);
-    try {
-      await createCentralMovement({
-        item_id: itemId,
-        movement_type: movementType,
-        quantity,
-        location_id: locationId,
-        ...(isTransfer ? { destination_location_id: destinationLocationId } : {}),
-        reference,
-      });
-      onDone();
-    } catch (err) {
-      setError(errorMessage(err, "Não foi possível registar o movimento."));
-    } finally {
-      setSaving(false);
-    }
-  }
-
-  return (
-    <Modal
-      title="Registar movimento no stock central"
-      onClose={onClose}
-      footer={
-        <>
-          <button type="button" className="btn" onClick={onClose}>
-            Cancelar
-          </button>
-          <button type="submit" form="movement-form" className="btn btn--primary" disabled={saving || !locations.length}>
-            {saving ? "A registar…" : "Registar"}
-          </button>
-        </>
-      }
-    >
-      <form id="movement-form" className="form-grid" onSubmit={handleSubmit}>
-        {error && (
-          <div className="span-2">
-            <Alert tone="danger">{error}</Alert>
-          </div>
-        )}
-        <div className="field span-2">
-          <label htmlFor="m-item">Artigo</label>
-          <select id="m-item" className="select" value={itemId} onChange={(e) => setItemId(e.target.value)}>
-            {items.map((item) => (
-              <option key={item.id} value={item.id}>
-                {item.name} ({item.sku}) — {item.unit}
-              </option>
-            ))}
-          </select>
-        </div>
-        <div className="field">
-          <label htmlFor="m-type">Tipo</label>
-          <select
-            id="m-type"
-            className="select"
-            value={movementType}
-            onChange={(e) => setMovementType(e.target.value as "entrada" | "ajuste" | "transito_saida")}
-          >
-            <option value="entrada">Entrada</option>
-            <option value="ajuste">Ajuste (+/-)</option>
-            <option value="transito_saida">Transferência</option>
-          </select>
-        </div>
-        <div className="field">
-          <label htmlFor="m-qty">Quantidade {movementType === "ajuste" && "(negativa para quebra/perda)"}</label>
-          <input
-            id="m-qty"
-            className="input"
-            type="number"
-            step="0.001"
-            value={quantity}
-            onChange={(e) => setQuantity(e.target.value)}
-          />
-        </div>
-        <div className="field span-2">
-          <label htmlFor="m-location">{movementType === "transito_saida" ? "Origem" : "Localização"}</label>
-          <select id="m-location" className="select" value={locationId} onChange={(e) => setLocationId(e.target.value)}>
-            <option value="">— escolha —</option>
-            {locations.map((location) => (
-              <option key={location.id} value={location.id}>{location.name}</option>
-            ))}
-          </select>
-        </div>
-        {movementType === "transito_saida" && (
-          <div className="field span-2">
-            <label htmlFor="m-destination">Destino</label>
-            <select
-              id="m-destination"
-              className="select"
-              value={destinationLocationId}
-              onChange={(e) => setDestinationLocationId(e.target.value)}
-            >
-              <option value="">— escolha —</option>
-              {locations.map((location) => (
-                <option key={location.id} value={location.id}>{location.name}</option>
-              ))}
-            </select>
-          </div>
-        )}
-        <div className="field span-2">
-          <label htmlFor="m-ref">Referência</label>
-          <input id="m-ref" className="input" value={reference} onChange={(e) => setReference(e.target.value)} />
-        </div>
-      </form>
-    </Modal>
-  );
-}
 
 export const LEGACY_INVENTORY_CATEGORY_ALIASES: Readonly<Record<string, string>> = {
   "Cabo AC": "Cabos AC",
@@ -335,7 +197,7 @@ function InventoryArticleList({
   canManageCentral,
   onEdit,
   onDetail,
-  onOpeningStock,
+  onStock,
   onDeactivate,
   onReactivate,
 }: {
@@ -345,7 +207,7 @@ function InventoryArticleList({
   canManageCentral: boolean;
   onEdit: (item: InventoryItem) => void;
   onDetail: (item: InventoryItem) => void;
-  onOpeningStock: (item: InventoryItem) => void;
+  onStock: (item: InventoryItem, operation: StockOperation) => void;
   onDeactivate: (item: InventoryItem) => void;
   onReactivate: (item: InventoryItem) => void;
 }) {
@@ -361,7 +223,10 @@ function InventoryArticleList({
           ? <button type="button" className="btn btn--sm btn--ghost" onClick={() => onDeactivate(item)}>Desativar</button>
           : <button type="button" className="btn btn--sm btn--ghost" onClick={() => onReactivate(item)}>Reativar</button>}
       </>}
-      {canManageCentral && item.is_active && <button type="button" className="btn btn--sm btn--ghost" onClick={() => onOpeningStock(item)}>Stock inicial</button>}
+      {canManageCentral && item.is_active && <>
+        <button type="button" className="btn btn--sm btn--ghost" onClick={() => onStock(item, "entrada")} aria-label={`Dar entrada de ${item.name}`}>Entrada</button>
+        <button type="button" className="btn btn--sm btn--ghost" onClick={() => onStock(item, "saida")} aria-label={`Registar saída de ${item.name}`}>Saída</button>
+      </>}
     </div>
   ) : null;
 
@@ -616,92 +481,6 @@ function CreateInventoryCategoryModal({
   );
 }
 
-function OpeningStockModal({ item, owner, locations, onClose, onDone }: {
-  item: InventoryItem;
-  owner: InventoryOwner;
-  locations: InventoryLocation[];
-  onClose: () => void;
-  onDone: () => void;
-}) {
-  const [quantity, setQuantity] = useState("");
-  const [reference, setReference] = useState("");
-  const [locationId, setLocationId] = useState(
-    locations.find((location) => location.location_type === "central")?.id ?? locations[0]?.id ?? "",
-  );
-  const [error, setError] = useState<string | null>(null);
-  const [saving, setSaving] = useState(false);
-  const [idempotencyKey] = useState(newIdempotencyKey);
-
-  async function handleSubmit(e: FormEvent) {
-    e.preventDefault();
-    setError(null);
-    if (!quantity || Number(quantity) <= 0 || !reference.trim()) {
-      setError("Indique uma quantidade positiva e uma referência.");
-      return;
-    }
-    setSaving(true);
-    try {
-      await createOpeningStock({
-        item_id: item.id,
-        quantity: quantity.trim(),
-        reference: reference.trim(),
-        idempotency_key: idempotencyKey,
-        ...(locationId ? { location_id: locationId } : {}),
-      }, owner);
-      onDone();
-    } catch (err) {
-      setError(errorMessage(err, "Não foi possível registar o stock inicial."));
-    } finally {
-      setSaving(false);
-    }
-  }
-
-  return (
-    <Modal
-      title={`Stock inicial — ${item.name}`}
-      onClose={onClose}
-      footer={
-        <>
-          <button type="button" className="btn" onClick={onClose}>
-            Cancelar
-          </button>
-          <button type="submit" form="opening-stock-form" className="btn btn--primary" disabled={saving}>
-            {saving ? "A registar…" : "Registar entrada"}
-          </button>
-        </>
-      }
-    >
-      <form id="opening-stock-form" className="form-grid" onSubmit={handleSubmit}>
-        {error && (
-          <div className="span-2">
-            <Alert tone="danger">{error}</Alert>
-          </div>
-        )}
-        <div className="span-2">
-          <Alert tone="info">A entrada é append-only, fica ligada à localização central e é protegida por uma chave de idempotência.</Alert>
-        </div>
-        {locations.length > 0 && (
-          <div className="field span-2">
-            <label htmlFor="opening-location">Localização</label>
-            <select id="opening-location" className="select" value={locationId} onChange={(e) => setLocationId(e.target.value)}>
-              <option value="">— escolha —</option>
-              {locations.map((location) => <option key={location.id} value={location.id}>{location.name}</option>)}
-            </select>
-          </div>
-        )}
-        <div className="field">
-          <label htmlFor="opening-quantity">Quantidade</label>
-          <input id="opening-quantity" className="input" type="number" min="0.001" step="0.001" value={quantity} onChange={(e) => setQuantity(e.target.value)} />
-        </div>
-        <div className="field">
-          <label htmlFor="opening-reference">Referência</label>
-          <input id="opening-reference" className="input" value={reference} onChange={(e) => setReference(e.target.value)} maxLength={256} />
-        </div>
-      </form>
-    </Modal>
-  );
-}
-
 function LocationFormModal({
   location,
   centralOnly,
@@ -913,11 +692,10 @@ export default function Inventory() {
   const inspectorTriggerRef = useRef<HTMLElement | null>(null);
   const focusInspectorAfterOpenRef = useRef(false);
   const [error, setError] = useState<string | null>(null);
-  const [registering, setRegistering] = useState(false);
+  const [stockOperation, setStockOperation] = useState<{ operation: StockOperation; item: InventoryItem | null } | null>(null);
   const [creatingItem, setCreatingItem] = useState(false);
   const [editingItem, setEditingItem] = useState<InventoryItem | null>(null);
   const [viewingItem, setViewingItem] = useState<{ item: InventoryItem; owner: InventoryOwner; accountKey: string } | null>(null);
-  const [openingStockItem, setOpeningStockItem] = useState<InventoryItem | null>(null);
   const [deactivatingItem, setDeactivatingItem] = useState<InventoryItem | null>(null);
   const [locationForm, setLocationForm] = useState<{ location: InventoryLocation | null; centralOnly: boolean } | null>(null);
   const [locationManagementOpen, setLocationManagementOpen] = useState(false);
@@ -1140,7 +918,8 @@ export default function Inventory() {
   }
 
   const ownerSelector = (
-    <div className="inventory-owner-toggle" role="group" aria-label="Inventário por proprietário">
+    <div className="inventory-owner-toggle" role="group" aria-label="Empresa do inventário">
+      <span className="inventory-owner-toggle__label">Empresa</span>
       <button type="button" className="inventory-owner-toggle__button" aria-pressed={owner === "solcor"} onClick={() => setOwner("solcor")}>
         Solcor
       </button>
@@ -1223,8 +1002,8 @@ export default function Inventory() {
   return (
     <div className="inventory-page">
       <PageHeader
-        title="Inventário"
-        subtitle="Catálogo e stock por localização."
+        title={`Inventário · ${OWNER_LABELS[owner]}`}
+        subtitle={`Armazém de ${OWNER_LABELS[owner]}: catálogo e stock. Para material de uma obra, use o separador Inventário do projeto.`}
         actions={
           <>
             {ownerSelector}
@@ -1239,8 +1018,13 @@ export default function Inventory() {
               </button>
             )}
             {canManageCentral && (
-              <button type="button" className="btn btn--primary" onClick={() => setRegistering(true)} disabled={!activeItems.length}>
-                <Icon name="plus" size={16} /> Registar movimento
+              <button type="button" className="btn" onClick={() => setStockOperation({ operation: "saida", item: null })} disabled={!activeItems.length}>
+                Saída ou perda
+              </button>
+            )}
+            {canManageCentral && (
+              <button type="button" className="btn btn--primary" onClick={() => setStockOperation({ operation: "entrada", item: null })} disabled={!activeItems.length}>
+                <Icon name="plus" size={16} /> Dar entrada
               </button>
             )}
           </>
@@ -1342,7 +1126,7 @@ export default function Inventory() {
                 {group.items.length === 0 ? <EmptyState icon="database" title={`Ainda não há artigos em ${selectedCategory}.`} /> : <div className="inventory-detail-sections">
                   {sections.map((section) => <section className="inventory-subsection" key={section.section ?? "all"}>
                     {section.section && <h3>{section.section}</h3>}
-                    <InventoryArticleList group={{ label: selectedCategory, items: section.items }} sort={sort} canManageCatalog={canManageCatalog} canManageCentral={canManageCentral} onEdit={setEditingItem} onDetail={openItemDetail} onOpeningStock={setOpeningStockItem} onDeactivate={setDeactivatingItem} onReactivate={(item) => void reactivateItem(item)} />
+                    <InventoryArticleList group={{ label: selectedCategory, items: section.items }} sort={sort} canManageCatalog={canManageCatalog} canManageCentral={canManageCentral} onEdit={setEditingItem} onDetail={openItemDetail} onStock={(item, operation) => setStockOperation({ operation, item })} onDeactivate={setDeactivatingItem} onReactivate={(item) => void reactivateItem(item)} />
                   </section>)}
                 </div>}
               </div>
@@ -1359,7 +1143,7 @@ export default function Inventory() {
           <h2>Resultados para «{searchParams.get("q") ?? ""}»</h2>
           {resultGroups.length === 0 ? <EmptyState icon="search" title="Sem resultados" text={`Sem resultados para «${searchParams.get("q") ?? ""}» — ver todas as categorias.`} action={<button type="button" className="btn btn--primary" onClick={showAllCategories}>Ver todas as categorias</button>} /> : resultGroups.map((group) => <section className="inventory-result-group" key={group.label}>
             <div className="inventory-result-group__heading"><h3>{group.label}</h3><button type="button" className="btn btn--sm" onClick={() => openCategory(group.label)}>Ver categoria</button></div>
-            <InventoryArticleList group={group} sort="name" canManageCatalog={canManageCatalog} canManageCentral={canManageCentral} onEdit={setEditingItem} onDetail={openItemDetail} onOpeningStock={setOpeningStockItem} onDeactivate={setDeactivatingItem} onReactivate={(item) => void reactivateItem(item)} />
+            <InventoryArticleList group={group} sort="name" canManageCatalog={canManageCatalog} canManageCentral={canManageCentral} onEdit={setEditingItem} onDetail={openItemDetail} onStock={(item, operation) => setStockOperation({ operation, item })} onDeactivate={setDeactivatingItem} onReactivate={(item) => void reactivateItem(item)} />
           </section>)}
         </section> : <>
           {items.length === 0 && <EmptyState icon="database" title="Sem artigos de inventário ainda." text={canManageCatalog ? "Crie o primeiro artigo para poder registar stock inicial." : "Um utilizador autorizado pode criar o catálogo."} action={canManageCatalog ? <button type="button" className="btn btn--primary" onClick={() => setCreatingItem(true)}><Icon name="plus" size={16} /> Criar artigo</button> : undefined} />}
@@ -1444,7 +1228,7 @@ export default function Inventory() {
                     <tr key={movement.id}>
                       <td className="nowrap muted">{new Date(movement.created_at).toLocaleString("pt-PT")}</td>
                       <td>{movement.item_name ?? "—"}</td>
-                      <td><Badge tone="neutral">{MOVEMENT_TYPE_LABELS[movement.movement_type] ?? movement.movement_type}</Badge></td>
+                      <td><Badge tone="neutral">{movementLabel(movement)}</Badge></td>
                       <td className="nowrap">{formatQuantity(movement.quantity, itemUnits.get(movement.item_id))} {itemUnits.get(movement.item_id) ?? ""}</td>
                       <td>{movement.project_name ?? <span className="muted">—</span>}</td>
                       <td>{movement.reference || <span className="muted">—</span>}</td>
@@ -1503,27 +1287,18 @@ export default function Inventory() {
           }}
         />
       )}
-      {openingStockItem && (
-        <OpeningStockModal
-          item={openingStockItem}
-          owner={owner}
-          locations={activeLocations}
-          onClose={() => setOpeningStockItem(null)}
-          onDone={() => {
-            setOpeningStockItem(null);
-            notify("Stock inicial registado.", "success");
-            load();
-          }}
-        />
-      )}
-      {registering && activeItems.length > 0 && (
-        <RegisterMovementModal
+      {stockOperation && (
+        <InventoryStockModal
+          key={`${owner}:${stockOperation.operation}:${stockOperation.item?.id ?? "novo"}`}
+          operation={stockOperation.operation}
           items={activeItems}
-          locations={activeLocations}
-          onClose={() => setRegistering(false)}
-          onDone={() => {
-            setRegistering(false);
-            notify("Movimento registado.", "success");
+          owner={owner}
+          central={centralLocation}
+          initialItem={stockOperation.item}
+          onClose={() => setStockOperation(null)}
+          onDone={(message) => {
+            setStockOperation(null);
+            notify(message, "success");
             load();
           }}
         />

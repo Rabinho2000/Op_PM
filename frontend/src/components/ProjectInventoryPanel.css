@@ -314,3 +314,7 @@
     margin-left: 8px;
   }
 }
+
+.stock-modal__where {
+  margin-top: 0;
+}
