@@ -841,4 +841,51 @@ describe("Planeamento", () => {
     expect(addEvent).toHaveClass("planning-day-add");
     expect(eventChip).toHaveClass("planning-event-chip");
   });
+
+  it("resumo semanal conta os eventos de cada tipo por semana e abre a semana filtrada", async () => {
+    api.listCalendarEvents.mockResolvedValue([
+      event({ id: "evt-a" }),
+      event({
+        id: "evt-multi",
+        title: "Visita de dois dias",
+        starts_at: lisbonWallClockToIso("2026-10-16T09:00"),
+        ends_at: lisbonWallClockToIso("2026-10-20T12:00"),
+      }),
+      event({
+        id: "evt-meet",
+        title: "Reunião sintética",
+        category: "meeting",
+        category_label: "Reunião",
+        starts_at: lisbonWallClockToIso("2026-10-06T10:00"),
+        ends_at: lisbonWallClockToIso("2026-10-06T11:00"),
+      }),
+      event({ id: "evt-cancel", status: "cancelado", category: "work", category_label: "Obra" }),
+    ]);
+    renderPlanning();
+    await screen.findAllByRole("button", { name: /Visita técnica sintética/ });
+    fireEvent.change(screen.getByLabelText("Vista"), { target: { value: "summary" } });
+
+    const table = await screen.findByRole("table", { name: "Número de eventos por tipo e por semana" });
+    expect(within(table).getAllByRole("columnheader").map((cell) => cell.textContent)).toEqual([
+      "Tipo",
+      "Semana 4028/09 – 04/10",
+      "Semana 4105/10 – 11/10",
+      "Semana 4212/10 – 18/10",
+      "Semana 4319/10 – 25/10",
+      "Semana 4426/10 – 01/11",
+      "Total",
+    ]);
+    const visits = within(table).getByRole("row", { name: /Visita técnica/ });
+    expect(within(visits).getAllByRole("cell").map((cell) => cell.textContent)).toEqual(["–", "–", "2", "1", "–", "3"]);
+    const meetings = within(table).getByRole("row", { name: /Reunião/ });
+    expect(within(meetings).getAllByRole("cell").map((cell) => cell.textContent)).toEqual(["–", "1", "–", "–", "–", "1"]);
+    // Cancelados não contam com o filtro por omissão («Sem cancelados»).
+    expect(within(table).queryByRole("row", { name: /Obra/ })).toBeNull();
+    const total = within(table).getByRole("row", { name: /^Total/ });
+    expect(within(total).getAllByRole("cell").map((cell) => cell.textContent)).toEqual(["0", "1", "2", "1", "0", "4"]);
+
+    fireEvent.click(within(visits).getByRole("button", { name: /2 Visita técnica na semana 42/ }));
+    expect(screen.getByLabelText("Vista")).toHaveValue("week");
+    expect(screen.getByLabelText("Categoria")).toHaveValue("technical_visit");
+  });
 });

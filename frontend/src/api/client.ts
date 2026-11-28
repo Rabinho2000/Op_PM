@@ -2845,7 +2845,7 @@ export const convertIssueToTask = (projectId: string, issueId: string, title: st
 
 // --- Planeamento (calendário) ---
 
-export type PlanningView = "month" | "week" | "list";
+export type PlanningView = "month" | "week" | "list" | "summary";
 
 export interface CalendarEventCategory {
   code: string;

@@ -7,7 +7,7 @@ from typing import Literal
 from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
 
 
-PlanningView = Literal["month", "week", "list"]
+PlanningView = Literal["month", "week", "list", "summary"]
 RecurrenceRule = Literal["weekly"]
 CalendarEventCategory = Literal[
     "meeting",

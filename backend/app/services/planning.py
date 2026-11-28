@@ -54,7 +54,7 @@ CALENDAR_EVENT_CATEGORIES: dict[str, tuple[str, str]] = {
     "other": ("Outro", "#64748b"),
 }
 CALENDAR_EVENT_CATEGORY_CODES = frozenset(CALENDAR_EVENT_CATEGORIES)
-PLANNING_VIEWS = frozenset({"month", "week", "list"})
+PLANNING_VIEWS = frozenset({"month", "week", "list", "summary"})
 LISBON = ZoneInfo("Europe/Lisbon")
 _PROCESS_EVENT_NAMESPACE = uuid.UUID("4b3d6a5e-49a8-4e1b-bf55-7d5a8c64c7d9")
 MAX_WEEKLY_OCCURRENCES = 52
@@ -1176,7 +1176,7 @@ def update_planning_preferences(
     if "view" in changes:
         view = changes["view"]
         if view is None or view not in PLANNING_VIEWS:
-            raise PlanningPreferenceValidationError("view deve ser month, week ou list.")
+            raise PlanningPreferenceValidationError("view deve ser month, week, list ou summary.")
     if "hide_weekends" in changes and changes["hide_weekends"] is None:
         raise PlanningPreferenceValidationError("hide_weekends não pode ser null.")
 

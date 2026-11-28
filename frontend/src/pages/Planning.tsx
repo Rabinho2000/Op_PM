@@ -38,7 +38,7 @@ import { personHue } from "../utils/personColor";
 import { normalizeSearchText } from "../utils/text";
 import "./Planning.css";
 
-type ViewMode = "list" | "week" | "month";
+type ViewMode = "list" | "week" | "month" | "summary";
 type Scope = "all" | "mine" | "pm" | "project" | "responsible" | "team";
 type StatusFilter = "active" | "cancelled" | "all";
 
@@ -164,7 +164,7 @@ export function getPlanningViewRange(view: ViewMode, anchorIso: string): ViewRan
     const days = Array.from({ length: 7 }, (_, index) => addDays(startIso, index));
     return { startIso, endIso: days[6], days };
   }
-  if (view === "month") {
+  if (view === "month" || view === "summary") {
     const monthStart = startOfMonth(anchorIso);
     const gridStart = startOfWeek(monthStart);
     const monthEnd = addDays(monthStart, daysInMonth(anchorIso) - 1);
@@ -1002,6 +1002,145 @@ function EventChip({
   );
 }
 
+// Resumo semanal: quantos eventos de cada tipo (categoria) há em cada semana
+// do mês. Um evento de vários dias conta uma vez em cada semana que toca.
+function isoWeekNumber(iso: string): number {
+  const date = parseIsoDate(iso);
+  const thursday = new Date(date.getTime());
+  thursday.setUTCDate(date.getUTCDate() + 3 - ((date.getUTCDay() + 6) % 7));
+  const firstThursday = new Date(Date.UTC(thursday.getUTCFullYear(), 0, 4));
+  return 1 + Math.round(((thursday.getTime() - firstThursday.getTime()) / 86_400_000 - 3 + ((firstThursday.getUTCDay() + 6) % 7)) / 7);
+}
+
+function shortDatePt(iso: string): string {
+  return `${iso.slice(8, 10)}/${iso.slice(5, 7)}`;
+}
+
+export interface WeeklySummaryRow {
+  code: string;
+  label: string;
+  color: string;
+  counts: number[];
+  total: number;
+}
+
+export function buildWeeklySummary(
+  events: CalendarEvent[],
+  categories: CalendarEventCategory[],
+  weekStarts: string[],
+  workdaysOnly: boolean
+): { rows: WeeklySummaryRow[]; totals: number[] } {
+  const windows = weekStarts.map((start) => [
+    lisbonWallClockToIso(`${start}T00:00`),
+    lisbonWallClockToIso(`${addDays(start, workdaysOnly ? 5 : 7)}T00:00`),
+  ]);
+  const rows = new Map<string, WeeklySummaryRow>();
+  categories.forEach((category) =>
+    rows.set(category.code, { code: category.code, label: category.label, color: category.color, counts: weekStarts.map(() => 0), total: 0 })
+  );
+  const totals = weekStarts.map(() => 0);
+  for (const event of events) {
+    const code = event.category ?? "";
+    let row = rows.get(code);
+    if (!row) {
+      const meta = eventCategoryMeta(event, categories);
+      row = { code, label: meta.label, color: meta.color, counts: weekStarts.map(() => 0), total: 0 };
+      rows.set(code, row);
+    }
+    windows.forEach(([start, end], index) => {
+      if (eventsOverlap(event.starts_at, event.ends_at, start, end)) {
+        row!.counts[index] += 1;
+        row!.total += 1;
+        totals[index] += 1;
+      }
+    });
+  }
+  return { rows: [...rows.values()].filter((row) => row.total > 0), totals };
+}
+
+function WeeklySummary({
+  events,
+  categories,
+  weekStarts,
+  workdaysOnly,
+  currentWeek,
+  onOpenWeek,
+}: {
+  events: CalendarEvent[];
+  categories: CalendarEventCategory[];
+  weekStarts: string[];
+  workdaysOnly: boolean;
+  currentWeek: string;
+  onOpenWeek: (weekStart: string, category: string) => void;
+}) {
+  const { rows, totals } = useMemo(
+    () => buildWeeklySummary(events, categories, weekStarts, workdaysOnly),
+    [events, categories, weekStarts, workdaysOnly]
+  );
+  if (rows.length === 0) return <EmptyState compact icon="calendar" title="Sem eventos neste período com estes filtros." />;
+  return (
+    <div className="planning-summary">
+      <table className="table planning-summary__table">
+        <caption className="sr-only">Número de eventos por tipo e por semana</caption>
+        <thead>
+          <tr>
+            <th scope="col">Tipo</th>
+            {weekStarts.map((start) => (
+              <th key={start} scope="col" className={`planning-summary__week${start === currentWeek ? " is-current" : ""}`}>
+                <span className="planning-summary__week-number">Semana {isoWeekNumber(start)}</span>
+                <span className="planning-summary__week-dates">
+                  {shortDatePt(start)} – {shortDatePt(addDays(start, workdaysOnly ? 4 : 6))}
+                </span>
+              </th>
+            ))}
+            <th scope="col" className="planning-summary__total">Total</th>
+          </tr>
+        </thead>
+        <tbody>
+          {rows.map((row) => (
+            <tr key={row.code}>
+              <th scope="row">
+                <span className="planning-summary__type">
+                  <span className="planning-category-legend__swatch" style={{ backgroundColor: row.color }} aria-hidden="true" />
+                  {row.label}
+                </span>
+              </th>
+              {row.counts.map((count, index) => (
+                <td key={weekStarts[index]} className={`planning-summary__cell${weekStarts[index] === currentWeek ? " is-current" : ""}`}>
+                  {count > 0 ? (
+                    <button
+                      type="button"
+                      className="planning-summary__count"
+                      onClick={() => onOpenWeek(weekStarts[index], row.code)}
+                      aria-label={`${count} ${row.label} na semana ${isoWeekNumber(weekStarts[index])} — ver no calendário`}
+                    >
+                      {count}
+                    </button>
+                  ) : (
+                    <span className="planning-summary__zero" aria-label="0">–</span>
+                  )}
+                </td>
+              ))}
+              <td className="planning-summary__total">{row.total}</td>
+            </tr>
+          ))}
+        </tbody>
+        <tfoot>
+          <tr>
+            <th scope="row">Total</th>
+            {totals.map((total, index) => (
+              <td key={weekStarts[index]} className={`planning-summary__cell${weekStarts[index] === currentWeek ? " is-current" : ""}`}>
+                {total}
+              </td>
+            ))}
+            <td className="planning-summary__total">{totals.reduce((sum, value) => sum + value, 0)}</td>
+          </tr>
+        </tfoot>
+      </table>
+    </div>
+  );
+}
+
 function CategoryLegend({ categories }: { categories: CalendarEventCategory[] }) {
   if (categories.length === 0) return null;
   return (
@@ -1318,6 +1457,7 @@ export default function Planning() {
     }
     return map;
   }, [filteredEvents, range.days]);
+  const summaryWeeks = useMemo(() => range.days.filter((_, index) => index % 7 === 0), [range.days]);
   const hasVisibleEvents = useMemo(
     () => visibleDays.some((day) => (eventsByDay.get(day) ?? []).length > 0 || holidaysByDay.has(day)),
     [eventsByDay, holidaysByDay, visibleDays]
@@ -1416,11 +1556,11 @@ export default function Planning() {
 
   function navigate(delta: number) {
     if (view === "week") setAnchorIso(addDays(anchorIso, delta * 7));
-    else if (view === "month") setAnchorIso(addMonths(anchorIso, delta));
+    else if (view === "month" || view === "summary") setAnchorIso(addMonths(anchorIso, delta));
     else setAnchorIso(addDays(anchorIso, delta * 14));
   }
 
-  const rangeTitle = view === "month" ? formatMonthTitlePt(anchorIso) : `${formatDayHeaderPt(range.startIso)} – ${formatDayHeaderPt(range.endIso)}`;
+  const rangeTitle = view === "summary" ? `Resumo semanal · ${formatMonthTitlePt(anchorIso)}` : view === "month" ? formatMonthTitlePt(anchorIso) : `${formatDayHeaderPt(range.startIso)} – ${formatDayHeaderPt(range.endIso)}`;
 
   if (error) {
     return (
@@ -1456,6 +1596,7 @@ export default function Planning() {
             <option value="week">Semana</option>
             <option value="month">Mês</option>
             <option value="list">Lista</option>
+            <option value="summary">Resumo semanal</option>
           </select>
         </div>
         <div className="field">
@@ -1483,7 +1624,20 @@ export default function Planning() {
       <CategoryLegend categories={categories} />
 
       <Card title={rangeTitle} icon="calendar" flush>
-        {events === null ? <LoadingState rows={6} /> : !hasVisibleEvents ? <EmptyState compact icon="calendar" title="Sem eventos neste período com estes filtros." /> : view === "list" ? (
+        {events === null ? <LoadingState rows={6} /> : view === "summary" ? (
+          <WeeklySummary
+            events={filteredEvents}
+            categories={categories}
+            weekStarts={summaryWeeks}
+            workdaysOnly={hideWeekends}
+            currentWeek={startOfWeek(todayIsoLisbon())}
+            onOpenWeek={(weekStart, category) => {
+              setView("week");
+              setAnchorIso(weekStart);
+              setCategoryFilter(category);
+            }}
+          />
+        ) : !hasVisibleEvents ? <EmptyState compact icon="calendar" title="Sem eventos neste período com estes filtros." /> : view === "list" ? (
           <ul className="list planning-list">
             {visibleDays.filter((day) => (eventsByDay.get(day) ?? []).length > 0 || holidaysByDay.has(day)).map((day) => (
               <li key={day} className="list__item planning-list__day" data-testid="planning-day">

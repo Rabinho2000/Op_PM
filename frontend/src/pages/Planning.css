@@ -655,3 +655,88 @@
   align-items: center;
   gap: 8px;
 }
+
+/* ---------- Resumo semanal (contagem por tipo) ---------- */
+
+.planning-summary {
+  overflow-x: auto;
+}
+
+.planning-summary__table {
+  min-width: 560px;
+}
+
+.planning-summary__table th[scope="row"] {
+  font-weight: 500;
+  text-align: left;
+  white-space: nowrap;
+}
+
+.planning-summary__type {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.planning-summary__week {
+  text-align: center;
+}
+
+.planning-summary__week-number {
+  display: block;
+}
+
+.planning-summary__week-dates {
+  display: block;
+  font-size: 0.75rem;
+  font-weight: 400;
+  opacity: 0.8;
+}
+
+.planning-summary__cell,
+.planning-summary__total {
+  text-align: center;
+  font-variant-numeric: tabular-nums;
+}
+
+.planning-summary__cell.is-current {
+  background: var(--brand-soft);
+}
+
+.planning-summary__total {
+  font-weight: 700;
+}
+
+.planning-summary__table tfoot th,
+.planning-summary__table tfoot td {
+  font-weight: 700;
+  border-top: 2px solid var(--border-strong);
+}
+
+.planning-summary__count {
+  min-width: 32px;
+  padding: 2px 8px;
+  border: 1px solid transparent;
+  border-radius: var(--radius-sm);
+  background: none;
+  color: var(--brand-text);
+  font: inherit;
+  font-weight: 700;
+  cursor: pointer;
+}
+
+.planning-summary__count:hover,
+.planning-summary__count:focus-visible {
+  border-color: var(--brand-fill);
+  background: var(--surface);
+}
+
+.planning-summary__zero {
+  color: var(--text-muted);
+}
+
+.planning-summary__table th[scope="row"] {
+  text-transform: none;
+  letter-spacing: normal;
+  font-size: 0.9rem;
+}
