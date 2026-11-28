@@ -1911,7 +1911,7 @@ export interface ProjectInventoryOperationCreate {
 
 function projectInventoryOperation(
   projectId: string,
-  action: "reserve" | "consume" | "release" | "return" | "deliver" | "collect",
+  action: "reserve" | "consume" | "release" | "return" | "deliver" | "collect" | "install",
   payload: ProjectInventoryOperationCreate,
 ) {
   return apiPost<InventoryMovement>(`/api/projects/${projectId}/inventory/${action}`, {
@@ -1920,6 +1920,11 @@ function projectInventoryOperation(
   });
 }
 
+// "Marcar como instalado": o servidor reserva o que faltar e regista o consumo.
+export const installProjectMaterial = (projectId: string, payload: ProjectInventoryOperationCreate) =>
+  projectInventoryOperation(projectId, "install", payload);
+export const deleteMaterialRequirement = (projectId: string, requirementId: string) =>
+  apiDelete<void>(`/api/projects/${projectId}/inventory/requirements/${requirementId}`);
 export const reserveProjectMaterial = (projectId: string, payload: ProjectInventoryOperationCreate) =>
   projectInventoryOperation(projectId, "reserve", payload);
 export const consumeProjectMaterial = (projectId: string, payload: ProjectInventoryOperationCreate) =>

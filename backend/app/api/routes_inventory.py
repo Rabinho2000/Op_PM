@@ -65,6 +65,8 @@ from app.security.permissions import (
     can_reverse_inventory_movement_for_project,
 )
 from app.services.inventory import (
+    delete_material_requirement,
+    install_for_project,
     IdempotencyConflictError,
     InactiveInventoryReferenceError,
     InsufficientReservationError,
@@ -712,6 +714,28 @@ def update_requirement_endpoint(
     return data
 
 
+@project_router.delete("/requirements/{requirement_id}", status_code=204)
+def delete_requirement_endpoint(
+    project_id: uuid.UUID,
+    requirement_id: uuid.UUID,
+    db: Session = Depends(get_db),
+    project: Project = Depends(get_visible_project_or_404),
+    ctx: AuthContext = Depends(get_auth_context),
+) -> None:
+    if not can_manage_material_requirements(ctx, project):
+        raise HTTPException(status_code=403, detail="Sem permissão para gerir necessidades deste projeto.")
+    requirement = db.get(ProjectMaterialRequirement, requirement_id)
+    if requirement is None or requirement.project_id != project.id:
+        raise HTTPException(status_code=404, detail="Necessidade de material não encontrada.")
+    item = db.get(InventoryItem, requirement.item_id)
+    if item is None:
+        raise HTTPException(status_code=404, detail="Item de inventário não encontrado.")
+    try:
+        delete_material_requirement(db, requirement=requirement, item=item)
+    except InventoryError as exc:
+        raise HTTPException(status_code=400, detail=str(exc))
+
+
 def _project_operation(
     *,
     project_id: uuid.UUID,
@@ -778,6 +802,25 @@ def consume_endpoint(
         ctx=ctx,
         permission_check=can_consume_inventory_for_project,
         operation=consume_from_project,
+    )
+
+
+@project_router.post("/install", response_model=InventoryMovementRead, status_code=201)
+def install_endpoint(
+    project_id: uuid.UUID,
+    body: ProjectInventoryOperationCreate,
+    db: Session = Depends(get_db),
+    ctx: AuthContext = Depends(get_auth_context),
+) -> InventoryMovementRead:
+    """Reserva o que faltar e regista o consumo (ver `install_for_project`)."""
+    return _project_operation(
+        project_id=project_id,
+        body=body,
+        db=db,
+        ctx=ctx,
+        permission_check=lambda c, p: can_allocate_inventory_for_project(c, p)
+        and can_consume_inventory_for_project(c, p),
+        operation=install_for_project,
     )
 
 

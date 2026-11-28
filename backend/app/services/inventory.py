@@ -1216,6 +1216,13 @@ def create_material_requirement(
     quantity_required = _canonical_quantity(quantity_required)  # type: ignore[assignment]
     if quantity_required <= ZERO:
         raise InventoryError("A quantidade necessária tem de ser positiva.")
+    duplicate = (
+        db.query(ProjectMaterialRequirement.id)
+        .filter(ProjectMaterialRequirement.project_id == project_id, ProjectMaterialRequirement.item_id == item_id)
+        .first()
+    )
+    if duplicate is not None:
+        raise InventoryError("Este material já está na lista do projeto. Altere a quantidade na linha existente.")
     requirement = ProjectMaterialRequirement(
         project_id=project_id,
         item_id=item_id,
@@ -1271,4 +1278,76 @@ def material_requirement_status(
         consumed=consumed,
         missing=missing,
         available_stock_sufficient=available >= missing,
+    )
+
+
+def delete_material_requirement(db: Session, *, requirement: ProjectMaterialRequirement, item: InventoryItem) -> None:
+    """Tira um material da lista do projeto. Só quando ainda não há nada
+    reservado nem instalado: a partir daí a linha explica movimentos reais."""
+    status = material_requirement_status(
+        db, project_id=requirement.project_id, item=item, quantity_required=requirement.quantity_required
+    )
+    if status.reserved > ZERO or status.consumed > ZERO:
+        raise InventoryError(
+            "Não pode tirar da lista material já reservado ou instalado. Cancele a reserva ou devolva primeiro."
+        )
+    db.delete(requirement)
+    db.commit()
+
+
+def install_for_project(
+    db: Session,
+    *,
+    item: InventoryItem,
+    project_id: uuid.UUID,
+    quantity: Decimal,
+    created_by_person_id: uuid.UUID | None,
+    reference: str = "",
+    idempotency_key: str | None = None,
+    owner: str = INVENTORY_OWNER_SOLCOR,
+) -> InventoryMovement:
+    """"Marcar como instalado": reserva o que faltar e regista o consumo.
+
+    Junta numa só ação os dois passos que o consumo exige (reserva ativa e
+    consumo). Valida o stock disponível antes de escrever, para não deixar
+    uma reserva solta quando não há material. Com `idempotency_key`, uma
+    repetição devolve o consumo já registado.
+    """
+    quantity = _canonical_quantity(quantity)  # type: ignore[assignment]
+    owner = _require_owner(owner)
+    if quantity <= ZERO:
+        raise InventoryError("A quantidade instalada tem de ser positiva.")
+    consume_key = f"{idempotency_key}:consumo" if idempotency_key else None
+    if consume_key:
+        previous = db.query(InventoryMovement).filter(InventoryMovement.idempotency_key == consume_key).first()
+        if previous is not None:
+            return previous
+    reserved = reserved_for_project(db, item.id, project_id, owner)
+    shortfall = quantity - reserved
+    if shortfall > ZERO:
+        available = available_stock(db, item.id, owner)
+        if shortfall > available:
+            raise InsufficientStockError(
+                f"Não há material suficiente no armazém: reservado {reserved}, disponível {available}, "
+                f"pedido {quantity}. Peça o material em falta."
+            )
+        reserve_for_project(
+            db,
+            item=item,
+            project_id=project_id,
+            quantity=shortfall,
+            created_by_person_id=created_by_person_id,
+            reference=reference,
+            idempotency_key=f"{idempotency_key}:reserva" if idempotency_key else None,
+            owner=owner,
+        )
+    return consume_from_project(
+        db,
+        item=item,
+        project_id=project_id,
+        quantity=quantity,
+        created_by_person_id=created_by_person_id,
+        reference=reference,
+        idempotency_key=consume_key,
+        owner=owner,
     )

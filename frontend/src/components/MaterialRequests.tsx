@@ -71,18 +71,23 @@ export function CreateMaterialRequestModal({
   supplierId,
   supplierName,
   projects,
+  initialProjectId,
+  initialLines,
   onClose,
   onDone,
 }: {
-  supplierId: string;
-  supplierName: string;
+  // Sem fornecedor (pedido feito a partir do projeto): o Chefe de Operações escolhe-o depois.
+  supplierId: string | null;
+  supplierName: string | null;
   projects: { id: string; name: string }[];
+  initialProjectId?: string;
+  initialLines?: LineDraft[];
   onClose: () => void;
   onDone: (created: MaterialRequest) => void;
 }) {
   const { notify } = useToast();
-  const [projectId, setProjectId] = useState("");
-  const [lines, setLines] = useState<LineDraft[]>([{ ...EMPTY_LINE }]);
+  const [projectId, setProjectId] = useState(initialProjectId ?? "");
+  const [lines, setLines] = useState<LineDraft[]>(() => (initialLines && initialLines.length > 0 ? initialLines : [{ ...EMPTY_LINE }]));
   const [notes, setNotes] = useState("");
   const [items, setItems] = useState<InventoryItem[]>([]);
   const [error, setError] = useState<string | null>(null);
@@ -139,7 +144,7 @@ export function CreateMaterialRequestModal({
 
   return (
     <Modal
-      title={`Pedir material — ${supplierName}`}
+      title={supplierName ? `Pedir material — ${supplierName}` : "Pedir material"}
       onClose={onClose}
       footer={
         <>
