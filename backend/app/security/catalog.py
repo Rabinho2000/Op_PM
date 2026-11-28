@@ -224,6 +224,10 @@ ROLE_PERMISSIONS: dict[str, list[str]] = {
         "cost.view",
         "inventory.view",
         "material_request.create",
+        # Decisão de negócio (28/11/2026): os PMs tratam o pedido de material do
+        # princípio ao fim — enviar, registar orçamento, aprovar e adjudicar.
+        "material_request.approve",
+        "material_request.adjudicate",
         "document.view",
         "document.edit",
         "calendar.propose",
