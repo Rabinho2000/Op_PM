@@ -100,6 +100,8 @@ class Settings(BaseSettings):
     # Ferramenta embebida de dimensionamento: ficheiro privado opcional,
     # servido apenas pelo endpoint protegido por `cable_design.view_costs`.
     cable_tool_file: Path | None = Field(default=None, alias="CABLE_TOOL_FILE")
+    # Ferramenta Solcor PV Layout (HTML privado, fora do Git), aberta no Layout FV.
+    pv_layout_tool_file: Path | None = Field(default=None, alias="PV_LAYOUT_TOOL_FILE")
     # Fotografias principais de projetos. O volume /app/data já existe em produção;
     # o subdiretório é privado e pode ser redirecionado em testes via env.
     project_photo_dir: Path = Field(default=Path("/app/data/project_photos"), alias="PROJECT_PHOTO_DIR")
@@ -151,7 +153,7 @@ class Settings(BaseSettings):
             return None
         return value
 
-    @field_validator("cable_tool_file", mode="before")
+    @field_validator("cable_tool_file", "pv_layout_tool_file", mode="before")
     @classmethod
     def _empty_cable_tool_file_is_none(cls, value: object) -> object:
         if value is None or (isinstance(value, str) and not value.strip()):

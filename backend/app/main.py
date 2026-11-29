@@ -36,6 +36,7 @@ from app.api.routes_app_credentials import router as app_credentials_router
 from app.api.routes_activity_report import router as activity_report_router
 from app.api.routes_appearance import router as appearance_router
 from app.api.routes_profile_photo import router as profile_photo_router
+from app.api.routes_pv_layout import router as pv_layout_router
 from app.api.routes_project_surplus import router as project_surplus_router
 from app.api.routes_projects import router as projects_router
 from app.api.routes_project_photos import router as project_photos_router
@@ -135,6 +136,7 @@ app.include_router(app_credentials_router)
 app.include_router(activity_report_router)
 app.include_router(appearance_router)
 app.include_router(profile_photo_router)
+app.include_router(pv_layout_router)
 app.include_router(map_router)
 app.include_router(suppliers_router)
 app.include_router(installers_router)

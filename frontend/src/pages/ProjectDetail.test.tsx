@@ -108,7 +108,7 @@ describe("Detalhe do projeto — cabeçalho e navegação externa", () => {
 
     const tabs = within(page as HTMLElement).getByRole("tablist", { name: "Secções do projeto" });
     await waitFor(() => expect(within(tabs).getByRole("tab", { name: "Cliente" })).toHaveAttribute("aria-selected", "true"));
-    expect(within(tabs).getAllByRole("tab")).toHaveLength(7);
+    expect(within(tabs).getAllByRole("tab")).toHaveLength(8);
     expect(within(page as HTMLElement).getByRole("tabpanel")).toHaveAttribute("aria-labelledby", "tab-cliente");
   });
 

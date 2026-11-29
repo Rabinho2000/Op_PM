@@ -19,6 +19,8 @@ import Login from "./pages/Login";
 import MapPage from "./pages/Map";
 import Performance from "./pages/Performance";
 import Planning from "./pages/Planning";
+import PvLayouts from "./pages/PvLayouts";
+import PvLayoutWorkspace from "./pages/PvLayoutWorkspace";
 import ProjectDetail from "./pages/ProjectDetail";
 import CableDesignEditor from "./pages/CableDesignEditor";
 import ClientReports from "./pages/ClientReports";
@@ -211,6 +213,7 @@ function AppRoutes() {
           <Route path="/client-reports" element={<StaffOnly><ClientReports /></StaffOnly>} />
           <Route path="/projects/import" element={<StaffOnly><ImportNotes /></StaffOnly>} />
           <Route path="/projects/:projectId/cables/:designId" element={<StaffOnly><CableDesignEditor /></StaffOnly>} />
+          <Route path="/projects/:projectId/layout-fv" element={<StaffOnly><PvLayoutWorkspace /></StaffOnly>} />
           <Route path="/projects/:projectId" element={<ProjectDetailRoute />} />
           <Route path="/tasks" element={<ScopedOrStaff capability="task.view_assigned_installer" scoped={<InstallerTasksPage />} staff={<Tasks />} />} />
           <Route path="/inventory" element={<ScopedOrStaff capability="inventory.view_assigned_installer" scoped={<InstallerInventoryPage />} staff={<Inventory />} />} />
@@ -223,6 +226,7 @@ function AppRoutes() {
           <Route path="/map" element={<StaffOnly><MapPage /></StaffOnly>} />
           <Route path="/performance" element={<StaffOnly><Performance /></StaffOnly>} />
           <Route path="/planning" element={<StaffOnly><Planning /></StaffOnly>} />
+          <Route path="/layout-fv" element={<StaffOnly><PvLayouts /></StaffOnly>} />
           <Route path="/vacations" element={<StaffOnly><Vacations /></StaffOnly>} />
           <Route path="/my-process" element={<StaffOnly><MyProcess /></StaffOnly>} />
           <Route path="/support" element={<StaffOnly><SupportOperations /></StaffOnly>} />

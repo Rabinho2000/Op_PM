@@ -51,6 +51,7 @@ import { PmPicker, Popover } from "./ProjectsClickupControls";
 import ProjectProcess from "../components/ProjectProcess";
 import ClientReport from "../components/ClientReport";
 import ProjectCableDesigns from "../components/ProjectCableDesigns";
+import ProjectPvLayouts from "../components/ProjectPvLayouts";
 import ProjectLicensingPanel from "../components/ProjectLicensingPanel";
 import ProjectInventoryPanel, { inventoryAttentionCount } from "../components/ProjectInventoryPanel";
 import ProjectSafetySheet from "../components/ProjectSafetySheet";
@@ -74,6 +75,7 @@ type TabKey =
   | "resumo"
   | "processo"
   | "cabos"
+  | "layout"
   | "instalacao"
   | "licenciamento"
   | "seguranca"
@@ -423,7 +425,7 @@ const INSTALLATION_FIELDS: DataFieldConfig<ProjectInstallationData>[] = [
 ];
 
 function isProjectTab(value: string | null): value is TabKey {
-  return ["resumo", "processo", "cabos", "instalacao", "licenciamento", "seguranca", "tarefas", "inventario", "historico", "cliente", "relatorio"].includes(value ?? "");
+  return ["resumo", "processo", "cabos", "layout", "instalacao", "licenciamento", "seguranca", "tarefas", "inventario", "historico", "cliente", "relatorio"].includes(value ?? "");
 }
 
 function isSafeRouteSuffix(value: unknown, prefix: "?" | "#"): value is string {
@@ -778,6 +780,7 @@ export default function ProjectDetail() {
     { key: "resumo", label: "Resumo" },
     ...(hasProjectScope ? [{ key: "processo" as TabKey, label: "Processo" }] : []),
     ...(canViewCableDesigns ? [{ key: "cabos" as TabKey, label: "Cabos" }] : []),
+    ...(hasProjectScope ? [{ key: "layout" as TabKey, label: "Layout FV" }] : []),
     ...(canViewInstallation ? [{ key: "instalacao" as TabKey, label: "Dados da instalação" }] : []),
     ...(canViewLicensing || canViewCommunication ? [{ key: "licenciamento" as TabKey, label: "Licenciamento e comunicações" }] : []),
     ...(hasProjectScope ? [{ key: "seguranca" as TabKey, label: "Segurança" }] : []),
@@ -900,6 +903,7 @@ export default function ProjectDetail() {
         {tab === "processo" && <ProjectProcess projectId={project.id} />}
 
         {tab === "cabos" && canViewCableDesigns && <ProjectCableDesigns projectId={project.id} />}
+        {tab === "layout" && hasProjectScope && <ProjectPvLayouts projectId={project.id} />}
 
         {tab === "resumo" && (
           <div className="project-summary">
