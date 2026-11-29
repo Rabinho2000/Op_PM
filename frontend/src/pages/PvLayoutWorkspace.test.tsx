@@ -101,3 +101,30 @@ describe("Layout FV de uma obra", () => {
     expect(safeFilename(undefined)).toBe("layout-fv");
   });
 });
+
+describe("Layout FV em ecrã inteiro", () => {
+  beforeEach(() => {
+    localStorage.clear();
+    Object.values(api).forEach((fn) => fn.mockReset().mockResolvedValue(undefined));
+    api.getPvLayoutTool.mockResolvedValue({ version: "pv-layout@abc", sha256: "x", html: "<p>ferramenta</p>" });
+    api.getProjectPvLayout.mockResolvedValue(LAYOUT);
+  });
+
+  it("o botão põe a ferramenta a ocupar o ecrã todo, lembra a escolha e sai com Esc", async () => {
+    const { fireEvent } = await import("@testing-library/react");
+    const first = renderPage();
+    const frame = await screen.findByTitle("Layout FV — Obra Sintética");
+    expect(frame).toHaveAttribute("allow", "fullscreen");
+    fireEvent.click(screen.getByRole("button", { name: "Ecrã inteiro" }));
+    expect(frame.closest(".pv-layout-page")).toHaveClass("pv-layout-page--full");
+    expect(screen.getByRole("button", { name: "Sair do ecrã inteiro" })).toHaveAttribute("aria-pressed", "true");
+    first.unmount();
+
+    renderPage();
+    const again = await screen.findByTitle("Layout FV — Obra Sintética");
+    expect(again.closest(".pv-layout-page")).toHaveClass("pv-layout-page--full");
+    fireEvent.keyDown(window, { key: "Escape" });
+    expect(again.closest(".pv-layout-page")).not.toHaveClass("pv-layout-page--full");
+    expect(screen.getByRole("button", { name: "Ecrã inteiro" })).toBeInTheDocument();
+  });
+});

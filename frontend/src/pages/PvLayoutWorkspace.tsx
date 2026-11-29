@@ -10,6 +10,23 @@ import "./PvLayout.css";
 const SOURCE = "op-pm-pv-layout";
 const FRAME_URL = "/pv-layout-frame.html";
 const MAX_DOWNLOAD_BYTES = 80 * 1024 * 1024;
+const FULL_KEY = "op_pm_pv_layout_full_v1";
+
+function readFullPreference(): boolean {
+  try {
+    return window.localStorage.getItem(FULL_KEY) === "1";
+  } catch {
+    return false;
+  }
+}
+
+function writeFullPreference(full: boolean): void {
+  try {
+    window.localStorage.setItem(FULL_KEY, full ? "1" : "0");
+  } catch {
+    // Sem armazenamento: o modo só não fica lembrado.
+  }
+}
 
 type Loaded = { tool: PvLayoutTool; layout: ProjectPvLayout };
 
@@ -76,6 +93,51 @@ export default function PvLayoutWorkspace() {
   const [status, setStatus] = useState<SaveStatus>({ kind: "idle" });
   const frameRef = useRef<HTMLIFrameElement | null>(null);
   const saverRef = useRef<PvLayoutSaver | null>(null);
+  const pageRef = useRef<HTMLDivElement | null>(null);
+  // Ecrã inteiro: a ferramenta cobre a janela toda (sem menu nem barra de topo) e,
+  // quando o browser deixa, passa também a ecrã inteiro do sistema.
+  const [full, setFull] = useState<boolean>(readFullPreference);
+
+  const toggleFull = useCallback(() => {
+    setFull((current) => {
+      const next = !current;
+      writeFullPreference(next);
+      if (next) {
+        const el = pageRef.current;
+        if (el?.requestFullscreen && !document.fullscreenElement) void el.requestFullscreen().catch(() => undefined);
+      } else if (document.fullscreenElement && document.exitFullscreen) {
+        void document.exitFullscreen().catch(() => undefined);
+      }
+      return next;
+    });
+  }, []);
+
+  useEffect(() => {
+    document.documentElement.classList.toggle("pv-layout-full", full);
+    return () => document.documentElement.classList.remove("pv-layout-full");
+  }, [full]);
+
+  useEffect(() => {
+    // Sair do ecrã inteiro do sistema (Esc) também sai do modo da página.
+    const onChange = () => {
+      if (!document.fullscreenElement && pageRef.current && full) {
+        setFull(false);
+        writeFullPreference(false);
+      }
+    };
+    const onKey = (event: KeyboardEvent) => {
+      if (event.key === "Escape" && full) {
+        setFull(false);
+        writeFullPreference(false);
+      }
+    };
+    document.addEventListener("fullscreenchange", onChange);
+    window.addEventListener("keydown", onKey);
+    return () => {
+      document.removeEventListener("fullscreenchange", onChange);
+      window.removeEventListener("keydown", onKey);
+    };
+  }, [full]);
 
   const load = useCallback(() => {
     setError(null);
@@ -164,7 +226,7 @@ export default function PvLayoutWorkspace() {
 
   const { layout } = loaded;
   return (
-    <div className="pv-layout-page pv-layout-page--workspace">
+    <div ref={pageRef} className={`pv-layout-page pv-layout-page--workspace${full ? " pv-layout-page--full" : ""}`}>
       <div className="pv-layout-bar">
         <Link to={backTo} className="back-link pv-layout-bar__back">
           <Icon name="arrowLeft" size={16} /> {layout.project_name}
@@ -176,6 +238,9 @@ export default function PvLayoutWorkspace() {
           {statusText(status, layout.can_edit)}
         </span>
         {layout.address && <span className="pv-layout-bar__address">Morada: {layout.address}</span>}
+        <button type="button" className="btn pv-layout-bar__full" onClick={toggleFull} aria-pressed={full}>
+          <Icon name={full ? "minimize" : "maximize"} size={16} /> {full ? "Sair do ecrã inteiro" : "Ecrã inteiro"}
+        </button>
       </div>
       {frameError && (
         <Alert tone="danger" title="A ferramenta não arrancou">
@@ -188,6 +253,7 @@ export default function PvLayoutWorkspace() {
         title={`Layout FV — ${layout.project_name}`}
         src={FRAME_URL}
         sandbox="allow-scripts allow-popups allow-popups-to-escape-sandbox"
+        allow="fullscreen"
         referrerPolicy="no-referrer"
       />
     </div>

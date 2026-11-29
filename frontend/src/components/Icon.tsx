@@ -26,6 +26,8 @@ const PATHS = {
   chevronLeft: "M15 18l-6-6 6-6",
   chevronRight: "M9 18l6-6-6-6",
   arrowLeft: "M19 12H5M12 19l-7-7 7-7",
+  maximize: "M8 3H3v5M16 3h5v5M21 16v5h-5M3 16v5h5",
+  minimize: "M3 8h5V3M21 8h-5V3M16 21v-5h5M8 21v-5H3",
   flag: "M5 21V4M5 4h11l-2 4 2 4H5",
   flame: "M12 22a7 7 0 0 0 7-7c0-4-3-6-4-10-2 2-3 4-3 6-1-1-2-2-2-4-2 2-5 5-5 8a7 7 0 0 0 7 7z",
   wrench: "M14.7 6.3a4 4 0 0 0-5.4 5.4L3 18l3 3 6.3-6.3a4 4 0 0 0 5.4-5.4l-2.5 2.5-2.4-.6-.6-2.4z",

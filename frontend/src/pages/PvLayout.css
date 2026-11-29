@@ -46,9 +46,37 @@
 }
 
 .pv-layout-bar__address {
-  margin-left: auto;
   font-size: 0.85rem;
   color: var(--text-subtle);
+}
+
+.pv-layout-bar__full {
+  margin-left: auto;
+  min-height: 40px;
+}
+
+/* Ecrã inteiro: cobre a janela toda, por cima do menu e da barra de topo. */
+.pv-layout-page--full {
+  position: fixed;
+  inset: 0;
+  z-index: 1000;
+  height: 100dvh;
+  min-height: 0;
+  padding: 6px 10px 10px;
+  background: var(--bg);
+}
+
+.pv-layout-page--full .pv-layout-bar__back {
+  min-height: 36px;
+}
+
+.pv-layout-page--full .pv-layout-frame {
+  border-radius: 0;
+}
+
+html.pv-layout-full,
+html.pv-layout-full body {
+  overflow: hidden;
 }
 
 .pv-layout-frame {
