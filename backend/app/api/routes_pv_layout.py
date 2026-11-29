@@ -255,7 +255,8 @@ def put_project_pv_layout_record(
     state = record.get("state", "")
     if not isinstance(state, str):
         raise HTTPException(status_code=422, detail="Estado do layout inválido.")
-    name = record.get("name") if isinstance(record.get("name"), str) else "Projeto"
+    raw_name = record.get("name")
+    name: str = raw_name if isinstance(raw_name, str) else "Projeto"
     image = None if body.keep_image else _optional_image(record.get("img"), "img")
     thumb = _optional_image(record.get("thumb"), "thumb")
     extra = {k: v for k, v in record.items() if k not in _RECORD_FIELDS}

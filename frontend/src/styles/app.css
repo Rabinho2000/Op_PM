@@ -4748,3 +4748,28 @@ a.cell-title:hover {
   gap: 6px;
   font-weight: 500;
 }
+
+/* Telemóvel: na barra de topo a pesquisa rápida e a aparência ficam só com o
+   ícone, para todos os botões caberem (antes a foto e o "Sair" saíam do ecrã). */
+@media (max-width: 760px) {
+  .topbar .quick-search__trigger {
+    flex: 0 0 44px;
+    min-width: 44px;
+    width: 44px;
+    height: 44px;
+    padding: 0;
+    justify-content: center;
+  }
+
+  .topbar .quick-search__trigger-text,
+  .topbar .quick-search__trigger kbd {
+    display: none;
+  }
+
+  .topbar .theme-picker__trigger {
+    flex: 0 0 44px;
+    width: 44px;
+    padding: 0;
+    justify-content: center;
+  }
+}

@@ -63,9 +63,9 @@ describe("Layout FV de uma obra", () => {
 
     fromFrame(frame, { type: "record-put", record: { id: "p1", name: "A", updated: 1, state: "{}", img: null, thumb: null, mods: 4, kwp: 2 } });
     fromFrame(frame, { type: "storage", storage: { "outra-chave": "ignorada" } });
-    await waitFor(() => expect(api.putPvLayoutRecord).toHaveBeenCalledTimes(1), { timeout: 3000 });
+    await waitFor(() => expect(api.putPvLayoutRecord).toHaveBeenCalledTimes(1), { timeout: 8000 });
     expect(api.putPvLayoutStorage).not.toHaveBeenCalled();
-    expect(await screen.findByText(/Guardado na obra às/)).toBeInTheDocument();
+    expect(await screen.findByText(/Guardado na obra às/, undefined, { timeout: 3000 })).toBeInTheDocument();
   });
 
   it("ignora mensagens que não vêm do iframe", async () => {

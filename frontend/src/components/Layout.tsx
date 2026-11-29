@@ -1,7 +1,7 @@
 // Estrutura das páginas autenticadas: sidebar de navegação, cabeçalho com
 // o utilizador atual, banner do modo demonstração e área de conteúdo.
 import { createPortal } from "react-dom";
-import { ReactNode, useEffect, useRef, useState, MouseEvent as ReactMouseEvent } from "react";
+import { ReactNode, useCallback, useEffect, useRef, useState, MouseEvent as ReactMouseEvent } from "react";
 import { NavLink, useLocation, useNavigate } from "react-router-dom";
 import { SolcorLogo } from "./SolcorLogo";
 import { getDevUser, getSessionDisplayName, logoutCurrentSession } from "../api/client";
@@ -20,6 +20,8 @@ import { applyLayout, LAYOUT_CHANGE_EVENT, LayoutId, readLayout } from "../theme
 import { syncAppearanceFromServer } from "../theme/appearance";
 import { clearMyPhoto, loadMyPhoto, useMyPhoto } from "../profile/profilePhoto";
 import ProfilePhotoModal from "./ProfilePhotoModal";
+import AssistantPanel from "../features/assistant/AssistantPanel";
+import { clearAssistantEntries } from "../features/assistant/store";
 
 interface NavItem {
   to: string;
@@ -222,6 +224,7 @@ export default function Layout({ children }: { children: ReactNode }) {
       void loadMyPhoto();
     } else {
       clearMyPhoto();
+      clearAssistantEntries();
     }
   }, [accountKey]);
   useEffect(() => setMenuOpen(false), [location.pathname]);
@@ -279,6 +282,11 @@ export default function Layout({ children }: { children: ReactNode }) {
   }, [railTooltip]);
 
   const canManageRequests = can("requests.manage");
+  const canUseAssistant = can("ai.use_tools");
+  const [assistantOpen, setAssistantOpen] = useState(false);
+  const closeAssistant = useCallback(() => setAssistantOpen(false), []);
+  // A obra aberta (/projects/{id}...) vai como contexto para o assistente.
+  const assistantProjectId = /^\/projects\/([0-9a-f-]{36})(?:\/|$)/i.exec(location.pathname)?.[1] ?? null;
 
   useEffect(() => {
     if (!canManageRequests) {
@@ -578,6 +586,18 @@ export default function Layout({ children }: { children: ReactNode }) {
           {layout !== "atual" && <QuickSearch pages={searchPages} />}
           <ProcessAlertBell />
           <RequestsWidget />
+          {canUseAssistant && (
+            <button
+              type="button"
+              className="btn assistant-trigger"
+              onClick={() => setAssistantOpen((open) => !open)}
+              aria-expanded={assistantOpen}
+              title="Assistente Claude"
+            >
+              <Icon name="sparkles" size={16} />
+              <span className="assistant-trigger__label">Assistente</span>
+            </button>
+          )}
           <ThemePicker />
           <div className="user-chip">
             <span className="user-chip__text">
@@ -595,6 +615,9 @@ export default function Layout({ children }: { children: ReactNode }) {
             </button>
           </div>
           {photoOpen && createPortal(<ProfilePhotoModal name={displayName} onClose={() => setPhotoOpen(false)} />, document.body)}
+          {assistantOpen &&
+            canUseAssistant &&
+            createPortal(<AssistantPanel projectId={assistantProjectId} onClose={closeAssistant} />, document.body)}
           <button
             type="button"
             className="btn btn--ghost btn--icon"

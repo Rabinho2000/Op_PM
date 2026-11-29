@@ -242,9 +242,16 @@ class Settings(BaseSettings):
     financial_api_base_url: str = Field(default="", alias="FINANCIAL_API_BASE_URL")
     financial_api_key: str = Field(default="", alias="FINANCIAL_API_KEY")
 
+    # --- Assistente Claude (ver docs/ASSISTENTE_CLAUDE.md) ---
+    # Ligado só com CLAUDE_ENABLED=true E uma chave. A chave vem de preferência
+    # de um ficheiro privado (CLAUDE_API_KEY_FILE), lido no momento do pedido;
+    # sem chave o assistente responde 503 e o resto da aplicação não é afetado.
     claude_enabled: bool = Field(default=False, alias="CLAUDE_ENABLED")
     claude_api_key: str = Field(default="", alias="CLAUDE_API_KEY")
-    claude_model: str = Field(default="claude-sonnet-5", alias="CLAUDE_MODEL")
+    claude_api_key_file: str = Field(default="", alias="CLAUDE_API_KEY_FILE")
+    claude_model: str = Field(default="claude-opus-5-5", alias="CLAUDE_MODEL")
+    # Limite de perguntas por pessoa e por hora (controla o custo).
+    claude_requests_per_hour: int = Field(default=40, alias="CLAUDE_REQUESTS_PER_HOUR", ge=1, le=1000)
 
     # --- Cifra das credenciais de portais por projeto (ver docs/PLANO_LICENCIAMENTO_SIM.md) ---
     # Caminho de ficheiro com a chave Fernet (uma linha). Nunca um valor
@@ -306,15 +313,15 @@ class Settings(BaseSettings):
     def _reject_integrations_without_implementation(self) -> Settings:
         """Recusa as flags de integrações que ainda não têm implementação real.
 
-        `CLICKUP_ENABLED`, `FINANCIAL_ENABLED` e `CLAUDE_ENABLED` não ligam a
+        `CLICKUP_ENABLED` e `FINANCIAL_ENABLED` não ligam a
         nada: ligá-las não teria efeito, mas `/health` passaria a anunciar a
         integração como ativa. Falhar no arranque é mais seguro do que aceitar
         a flag em silêncio. (A integração ClickUp real está adiada, não
-        cancelada — ver docs/ANALISE_OP_PM.md, "Mock vs. real".)"""
+        cancelada — ver docs/ANALISE_OP_PM.md, "Mock vs. real".) O assistente
+        Claude já tem implementação (app/services/assistant.py)."""
         pending = {
             "CLICKUP_ENABLED": self.clickup_enabled,
             "FINANCIAL_ENABLED": self.financial_enabled,
-            "CLAUDE_ENABLED": self.claude_enabled,
         }
         enabled = [name for name, value in pending.items() if value]
         if enabled:
