@@ -253,6 +253,25 @@ class Settings(BaseSettings):
     # Limite de perguntas por pessoa e por hora (controla o custo).
     claude_requests_per_hour: int = Field(default=40, alias="CLAUDE_REQUESTS_PER_HOUR", ge=1, le=1000)
 
+    # --- Conector MCP para o Claude de cada pessoa (docs/CONECTOR_MCP.md) ---
+    # Serviço à parte (`uvicorn app.mcp_server:app`), o único exposto fora da
+    # rede privada. Login Microsoft (Entra) por um proxy OAuth; o Op_PM volta a
+    # validar o token Microsoft com as regras de sempre (tenant, scope, utilizador).
+    mcp_enabled: bool = Field(default=False, alias="MCP_ENABLED")
+    # Endereço público do serviço (https://...), sem o /mcp no fim.
+    mcp_public_url: str = Field(default="", alias="MCP_PUBLIC_URL")
+    # App Entra usada no login (por omissão a do Op_PM) e o segredo dela, em ficheiro.
+    mcp_entra_client_id: str = Field(default="", alias="MCP_ENTRA_CLIENT_ID")
+    mcp_entra_client_secret_file: str = Field(default="", alias="MCP_ENTRA_CLIENT_SECRET_FILE")
+    # "Application ID URI" da app Entra (Expose an API). Vazio: api://<client id>.
+    mcp_entra_identifier_uri: str = Field(default="", alias="MCP_ENTRA_IDENTIFIER_URI")
+    # Chave (ficheiro) que assina os tokens dados à Claude e cifra o estado OAuth guardado.
+    mcp_jwt_signing_key_file: str = Field(default="", alias="MCP_JWT_SIGNING_KEY_FILE")
+    # Pasta (persistente, partilhada) do estado OAuth cifrado: registos de clientes e tokens.
+    mcp_oauth_store_dir: str = Field(default="/app/data/mcp-oauth", alias="MCP_OAUTH_STORE_DIR")
+    # Limite de consultas por pessoa e por hora pelo conector.
+    mcp_requests_per_hour: int = Field(default=300, alias="MCP_REQUESTS_PER_HOUR", ge=1, le=10000)
+
     # --- Cifra das credenciais de portais por projeto (ver docs/PLANO_LICENCIAMENTO_SIM.md) ---
     # Caminho de ficheiro com a chave Fernet (uma linha). Nunca um valor
     # inline. Vazio: gravar/revelar uma password falha fechado (503).

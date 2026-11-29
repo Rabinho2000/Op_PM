@@ -27,3 +27,5 @@ python-multipart>=0.0.12,<1.0
 openpyxl>=3.1,<4.0
 # Assistente Claude (app/services/assistant.py): SDK oficial da Anthropic.
 anthropic>=2.14,<3.0
+# Conector MCP (app/mcp_server.py): servidor MCP e proxy OAuth para o Entra ID.
+fastmcp-slim[server]>=4.2.6,<5.0

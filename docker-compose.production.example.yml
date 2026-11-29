@@ -135,6 +135,30 @@ services:
       start_period: 5s
     restart: unless-stopped
 
+  # Conector MCP (docs/CONECTOR_MCP.md): só arranca com `--profile mcp` e
+  # MCP_ENABLED=true. É o único serviço a expor fora da rede privada, através
+  # de um proxy HTTPS público que encaminhe só /mcp, /authorize, /token,
+  # /register, /auth/callback, /consent e /.well-known/oauth-*. Um worker: o
+  # estado OAuth fica cifrado em /app/data/mcp-oauth (MCP_OAUTH_STORE_DIR).
+  # Os segredos MCP_ENTRA_CLIENT_SECRET_FILE e MCP_JWT_SIGNING_KEY_FILE vão em
+  # `secrets:` como os restantes.
+  mcp:
+    profiles: ["mcp"]
+    build:
+      context: ./backend
+      dockerfile: Dockerfile
+    command: ["uvicorn", "app.mcp_server:app", "--host", "0.0.0.0", "--port", "8001", "--workers", "1", "--proxy-headers"]
+    environment: *backend-env
+    secrets: *backend-secrets
+    depends_on:
+      migrate:
+        condition: service_completed_successfully
+    volumes:
+      - op_pm_data:/app/data
+    ports:
+      - "127.0.0.1:8001:8001"
+    restart: unless-stopped
+
   scheduler:
     build:
       context: ./backend
