@@ -21,7 +21,14 @@ from app.models.project_costs import (
     ProjectCostEstimate,
     ProjectSalePrice,
 )
-from app.schemas.project_costs import ProjectCostCategoryRead, ProjectCostsRead, ProjectCostsUpdate
+from app.schemas.project_costs import (
+    FinancialExcelCategoryPreview,
+    FinancialExcelPreview,
+    ProjectCostCategoryRead,
+    ProjectCostsRead,
+    ProjectCostsUpdate,
+)
+from app.services.financial_excel import FinancialExcelData, parse_financial_excel
 from app.security.perm import Perm
 from app.security.permissions import AuthContext, PermissionDenied, can_view_project
 from app.services.projects import visible_projects_query
@@ -87,11 +94,13 @@ def _read(db: Session, ctx: AuthContext, project: Project) -> ProjectCostsRead:
                 code=code,
                 label=COST_CATEGORY_LABELS[code],
                 amount=rows[code].amount if code in rows else None,
+                source=rows[code].source if code in rows else None,
             )
             for code in COST_CATEGORIES
         ],
         expected_cost_total=total,
         sale_price=sale_price,
+        sale_price_source=sale.source if sale is not None else None,
         expected_margin=margin,
         expected_margin_pct=margin_pct,
         updated_at=updated_at,
@@ -109,14 +118,38 @@ def get_project_costs(db: Session, *, ctx: AuthContext, project_id: uuid.UUID) -
 def update_project_costs(
     db: Session, *, ctx: AuthContext, project_id: uuid.UUID, body: ProjectCostsUpdate
 ) -> ProjectCostsRead:
-    ctx.require(Perm.COST_VIEW)
-    project = _visible_project(db, ctx, project_id)
-    if not can_edit_project_costs(ctx, project):
-        raise PermissionDenied(Perm.COST_EDIT_ESTIMATE)
+    project = _editable_project(db, ctx, project_id)
     unknown = sorted(set(body.categories) - set(COST_CATEGORIES))
     if unknown:
         raise InvalidCostCategory(", ".join(unknown))
 
+    _apply(
+        db,
+        ctx,
+        project,
+        categories=body.categories,
+        sale_price=body.sale_price,
+        set_sale_price="sale_price" in body.model_fields_set,
+        source="manual",
+        audit_source="ui",
+        note="",
+    )
+    db.commit()
+    return _read(db, ctx, project)
+
+
+def _apply(
+    db: Session,
+    ctx: AuthContext,
+    project: Project,
+    *,
+    categories: dict[str, Decimal | None],
+    sale_price: Decimal | None,
+    set_sale_price: bool,
+    source: str,
+    audit_source: str,
+    note: str,
+) -> None:
     def audit(field: str, old: Decimal | None, new: Decimal | None) -> None:
         if _money(old) != _money(new):
             record_project_change(
@@ -125,38 +158,94 @@ def update_project_costs(
                 field_name=field,
                 old_value=_money(old),
                 new_value=_money(new),
-                source="ui",
+                source=audit_source,
                 changed_by_person_id=ctx.person_id,
+                note=note,
             )
 
     existing = {row.category: row for row in db.query(ProjectCostEstimate).filter(ProjectCostEstimate.project_id == project.id)}
-    for code, amount in body.categories.items():
+    for code, amount in categories.items():
         row = existing.get(code)
         old = row.amount if row is not None else None
         if amount is None:
             if row is not None:
                 db.delete(row)
         elif row is None:
-            db.add(ProjectCostEstimate(project_id=project.id, category=code, amount=amount, source="manual", updated_by_person_id=ctx.person_id))
-        elif row.amount != amount:
+            db.add(ProjectCostEstimate(project_id=project.id, category=code, amount=amount, source=source, updated_by_person_id=ctx.person_id))
+        elif row.amount != amount or row.source != source:
             row.amount = amount
-            row.source = "manual"
+            row.source = source
             row.updated_by_person_id = ctx.person_id
         audit(f"cost.{code}", old, amount)
 
-    if "sale_price" in body.model_fields_set:
+    if set_sale_price:
         sale = db.query(ProjectSalePrice).filter(ProjectSalePrice.project_id == project.id).one_or_none()
         old_sale = sale.amount if sale is not None else None
-        if body.sale_price is None:
+        if sale_price is None:
             if sale is not None:
                 db.delete(sale)
         elif sale is None:
-            db.add(ProjectSalePrice(project_id=project.id, amount=body.sale_price, source="manual", updated_by_person_id=ctx.person_id))
-        elif sale.amount != body.sale_price:
-            sale.amount = body.sale_price
-            sale.source = "manual"
+            db.add(ProjectSalePrice(project_id=project.id, amount=sale_price, source=source, updated_by_person_id=ctx.person_id))
+        elif sale.amount != sale_price or sale.source != source:
+            sale.amount = sale_price
+            sale.source = source
             sale.updated_by_person_id = ctx.person_id
-        audit("cost.sale_price", old_sale, body.sale_price)
+        audit("cost.sale_price", old_sale, sale_price)
 
+
+def _editable_project(db: Session, ctx: AuthContext, project_id: uuid.UUID) -> Project:
+    ctx.require(Perm.COST_VIEW)
+    project = _visible_project(db, ctx, project_id)
+    if not can_edit_project_costs(ctx, project):
+        raise PermissionDenied(Perm.COST_EDIT_ESTIMATE)
+    return project
+
+
+def preview_financial_excel(
+    db: Session, *, ctx: AuthContext, project_id: uuid.UUID, content: bytes, file_name: str
+) -> FinancialExcelPreview:
+    """Lê o Excel sem gravar nada (FinancialExcelError se não der)."""
+    project = _editable_project(db, ctx, project_id)
+    data = parse_financial_excel(content)
+    current = _read(db, ctx, project)
+    current_by_code = {c.code: c.amount for c in current.categories}
+    return FinancialExcelPreview(
+        file_name=file_name,
+        client_name=data.client_name,
+        categories=[
+            FinancialExcelCategoryPreview(
+                code=code,
+                label=COST_CATEGORY_LABELS[code],
+                amount=data.categories.get(code),
+                current=current_by_code.get(code),
+            )
+            for code in COST_CATEGORIES
+        ],
+        expected_cost_total=data.expected_cost_total,
+        file_total=data.file_total,
+        sale_price=data.sale_price,
+        current_sale_price=current.sale_price,
+        warnings=data.warnings,
+    )
+
+
+def import_financial_excel(
+    db: Session, *, ctx: AuthContext, project_id: uuid.UUID, content: bytes, file_name: str
+) -> ProjectCostsRead:
+    """Grava os custos e o preço de venda do Excel. Categorias ou preço que não
+    estejam no ficheiro ficam como estão."""
+    project = _editable_project(db, ctx, project_id)
+    data: FinancialExcelData = parse_financial_excel(content)
+    _apply(
+        db,
+        ctx,
+        project,
+        categories=dict(data.categories),
+        sale_price=data.sale_price,
+        set_sale_price=data.sale_price is not None,
+        source="financial",
+        audit_source="financial_excel",
+        note=f"Excel do Financial: {file_name}"[:500],
+    )
     db.commit()
     return _read(db, ctx, project)

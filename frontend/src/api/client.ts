@@ -467,12 +467,15 @@ export interface ProjectCostCategory {
   code: string;
   label: string;
   amount: string | null;
+  // "manual" | "financial" (Excel do Financial); null sem valor.
+  source: string | null;
 }
 export interface ProjectCosts {
   currency: string;
   categories: ProjectCostCategory[];
   expected_cost_total: string | null;
   sale_price: string | null;
+  sale_price_source: string | null;
   expected_margin: string | null;
   expected_margin_pct: string | null;
   updated_at: string | null;
@@ -483,6 +486,26 @@ export interface ProjectCostsUpdate {
   categories?: Record<string, string | null>;
   sale_price?: string | null;
 }
+export interface FinancialExcelPreview {
+  file_name: string;
+  client_name: string | null;
+  categories: { code: string; label: string; amount: string | null; current: string | null }[];
+  expected_cost_total: string;
+  file_total: string | null;
+  sale_price: string | null;
+  current_sale_price: string | null;
+  warnings: string[];
+}
+const excelForm = (file: File) => {
+  const form = new FormData();
+  form.append("file", file);
+  return form;
+};
+// Lê o Excel do Financial sem gravar; depois `importFinancialExcel` grava.
+export const previewFinancialExcel = (id: string, file: File) =>
+  apiUpload<FinancialExcelPreview>(`/api/projects/${id}/costs/financial-excel/preview`, excelForm(file));
+export const importFinancialExcel = (id: string, file: File) =>
+  apiUpload<ProjectCosts>(`/api/projects/${id}/costs/financial-excel`, excelForm(file));
 export const getProjectCosts = (id: string) => apiGet<ProjectCosts>(`/api/projects/${id}/costs`);
 export const updateProjectCosts = (id: string, changes: ProjectCostsUpdate) =>
   apiPut<ProjectCosts>(`/api/projects/${id}/costs`, changes);

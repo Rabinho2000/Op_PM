@@ -937,7 +937,7 @@ export default function ProjectDetail() {
         {tab === "cabos" && canViewCableDesigns && <ProjectCableDesigns projectId={project.id} />}
         {tab === "layout" && hasProjectScope && <ProjectPvLayouts projectId={project.id} />}
         {tab === "custos" && canViewCosts && (
-          <ProjectCosts projectId={project.id} costs={costs} error={costsError} onChanged={setCosts} />
+          <ProjectCosts projectId={project.id} projectName={project.name} costs={costs} error={costsError} onChanged={setCosts} />
         )}
 
         {tab === "resumo" && (

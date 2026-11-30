@@ -14,6 +14,8 @@ class ProjectCostCategoryRead(BaseModel):
     code: str
     label: str
     amount: Decimal | None
+    # manual | financial (Excel do Financial); None sem valor.
+    source: str | None = None
 
 
 class ProjectCostsRead(BaseModel):
@@ -22,6 +24,7 @@ class ProjectCostsRead(BaseModel):
     # Soma das categorias preenchidas; None se nenhuma estiver preenchida.
     expected_cost_total: Decimal | None
     sale_price: Decimal | None
+    sale_price_source: str | None = None
     # Preço de venda - custo esperado (só com os dois valores).
     expected_margin: Decimal | None
     # Margem em % do preço de venda, 1 casa decimal.
@@ -42,3 +45,24 @@ class ProjectCostsUpdate(BaseModel):
 
     categories: dict[str, Money | None] = Field(default_factory=dict)
     sale_price: Money | None = None
+
+
+class FinancialExcelCategoryPreview(BaseModel):
+    code: str
+    label: str
+    # Valor no Excel (None: a categoria não está no ficheiro e fica como está).
+    amount: Decimal | None
+    current: Decimal | None
+
+
+class FinancialExcelPreview(BaseModel):
+    """O que a importação vai gravar, para confirmar antes."""
+
+    file_name: str
+    client_name: str | None
+    categories: list[FinancialExcelCategoryPreview]
+    expected_cost_total: Decimal
+    file_total: Decimal | None
+    sale_price: Decimal | None
+    current_sale_price: Decimal | None
+    warnings: list[str]

@@ -15,6 +15,8 @@ const api = vi.hoisted(() => ({
   setProjectPaymentState: vi.fn(),
   getProjectCosts: vi.fn(),
   updateProjectCosts: vi.fn(),
+  previewFinancialExcel: vi.fn(),
+  importFinancialExcel: vi.fn(),
 }));
 
 vi.mock("../api/client", async () => {
@@ -278,12 +280,13 @@ describe("Detalhe do projeto — cabeçalho e navegação externa", () => {
   const COSTS = {
     currency: "EUR",
     categories: [
-      { code: "1_solar_panels", label: "Painéis solares", amount: "10000.00" },
-      { code: "2_inverters", label: "Inversores", amount: null },
-      { code: "4_labor", label: "Mão de obra", amount: "2500.00" },
+      { code: "1_solar_panels", label: "Painéis solares", amount: "10000.00", source: "manual" },
+      { code: "2_inverters", label: "Inversores", amount: null, source: null },
+      { code: "4_labor", label: "Mão de obra", amount: "2500.00", source: "manual" },
     ],
     expected_cost_total: "12500.00",
     sale_price: "20000.00",
+    sale_price_source: "manual",
     expected_margin: "7500.00",
     expected_margin_pct: "37.5",
     updated_at: "2026-11-30T10:00:00Z",
@@ -306,7 +309,7 @@ describe("Detalhe do projeto — cabeçalho e navegação externa", () => {
     expect(screen.getByText("80 %")).toBeInTheDocument();
     expect(screen.getByRole("rowheader", { name: "Custo total esperado" })).toBeInTheDocument();
 
-    fireEvent.click(screen.getByRole("button", { name: "Editar valores" }));
+    fireEvent.click(screen.getByRole("button", { name: "Editar à mão" }));
     fireEvent.change(screen.getByLabelText(/Preço de venda ao cliente/), { target: { value: "21 000,5" } });
     fireEvent.change(screen.getByLabelText("Custo esperado: Mão de obra"), { target: { value: "abc" } });
     expect(screen.getByRole("button", { name: "Guardar" })).toBeDisabled();
@@ -314,6 +317,49 @@ describe("Detalhe do projeto — cabeçalho e navegação externa", () => {
     fireEvent.click(screen.getByRole("button", { name: "Guardar" }));
     await waitFor(() => expect(api.updateProjectCosts).toHaveBeenCalledWith("proj-1", { sale_price: "21000.50" }));
     expect(await screen.findByTestId("header-sale-price")).toHaveTextContent("21 000,50");
+  });
+
+  it("importa o Excel do Financial depois de mostrar o que muda", async () => {
+    api.getProjectCosts.mockResolvedValue(COSTS);
+    api.previewFinancialExcel.mockResolvedValue({
+      file_name: "Financial_Automatic_as sold.xlsm",
+      client_name: "Cliente Sintético",
+      categories: [
+        { code: "1_solar_panels", label: "Painéis solares", amount: "11000.00", current: "10000.00" },
+        { code: "2_inverters", label: "Inversores", amount: null, current: null },
+        { code: "4_labor", label: "Mão de obra", amount: "2500.00", current: "2500.00" },
+      ],
+      expected_cost_total: "13500.00",
+      file_total: "13500.00",
+      sale_price: "21000.00",
+      current_sale_price: "20000.00",
+      warnings: ["Categorias sem valor no Excel (ficam como estão): 2_inverters."],
+    });
+    api.importFinancialExcel.mockResolvedValue({
+      ...COSTS,
+      categories: COSTS.categories.map((c) => (c.code === "1_solar_panels" ? { ...c, amount: "11000.00", source: "financial" } : c)),
+      expected_cost_total: "13500.00",
+      sale_price: "21000.00",
+      sale_price_source: "financial",
+    });
+    renderWithProviders(<ProjectDetail />, {
+      me: makeMe({ permissions: ["project.view_all", "cost.view", "cost.edit_real"] }),
+      route: "/projects/proj-1?tab=custos",
+      path: "/projects/:projectId",
+    });
+    await screen.findByRole("heading", { name: "Custos do projeto" });
+    const file = new File(["x"], "Financial_Automatic_as sold.xlsm");
+    fireEvent.change(screen.getByTestId("financial-excel-input"), { target: { files: [file] } });
+    const dialog = await screen.findByRole("dialog", { name: "Importar Excel do Financial" });
+    expect(await within(dialog).findByText("Cliente Sintético")).toBeInTheDocument();
+    expect(within(dialog).getByText(/2_inverters\./)).toBeInTheDocument();
+    expect(within(dialog).getByText("2 valores mudam.", { exact: false })).toBeInTheDocument();
+    expect(api.importFinancialExcel).not.toHaveBeenCalled();
+    fireEvent.click(within(dialog).getByRole("button", { name: "Importar valores" }));
+    await waitFor(() => expect(api.importFinancialExcel).toHaveBeenCalledWith("proj-1", file));
+    expect(await screen.findByTestId("header-sale-price")).toHaveTextContent("21 000,00");
+    expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
+    expect(screen.getByText("à mão")).toBeInTheDocument();
   });
 
   it("esconde custos sem cost.view", async () => {

@@ -4873,3 +4873,15 @@ a.cell-title:hover {
   width: 140px;
   text-align: right;
 }
+.project-costs__manual {
+  margin-left: 6px;
+  padding: 1px 6px;
+  border-radius: 999px;
+  font-size: 0.7rem;
+  color: var(--text-muted);
+  border: 1px solid var(--border);
+}
+.project-costs__table tr.is-changed td:last-child {
+  font-weight: 700;
+  color: var(--brand, var(--success));
+}

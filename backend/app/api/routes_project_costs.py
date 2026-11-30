@@ -3,16 +3,19 @@ from __future__ import annotations
 
 import uuid
 
-from fastapi import APIRouter, Depends, HTTPException
+from fastapi import APIRouter, Depends, File, HTTPException, UploadFile
 from sqlalchemy.orm import Session
 
 from app.db import get_db
-from app.schemas.project_costs import ProjectCostsRead, ProjectCostsUpdate
+from app.schemas.project_costs import FinancialExcelPreview, ProjectCostsRead, ProjectCostsUpdate
 from app.security.current_user import get_auth_context
 from app.security.guards import permission_denied_message
 from app.security.permissions import AuthContext
+from app.services.financial_excel import MAX_UPLOAD_BYTES, FinancialExcelError
 from app.services.project_costs import (
     InvalidCostCategory,
+    import_financial_excel,
+    preview_financial_excel,
     ProjectCostsNotFound,
     get_project_costs,
     update_project_costs,
@@ -56,3 +59,59 @@ def update_project_costs_endpoint(
         raise HTTPException(status_code=404, detail=NOT_FOUND) from exc
     except InvalidCostCategory as exc:
         raise HTTPException(status_code=422, detail=f"Categoria de custo inválida: {exc}.") from exc
+
+
+EXCEL_SUFFIXES = (".xlsx", ".xlsm")
+
+
+def _excel_upload(file: UploadFile) -> tuple[bytes, str]:
+    name = (file.filename or "ficheiro").rsplit("/", 1)[-1].rsplit("\\", 1)[-1][:200]
+    if not name.lower().endswith(EXCEL_SUFFIXES):
+        raise HTTPException(status_code=422, detail="Escolha o Excel do Financial (.xlsm ou .xlsx).")
+    # Rotas síncronas: a leitura do Excel (~1 s) corre na threadpool, não no event loop.
+    content = file.file.read(MAX_UPLOAD_BYTES + 1)
+    if len(content) > MAX_UPLOAD_BYTES:
+        raise HTTPException(status_code=413, detail="O ficheiro excede o limite de 25 MB.")
+    return content, name
+
+
+@router.post(
+    "/{project_id}/costs/financial-excel/preview",
+    response_model=FinancialExcelPreview,
+    dependencies=[Depends(permission_denied_message("Sem permissão para importar os custos deste projeto."))],
+)
+def preview_financial_excel_endpoint(
+    project_id: uuid.UUID,
+    file: UploadFile = File(...),
+    db: Session = Depends(get_db),
+    ctx: AuthContext = Depends(get_auth_context),
+) -> FinancialExcelPreview:
+    """Lê o Excel e mostra o que seria importado, sem gravar."""
+    content, name = _excel_upload(file)
+    try:
+        return preview_financial_excel(db, ctx=ctx, project_id=project_id, content=content, file_name=name)
+    except ProjectCostsNotFound as exc:
+        raise HTTPException(status_code=404, detail=NOT_FOUND) from exc
+    except FinancialExcelError as exc:
+        raise HTTPException(status_code=422, detail=str(exc)) from exc
+
+
+@router.post(
+    "/{project_id}/costs/financial-excel",
+    response_model=ProjectCostsRead,
+    dependencies=[Depends(permission_denied_message("Sem permissão para importar os custos deste projeto."))],
+)
+def import_financial_excel_endpoint(
+    project_id: uuid.UUID,
+    file: UploadFile = File(...),
+    db: Session = Depends(get_db),
+    ctx: AuthContext = Depends(get_auth_context),
+) -> ProjectCostsRead:
+    """Grava os custos por categoria e o preço de venda do Excel do Financial."""
+    content, name = _excel_upload(file)
+    try:
+        return import_financial_excel(db, ctx=ctx, project_id=project_id, content=content, file_name=name)
+    except ProjectCostsNotFound as exc:
+        raise HTTPException(status_code=404, detail=NOT_FOUND) from exc
+    except FinancialExcelError as exc:
+        raise HTTPException(status_code=422, detail=str(exc)) from exc

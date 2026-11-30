@@ -4,6 +4,7 @@ import { Alert, Card } from "./ui";
 import { errorDetail } from "../utils/errors";
 import { eurInputValue, formatEur, parseEurInput } from "../utils/money";
 import { formatDateTimePt } from "../utils/dates";
+import FinancialExcelImport from "./FinancialExcelImport";
 
 type Draft = { categories: Record<string, string>; sale_price: string };
 
@@ -17,6 +18,16 @@ function draftOf(costs: ProjectCostsData): Draft {
 function share(amount: string | null, total: string | null): string {
   if (amount === null || total === null || Number(total) === 0) return "";
   return `${((Number(amount) / Number(total)) * 100).toLocaleString("pt-PT", { maximumFractionDigits: 1 })} %`;
+}
+
+function sourceNote(costs: ProjectCostsData): string {
+  const sources = new Set(
+    [...costs.categories.map((c) => c.source), costs.sale_price_source].filter((s): s is string => s !== null),
+  );
+  if (sources.size === 0) return "Custo esperado por categoria do Financial e preço de venda ao cliente.";
+  if (sources.size === 1 && sources.has("financial")) return "Valores importados do Excel do Financial.";
+  if (sources.size === 1) return "Valores escritos à mão no Op_PM.";
+  return "Valores do Excel do Financial, com alguns escritos à mão (marcados com «à mão»).";
 }
 
 /** Resumo para o topo da obra: custo esperado, preço de venda e margem. */
@@ -47,11 +58,13 @@ export function ProjectCostsSummary({ costs }: { costs: ProjectCostsData }) {
 /** Separador Custos: custo esperado por categoria do Financial e preço de venda. */
 export default function ProjectCosts({
   projectId,
+  projectName,
   costs,
   error,
   onChanged,
 }: {
   projectId: string;
+  projectName: string;
   costs: ProjectCostsData | null;
   error: string | null;
   onChanged: (costs: ProjectCostsData) => void;
@@ -120,9 +133,12 @@ export default function ProjectCosts({
               </button>
             </div>
           ) : (
-            <button type="button" className="btn btn--sm" onClick={() => setDraft(draftOf(costs))}>
-              Editar valores
-            </button>
+            <div className="project-costs__actions">
+              <FinancialExcelImport projectId={projectId} projectName={projectName} onImported={onChanged} />
+              <button type="button" className="btn btn--sm" onClick={() => setDraft(draftOf(costs))}>
+                Editar à mão
+              </button>
+            </div>
           ))
         }
       >
@@ -141,8 +157,8 @@ export default function ProjectCosts({
           </div>
         )}
         <p className="small muted project-costs__note">
-          Custo esperado por categoria do Financial e preço de venda (Financial / contrato de prestação de serviços).
-          {empty && !editing && " Ainda sem valores nesta obra."}
+          {sourceNote(costs)}
+          {empty && !editing && " Ainda sem valores nesta obra: importe o Excel do Financial (2 - Financials / 1 - Financial Excel na pasta da obra)."}
           {costs.updated_at && ` Última alteração ${formatDateTimePt(costs.updated_at)}${costs.updated_by ? ` por ${costs.updated_by}` : ""}.`}
         </p>
         <div className="table-wrap">
@@ -174,7 +190,12 @@ export default function ProjectCosts({
                         }
                       />
                     ) : (
-                      formatEur(category.amount)
+                      <>
+                        {formatEur(category.amount)}
+                        {category.source === "manual" && costs.categories.some((c) => c.source === "financial") && (
+                          <span className="project-costs__manual">à mão</span>
+                        )}
+                      </>
                     )}
                   </td>
                   <td className="num muted">{editing ? "" : share(category.amount, costs.expected_cost_total)}</td>
