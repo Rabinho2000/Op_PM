@@ -49,7 +49,8 @@ describe("Faturação", () => {
         item({ project_id: "p3", project_name: "Obra Sintética C", milestone: "certificado_final", milestone_label: "Certificado final", state: "previsto", date: "2027-04-06", date_source: "estimativa", amount: null }),
         item({ project_id: "p4", project_name: "Obra Sintética D", milestone: "fim_obra", milestone_label: "Fim de Obra", state: "sem_data", date: null, date_source: null }),
       ],
-      split: { adjudicacao: "30", entrada_obra: "40", fim_obra: "20", certificado_final: "10" },
+      split: {},
+      has_amounts: true,
       certificate_lag_days: 60,
     });
     api.setProjectPaymentState.mockResolvedValue({});
@@ -69,12 +70,12 @@ describe("Faturação", () => {
   });
 
   it("sem percentagens por marco não mostra valores", async () => {
-    api.getBillingForecast.mockResolvedValue({ items: [item({})], split: {}, certificate_lag_days: 60 });
+    api.getBillingForecast.mockResolvedValue({ items: [item({})], split: {}, has_amounts: false, certificate_lag_days: 60 });
     renderWithProviders(<BillingPage />, { me: makeMe({ permissions: ["payment.view", "project.view_all"] }), route: "/billing" });
     const table = await screen.findByRole("table");
     expect(within(table).queryByText("Valor")).not.toBeInTheDocument();
     expect(screen.queryByRole("button", { name: /Fatura emitida/ })).not.toBeInTheDocument();
-    expect(screen.getByText(/Os valores aparecem quando/)).toBeInTheDocument();
+    expect(screen.getByText(/% de cada marco definida no contrato/)).toBeInTheDocument();
   });
 });
 

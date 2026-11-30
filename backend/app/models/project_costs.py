@@ -152,3 +152,34 @@ class ProjectActualCost(UUIDPk, TimestampMixin, Base):
         GUID(), ForeignKey("people.id", ondelete="SET NULL", name="fk_project_actual_cost_updated_by"), nullable=True
     )
     created_by_person: Mapped[Person | None] = relationship(lazy="joined", foreign_keys=[created_by_person_id])
+
+
+# Faturação por marco (% do preço de venda), conforme o contrato de prestação
+# de serviços de cada obra. manual: escrito no Op_PM; contrato: lido do PDF.
+PAYMENT_TERMS_SOURCES: tuple[str, ...] = ("manual", "contrato")
+PERCENT = Numeric(5, 2)
+
+
+class ProjectPaymentTerms(UUIDPk, TimestampMixin, Base):
+    __tablename__ = "project_payment_terms"
+    __table_args__ = (
+        vocabulary_check("source", PAYMENT_TERMS_SOURCES, name="ck_project_payment_terms_source"),
+        UniqueConstraint("project_id", name="uq_project_payment_terms_project"),
+    )
+
+    project_id: Mapped[uuid.UUID] = mapped_column(
+        GUID(), ForeignKey("projects.id", ondelete="CASCADE", name="fk_project_payment_terms_project"), nullable=False
+    )
+    adjudicacao_pct: Mapped[Decimal] = mapped_column(PERCENT, nullable=False, default=Decimal("0"))
+    entrada_obra_pct: Mapped[Decimal] = mapped_column(PERCENT, nullable=False, default=Decimal("0"))
+    fim_obra_pct: Mapped[Decimal] = mapped_column(PERCENT, nullable=False, default=Decimal("0"))
+    certificado_final_pct: Mapped[Decimal] = mapped_column(PERCENT, nullable=False, default=Decimal("0"))
+    source: Mapped[str] = mapped_column(String(16), nullable=False, default="manual")
+    # Contrato de onde vieram as % (nome do ficheiro), quando lidas de um PDF.
+    file_name: Mapped[str] = mapped_column(String(255), nullable=False, default="")
+    updated_by_person_id: Mapped[uuid.UUID | None] = mapped_column(
+        GUID(), ForeignKey("people.id", ondelete="SET NULL", name="fk_project_payment_terms_person"), nullable=True
+    )
+
+    def percent_of(self, milestone: str) -> Decimal:
+        return getattr(self, f"{milestone}_pct")

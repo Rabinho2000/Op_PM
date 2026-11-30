@@ -26,7 +26,7 @@ from app.config import get_settings
 from app.models.identity import Role, User, UserRole
 from app.models.notification import Notification
 from app.models.project import Project
-from app.models.project_costs import ProjectSalePrice
+from app.models.project_costs import ProjectPaymentTerms, ProjectSalePrice
 from app.models.project_data import ProjectLicensingData
 from app.models.project_payments import PAYMENT_MILESTONE_LABELS, PAYMENT_MILESTONES, ProjectPaymentMilestone
 from app.security.perm import Perm
@@ -200,12 +200,16 @@ def billing_forecast(db: Session, *, ctx: AuthContext) -> list[ForecastItem]:
     invoiced = _invoiced(db, ids)
     provisional: dict[uuid.UUID, dt.date | None] = {}
     sales: dict[uuid.UUID, Decimal] = {}
+    # % por marco do contrato de cada obra; sem elas, a % geral (se definida).
+    project_terms: dict[uuid.UUID, dict[str, Decimal]] = {}
     for start in range(0, len(ids), 500):
         chunk = ids[start : start + 500]
         for row in db.query(ProjectLicensingData).filter(ProjectLicensingData.project_id.in_(chunk)):
             provisional[row.project_id] = row.provisional_certificate_date
         for sale in db.query(ProjectSalePrice).filter(ProjectSalePrice.project_id.in_(chunk)):
             sales[sale.project_id] = sale.amount
+        for terms in db.query(ProjectPaymentTerms).filter(ProjectPaymentTerms.project_id.in_(chunk)):
+            project_terms[terms.project_id] = {m: terms.percent_of(m) for m in PAYMENT_MILESTONES}
     split = milestone_split()
     lag = get_settings().billing_certificate_lag_days
 
@@ -226,9 +230,10 @@ def billing_forecast(db: Session, *, ctx: AuthContext) -> list[ForecastItem]:
                 date, source = _expected(project, milestone, prov, lag)
                 state = "previsto" if date else "sem_data"
             sale = sales.get(project.id)
+            pct = project_terms.get(project.id, split).get(milestone)
             amount = (
-                (sale * split[milestone] / 100).quantize(Decimal("0.01"), rounding=ROUND_HALF_UP)
-                if sale is not None and milestone in split
+                (sale * pct / 100).quantize(Decimal("0.01"), rounding=ROUND_HALF_UP)
+                if sale is not None and pct is not None
                 else None
             )
             items.append(

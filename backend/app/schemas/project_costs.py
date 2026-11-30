@@ -8,7 +8,7 @@ import uuid
 from decimal import Decimal
 from typing import Annotated
 
-from pydantic import BaseModel, ConfigDict, Field, field_validator
+from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
 
 
 class ProjectCostCategoryRead(BaseModel):
@@ -41,6 +41,28 @@ class ProjectActualCostRead(BaseModel):
     updated_at: dt.datetime
 
 
+class PaymentTermMilestoneRead(BaseModel):
+    code: str
+    label: str
+    pct: Decimal
+    # Preço de venda × %; None sem preço de venda.
+    amount: Decimal | None
+    # Estado da fatura/pagamento (None sem acesso aos pagamentos).
+    invoiced: bool | None = None
+    received: bool | None = None
+
+
+class PaymentTermsRead(BaseModel):
+    """Faturação por marco desta obra (% do preço de venda, do contrato)."""
+
+    milestones: list[PaymentTermMilestoneRead]
+    total_pct: Decimal
+    source: str
+    file_name: str
+    updated_at: dt.datetime | None
+    updated_by: str | None
+
+
 class ProjectCostsRead(BaseModel):
     currency: str = "EUR"
     categories: list[ProjectCostCategoryRead]
@@ -60,6 +82,8 @@ class ProjectCostsRead(BaseModel):
     # Custos reais (compras/faturas), mais recentes primeiro.
     actual_costs: list[ProjectActualCostRead] = Field(default_factory=list)
     actual_cost_total: Decimal | None = None
+    # None: ainda sem % por marco definidas para esta obra.
+    payment_terms: PaymentTermsRead | None = None
 
 
 # Não negativo, 2 casas decimais, até 9 999 999 999,99 (Numeric(12, 2)).
@@ -178,3 +202,21 @@ class ActualCostDocumentsImport(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
     items: list[ActualCostDocumentItem] = Field(min_length=1, max_length=50)
+
+
+class PaymentTermsUpdate(BaseModel):
+    """% do preço de venda faturada em cada marco; têm de somar 100 %."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    adjudicacao_pct: Annotated[Decimal, Field(ge=0, le=100, max_digits=5, decimal_places=2)]
+    entrada_obra_pct: Annotated[Decimal, Field(ge=0, le=100, max_digits=5, decimal_places=2)]
+    fim_obra_pct: Annotated[Decimal, Field(ge=0, le=100, max_digits=5, decimal_places=2)]
+    certificado_final_pct: Annotated[Decimal, Field(ge=0, le=100, max_digits=5, decimal_places=2)]
+
+    @model_validator(mode="after")
+    def _sums_to_100(self) -> PaymentTermsUpdate:
+        total = self.adjudicacao_pct + self.entrada_obra_pct + self.fim_obra_pct + self.certificado_final_pct
+        if total != 100:
+            raise ValueError(f"As percentagens têm de somar 100 % (somam {total} %).")
+        return self

@@ -518,6 +518,22 @@ export interface ProjectCosts {
   can_edit_actual: boolean;
   actual_costs: ProjectActualCost[];
   actual_cost_total: string | null;
+  // % do preço de venda por marco (contrato); null sem % definidas.
+  payment_terms?: PaymentTerms | null;
+}
+export interface PaymentTerms {
+  milestones: { code: PaymentMilestoneCode; label: string; pct: string; amount: string | null; invoiced: boolean | null; received: boolean | null }[];
+  total_pct: string;
+  source: string;
+  file_name: string;
+  updated_at: string | null;
+  updated_by: string | null;
+}
+export interface PaymentTermsUpdate {
+  adjudicacao_pct: string;
+  entrada_obra_pct: string;
+  fim_obra_pct: string;
+  certificado_final_pct: string;
 }
 export interface ProjectCostsUpdate {
   categories?: Record<string, string | null>;
@@ -610,6 +626,7 @@ export interface BillingForecastItem {
 export interface BillingForecast {
   items: BillingForecastItem[];
   split: Record<string, string>;
+  has_amounts: boolean;
   certificate_lag_days: number;
 }
 export const getBillingForecast = () => apiGet<BillingForecast>("/api/billing/forecast");
@@ -661,6 +678,8 @@ export const getCostsOverview = (period: { date_from?: string; date_to?: string 
   const query = params.toString();
   return apiGet<CostsOverview>(`/api/costs/overview${query ? `?${query}` : ""}`);
 };
+export const updatePaymentTerms = (id: string, body: PaymentTermsUpdate) =>
+  apiPut<ProjectCosts>(`/api/projects/${id}/costs/payment-terms`, body);
 export const updateProjectCosts = (id: string, changes: ProjectCostsUpdate) =>
   apiPut<ProjectCosts>(`/api/projects/${id}/costs`, changes);
 export async function getProjectPhotoBlob(id: string): Promise<Blob> {

@@ -115,3 +115,32 @@ def test_project_list_shows_provisional_certificate(api_client, db_session):
     rows = {p["id"]: p for p in api_client.get("/api/projects", headers=CHEFE).json()}
     assert rows[project_id]["provisional_certificate_date"] == "2026-11-02"
     assert rows[project_id]["can_edit_licensing_data"] is True
+
+
+TERMS = {"adjudicacao_pct": "20", "entrada_obra_pct": "50", "fim_obra_pct": "25", "certificado_final_pct": "5"}
+
+
+def test_payment_terms_per_project_override_general_split(api_client, db_session, monkeypatch):
+    monkeypatch.setattr(get_settings(), "payment_milestone_split", "adjudicacao=30,entrada_obra=40,fim_obra=20,certificado_final=10")
+    project_id = _create(api_client, "Obra Sintética Contrato")
+    url = f"/api/projects/{project_id}/costs"
+    api_client.put(url, json={"sale_price": "10000"}, headers=CHEFE)
+    assert api_client.get(url, headers=CHEFE).json()["payment_terms"] is None
+
+    # Validação: têm de somar 100 %; o PM não edita.
+    assert api_client.put(f"{url}/payment-terms", json={**TERMS, "certificado_final_pct": "10"}, headers=CHEFE).status_code == 422
+    assert api_client.put(f"{url}/payment-terms", json={**TERMS, "adjudicacao_pct": "-5", "entrada_obra_pct": "75"}, headers=CHEFE).status_code == 422
+    assert api_client.put(f"{url}/payment-terms", json=TERMS, headers=PM).status_code in (403, 404)
+
+    body = api_client.put(f"{url}/payment-terms", json=TERMS, headers=FIN)
+    assert body.status_code == 200, body.text
+    terms = body.json()["payment_terms"]
+    assert terms["total_pct"] == "100.00" and terms["source"] == "manual"
+    by_code = {m["code"]: m for m in terms["milestones"]}
+    assert by_code["entrada_obra"]["amount"] == "5000.00"
+    assert by_code["adjudicacao"]["invoiced"] is False
+
+    # A previsão usa as % do contrato desta obra, não a geral.
+    items = {i["milestone"]: i for i in api_client.get("/api/billing/forecast", headers=FIN).json()["items"] if i["project_id"] == project_id}
+    assert items["adjudicacao"]["amount"] == "2000.00"
+    assert items["certificado_final"]["amount"] == "500.00"

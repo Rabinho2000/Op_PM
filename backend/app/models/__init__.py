@@ -75,7 +75,7 @@ from app.models.project import (  # noqa: F401
     ProjectTeamAssignment,
 )
 from app.models.project_payments import ProjectPaymentMilestone  # noqa: F401
-from app.models.project_costs import ProjectActualCost, ProjectCostEstimate, ProjectSalePrice  # noqa: F401
+from app.models.project_costs import ProjectActualCost, ProjectCostEstimate, ProjectPaymentTerms, ProjectSalePrice  # noqa: F401
 from app.models.safety_sheet import (
     ProjectSafetySheet,
     ProjectSafetySheetHistory,

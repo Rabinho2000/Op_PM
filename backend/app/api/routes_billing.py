@@ -36,8 +36,10 @@ class BillingForecastItem(BaseModel):
 
 class BillingForecastRead(BaseModel):
     items: list[BillingForecastItem]
-    # % por marco configurada (vazio: sem valores); dias para estimar o certificado final.
+    # % geral por marco (para obras sem % do contrato; vazio: sem valores).
     split: dict[str, Decimal]
+    # Há valores (alguma obra com % e preço de venda, ou % geral definida).
+    has_amounts: bool
     certificate_lag_days: int
 
 
@@ -53,5 +55,6 @@ def billing_forecast_endpoint(
     return BillingForecastRead(
         items=[BillingForecastItem(**vars(item)) for item in items],
         split=milestone_split(),
+        has_amounts=any(item.amount is not None for item in items),
         certificate_lag_days=get_settings().billing_certificate_lag_days,
     )

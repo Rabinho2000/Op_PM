@@ -104,7 +104,7 @@ export default function BillingPage() {
     const iso = `${limit.getFullYear()}-${String(limit.getMonth() + 1).padStart(2, "0")}-${String(limit.getDate()).padStart(2, "0")}`;
     return upcoming.filter((item) => (item.date as string) <= iso);
   })();
-  const hasAmounts = data ? Object.keys(data.split).length > 0 : false;
+  const hasAmounts = data?.has_amounts ?? false;
 
   async function markInvoiced(item: BillingForecastItem) {
     const key = `${item.project_id}:${item.milestone}`;
@@ -173,7 +173,7 @@ export default function BillingPage() {
               <dt>Pode faturar já</dt>
               <dd data-testid="billing-ready">
                 {ready.length}
-                {hasAmounts && <span className="cost-summary__pct">{formatEur(sumOf(ready))}</span>}
+                {hasAmounts && sumOf(ready) && <span className="cost-summary__pct">{formatEur(sumOf(ready))}</span>}
               </dd>
             </div>
             <div>
@@ -184,7 +184,7 @@ export default function BillingPage() {
               <dt>Próximos 90 dias</dt>
               <dd>
                 {in90.length}
-                {hasAmounts && <span className="cost-summary__pct">{formatEur(sumOf(in90))}</span>}
+                {hasAmounts && sumOf(in90) && <span className="cost-summary__pct">{formatEur(sumOf(in90))}</span>}
               </dd>
             </div>
             <div>
@@ -258,7 +258,7 @@ export default function BillingPage() {
                     <span>{monthLabel(key)}</span>
                     <span className="muted">
                       {group.length} marco{group.length === 1 ? "" : "s"}
-                      {hasAmounts && ` · ${formatEur(sumOf(group))}`}
+                      {hasAmounts && sumOf(group) && ` · ${formatEur(sumOf(group))}`}
                     </span>
                   </h3>
                   <ForecastTable items={group} amountCell={amountCell} dateText={dateText} hasAmounts={hasAmounts} />
@@ -278,7 +278,7 @@ export default function BillingPage() {
             Regras: Adjudicação quando o projeto é criado; Entrada de Obra quando passa a Construção; Fim de Obra quando é entregue ao cliente;
             Certificado final com o certificado final, ou com o certificado provisório da DGEG e a obra entregue. A previsão usa o início e o fim
             da obra no calendário; sem certificado provisório, o certificado final é estimado {data.certificate_lag_days} dias depois do fim da obra.
-            {!hasAmounts && " Os valores aparecem quando estiver definida a percentagem de cada marco no preço de venda."}
+            {" Os valores vêm do preço de venda e da % de cada marco definida no contrato (separador Custos de cada obra)."}
           </p>
         </>
       )}

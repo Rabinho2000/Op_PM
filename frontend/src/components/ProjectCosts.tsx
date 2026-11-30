@@ -6,6 +6,7 @@ import { eurInputValue, formatEur, parseEurInput } from "../utils/money";
 import { formatDateTimePt } from "../utils/dates";
 import FinancialExcelImport from "./FinancialExcelImport";
 import ProjectActualCosts from "./ProjectActualCosts";
+import ProjectPaymentTerms from "./ProjectPaymentTerms";
 
 type Draft = { categories: Record<string, string>; sale_price: string };
 
@@ -257,6 +258,7 @@ export default function ProjectCosts({
         {saveError && <Alert tone="danger" title="Custos não guardados">{saveError}</Alert>}
       </Card>
     </form>
+    <ProjectPaymentTerms projectId={projectId} costs={costs} onChanged={onChanged} />
     <ProjectActualCosts projectId={projectId} costs={costs} onChanged={onChanged} />
     </div>
   );

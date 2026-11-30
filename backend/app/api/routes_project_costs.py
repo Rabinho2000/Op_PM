@@ -11,6 +11,7 @@ from app.schemas.project_costs import (
     ActualCostDocumentPreview,
     ActualCostDocumentsImport,
     FinancialExcelPreview,
+    PaymentTermsUpdate,
     ProjectActualCostWrite,
     ProjectCostsRead,
     ProjectCostsUpdate,
@@ -24,6 +25,7 @@ from app.services.project_costs import (
     DuplicateDocuments,
     import_actual_cost_documents,
     preview_actual_cost_documents,
+    update_payment_terms,
     ActualCostNotFound,
     InvalidCostCategory,
     create_actual_cost,
@@ -243,3 +245,21 @@ def import_actual_cost_documents_endpoint(
         raise _actual_errors(exc) from exc
     except ValueError as exc:
         raise HTTPException(status_code=422, detail=str(exc)) from exc
+
+
+@router.put(
+    "/{project_id}/costs/payment-terms",
+    response_model=ProjectCostsRead,
+    dependencies=[Depends(permission_denied_message("Sem permissão para editar a faturação deste projeto."))],
+)
+def update_payment_terms_endpoint(
+    project_id: uuid.UUID,
+    body: PaymentTermsUpdate,
+    db: Session = Depends(get_db),
+    ctx: AuthContext = Depends(get_auth_context),
+) -> ProjectCostsRead:
+    """% do preço de venda faturada em cada marco (do contrato de prestação de serviços)."""
+    try:
+        return update_payment_terms(db, ctx=ctx, project_id=project_id, body=body)
+    except ProjectCostsNotFound as exc:
+        raise HTTPException(status_code=404, detail=NOT_FOUND) from exc

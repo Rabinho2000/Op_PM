@@ -24,11 +24,16 @@ from app.models.project_costs import (
     COST_CATEGORY_LABELS,
     ProjectActualCost,
     ProjectCostEstimate,
+    ProjectPaymentTerms,
     ProjectSalePrice,
 )
+from app.models.project_payments import PAYMENT_MILESTONE_LABELS, PAYMENT_MILESTONES, ProjectPaymentMilestone
 from app.schemas.project_costs import (
     ActualCostDocumentPreview,
     ActualCostDocumentsImport,
+    PaymentTermMilestoneRead,
+    PaymentTermsRead,
+    PaymentTermsUpdate,
     FinancialExcelCategoryPreview,
     FinancialExcelPreview,
     ProjectActualCostRead,
@@ -41,7 +46,7 @@ from app.config import get_settings
 from app.services.financial_excel import FinancialExcelData, parse_financial_excel
 from app.services.invoice_reader import InvoiceReadError, read_invoice
 from app.security.perm import Perm
-from app.security.permissions import AuthContext, PermissionDenied, can_view_project
+from app.security.permissions import AuthContext, PermissionDenied, can_view_project, can_view_project_payments
 from app.services.projects import visible_projects_query
 
 
@@ -153,7 +158,82 @@ def _read(db: Session, ctx: AuthContext, project: Project) -> ProjectCostsRead:
         can_edit_actual=can_record_actual_costs(ctx, project),
         actual_costs=[_actual_read(actual) for actual in actual_rows],
         actual_cost_total=sum(actual_by_category.values(), Decimal("0")) if actual_rows else None,
+        payment_terms=_payment_terms_read(db, ctx, project, sale_price),
     )
+
+
+def _payment_terms_read(
+    db: Session, ctx: AuthContext, project: Project, sale_price: Decimal | None
+) -> PaymentTermsRead | None:
+    terms = db.query(ProjectPaymentTerms).filter(ProjectPaymentTerms.project_id == project.id).one_or_none()
+    if terms is None:
+        return None
+    states = (
+        {row.milestone: row for row in db.query(ProjectPaymentMilestone).filter(ProjectPaymentMilestone.project_id == project.id)}
+        if can_view_project_payments(ctx, project)
+        else None
+    )
+    milestones = []
+    for code in PAYMENT_MILESTONES:
+        pct = terms.percent_of(code)
+        state = states.get(code) if states is not None else None
+        milestones.append(
+            PaymentTermMilestoneRead(
+                code=code,
+                label=PAYMENT_MILESTONE_LABELS[code],
+                pct=pct,
+                amount=(sale_price * pct / 100).quantize(Decimal("0.01"), rounding=ROUND_HALF_UP) if sale_price is not None else None,
+                invoiced=(state.invoiced if state else False) if states is not None else None,
+                received=(state.received if state else False) if states is not None else None,
+            )
+        )
+    person = db.get(Person, terms.updated_by_person_id) if terms.updated_by_person_id else None
+    return PaymentTermsRead(
+        milestones=milestones,
+        total_pct=sum((m.pct for m in milestones), Decimal("0")),
+        source=terms.source,
+        file_name=terms.file_name,
+        updated_at=terms.updated_at,
+        updated_by=person.display_name if person else None,
+    )
+
+
+def update_payment_terms(
+    db: Session,
+    *,
+    ctx: AuthContext,
+    project_id: uuid.UUID,
+    body: PaymentTermsUpdate,
+    source: str = "manual",
+    file_name: str = "",
+) -> ProjectCostsRead:
+    project = _editable_project(db, ctx, project_id)
+    terms = db.query(ProjectPaymentTerms).filter(ProjectPaymentTerms.project_id == project.id).one_or_none()
+    before = None
+    if terms is None:
+        terms = ProjectPaymentTerms(project_id=project.id)
+        db.add(terms)
+    else:
+        before = " / ".join(f"{terms.percent_of(code)}" for code in PAYMENT_MILESTONES)
+    for code in PAYMENT_MILESTONES:
+        setattr(terms, f"{code}_pct", getattr(body, f"{code}_pct"))
+    terms.source = source
+    terms.file_name = file_name
+    terms.updated_by_person_id = ctx.person_id
+    after = " / ".join(f"{getattr(body, f'{code}_pct')}" for code in PAYMENT_MILESTONES)
+    if before != after:
+        record_project_change(
+            db,
+            project_id=project.id,
+            field_name="cost.payment_terms",
+            old_value=before,
+            new_value=after,
+            source="ui",
+            changed_by_person_id=ctx.person_id,
+            note=f"Contrato: {file_name}"[:500] if file_name else "",
+        )
+    db.commit()
+    return _read(db, ctx, project)
 
 
 def _actual_read(row: ProjectActualCost) -> ProjectActualCostRead:
