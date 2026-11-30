@@ -7,6 +7,7 @@ import { ToastProvider } from "./components/Toast";
 import { ErrorState, LoadingState } from "./components/ui";
 import ProjectDetailOverlay from "./components/ProjectDetailOverlay";
 import Home from "./pages/Home";
+import CostsPage from "./pages/Costs";
 import ImportNotes from "./pages/ImportNotes";
 import Inventory from "./pages/Inventory";
 import Installers from "./pages/Installers";
@@ -187,6 +188,11 @@ function StaffOnly({ children }: { children: ReactNode }) {
   return isInstallerCollaborator(me) ? <Navigate to="/projects" replace /> : <>{children}</>;
 }
 
+function CostsRoute() {
+  const { can } = useSession();
+  return can("cost.view") ? <CostsPage /> : <Navigate to="/" replace />;
+}
+
 function AlertsRoute() {
   const { can, me } = useSession();
   const allowed = can("process_alert.use") && !isInstallerCollaborator(me);
@@ -226,6 +232,7 @@ function AppRoutes() {
           <Route path="/map" element={<StaffOnly><MapPage /></StaffOnly>} />
           <Route path="/performance" element={<StaffOnly><Performance /></StaffOnly>} />
           <Route path="/planning" element={<StaffOnly><Planning /></StaffOnly>} />
+          <Route path="/costs" element={<StaffOnly><CostsRoute /></StaffOnly>} />
           <Route path="/layout-fv" element={<StaffOnly><PvLayouts /></StaffOnly>} />
           <Route path="/vacations" element={<StaffOnly><Vacations /></StaffOnly>} />
           <Route path="/my-process" element={<StaffOnly><MyProcess /></StaffOnly>} />

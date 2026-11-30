@@ -75,6 +75,7 @@ export function useLayoutChoice(): LayoutId {
 export const NAV_ITEMS: NavItem[] = [
   { to: "/", label: "Painel", icon: "dashboard", end: true },
   { to: "/projects", group: "obras", label: "Projetos", icon: "folder", permission: ["project.view_all", "project.view_own", "project.view_assigned_installer"] },
+  { to: "/costs", group: "obras", label: "Custos", icon: "euro", permission: "cost.view" },
   { to: "/client-reports", group: "obras", label: "Relatórios a clientes", icon: "fileText", permission: ["client_report.view", "client_report.manage"] },
   { to: "/tasks", group: "trabalho", label: "Tarefas", icon: "tasks", permission: ["task.view_all", "task.view_own", "task.view_assigned_installer"] },
   { to: "/inventory", group: "armazem", label: "Inventário", icon: "database", permission: ["inventory.view", "inventory.view_assigned_installer"] },
@@ -148,6 +149,7 @@ const EXACT_PAGE_TITLES: Record<string, string> = {
 const PAGE_TITLES: [string, string][] = [
   ["/projects/", "Detalhe do projeto"],
   ["/projects", "Projetos"],
+  ["/costs", "Custos"],
   ["/client-reports", "Relatórios a clientes"],
   ["/tasks", "Tarefas"],
   ["/inventory", "Inventário"],

@@ -57,6 +57,7 @@ const PATHS = {
   externalLink: "M14 4h6v6M20 4l-9 9M18 14v6H4V6h6",
   trash: "M4 7h16M10 11v6M14 11v6M6 7l1 13h10l1-13M9 7V4h6v3",
   barChart: "M4 20h16M7 16v-5M12 16V6M17 16v-8",
+  euro: "M4 10h12M4 14h9M19 6a7.7 7.7 0 0 0-5.2-2A7.9 7.9 0 0 0 6 12c0 4.4 3.5 8 7.8 8 2 0 3.8-.8 5.2-2",
 } as const;
 
 export type IconName = keyof typeof PATHS;

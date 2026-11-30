@@ -540,6 +540,53 @@ export const updateActualCost = (id: string, costId: string, body: ProjectActual
 export const deleteActualCost = (id: string, costId: string) =>
   apiDelete<ProjectCosts>(`/api/projects/${id}/costs/actual/${costId}`);
 export const getProjectCosts = (id: string) => apiGet<ProjectCosts>(`/api/projects/${id}/costs`);
+
+// Página Custos: todas as obras visíveis (`cost.view`). O período filtra só os custos reais.
+export interface CostsOverviewTotals {
+  projects_count: number;
+  projects_with_costs: number;
+  sale_price: string;
+  expected_cost: string;
+  expected_margin: string | null;
+  expected_margin_pct: string | null;
+  actual_cost: string;
+  actual_documents: number;
+  actual_cost_all_time: string;
+}
+export interface CostsOverviewProject {
+  id: string;
+  name: string;
+  client_name: string | null;
+  pm_name: string | null;
+  lifecycle_status: string | null;
+  lifecycle_label: string | null;
+  sale_price: string | null;
+  expected_cost: string | null;
+  expected_margin: string | null;
+  expected_margin_pct: string | null;
+  actual_cost: string;
+  actual_cost_all_time: string;
+  spent_pct: string | null;
+  current_margin: string | null;
+  last_cost_date: string | null;
+}
+export interface CostsOverview {
+  currency: string;
+  date_from: string | null;
+  date_to: string | null;
+  totals: CostsOverviewTotals;
+  categories: { code: string; label: string; expected: string; actual: string }[];
+  months: { month: string; actual: string; documents: number }[];
+  years: { year: number; actual: string; documents: number }[];
+  projects: CostsOverviewProject[];
+}
+export const getCostsOverview = (period: { date_from?: string; date_to?: string } = {}) => {
+  const params = new URLSearchParams();
+  if (period.date_from) params.set("date_from", period.date_from);
+  if (period.date_to) params.set("date_to", period.date_to);
+  const query = params.toString();
+  return apiGet<CostsOverview>(`/api/costs/overview${query ? `?${query}` : ""}`);
+};
 export const updateProjectCosts = (id: string, changes: ProjectCostsUpdate) =>
   apiPut<ProjectCosts>(`/api/projects/${id}/costs`, changes);
 export async function getProjectPhotoBlob(id: string): Promise<Blob> {
