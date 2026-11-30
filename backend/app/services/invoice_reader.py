@@ -83,6 +83,13 @@ def pdf_lines(content: bytes) -> list[str]:
         lines: list[str] = []
         for page in reader.pages[:MAX_PAGES]:
             text = page.extract_text(extraction_mode="layout") or ""
+            # O modo «layout» salta texto dentro de formulários (XObject) em
+            # alguns PDFs: se o modo simples encontra bem mais, usa-se esse.
+            plain = page.extract_text() or ""
+            if len(plain.split()) > 1.3 * len(text.split()) + 5:
+                text = plain
+            # NFKC: ligaduras tipográficas (ﬁ -> fi) e espaços especiais.
+            text = unicodedata.normalize("NFKC", text)
             lines.extend(line.rstrip() for line in text.splitlines() if line.strip())
         return lines
     except InvoiceReadError:
@@ -124,7 +131,7 @@ MONEY = re.compile(
     re.IGNORECASE,
 )
 # Em linhas de total aceita-se também 3 decimais com vírgula (46 248,880).
-MONEY_3 = re.compile(r"(?<![\d.,])\d{1,3}(?:[.  ]\d{3})*,\d{3}(?![\d])")
+MONEY_3 = re.compile(r"(?<![\d.,])\d{1,3}(?:[.\u00a0 ]\d{3})*,\d{3}(?![.,]?\d)")
 ID_LINE = re.compile(
     r"\b(nif|nipc|n i p c|contribuinte|iban|bic|swift|atcud|matricula|capital social|capital|telef|telefone|tel|"
     r"phone|registo|conserv|www|http|certificad|programa certif|alvara|intrastat|deposito|reg com)\b"
@@ -144,7 +151,10 @@ def money_tokens(line: str, *, exclude_id: bool = False, keep_zero: bool = False
         if value is not None and (value > 0 or (keep_zero and value == 0)):
             found.append((match.start(), value))
     if three_decimals:
+        taken = [range(m.start(), m.end()) for m in MONEY.finditer(line)]
         for match in MONEY_3.finditer(line):
+            if any(match.start() in span for span in taken):
+                continue
             rest = line[match.end():].lstrip()
             if UNIT_AFTER.match(rest):
                 continue
@@ -182,7 +192,10 @@ def rank_line(line: str) -> tuple[int, str] | None:
     return None
 
 
-ITEM_HEADER = re.compile(r"\b(ref|ean|peso|weight|partida|arancel|nomenclatura|qty|qtd|uds|descri|artigo|designacao)\b")
+ITEM_HEADER = re.compile(
+    r"\b(ref|ean|peso|weight|partida|arancel|nomenclatura|qty|qtd|uds|descri\w*|artigo|designacao|cantidad|codigo|"
+    r"pos|precio ud|item|quantidade|quantity)\b"
+)
 TOTAL_HEADER = re.compile(r"\b(total|neto|net|valor liquido|importe total|total amount|importe)\b")
 
 
@@ -430,6 +443,10 @@ def _extract_number(lines: list[str]) -> str | None:
                 value = _first_column(match.group(1))
                 if re.search(r"\d", value) and len(value) >= 2:
                     return value[:100]
+    for line in lines[:30]:
+        match = re.search(r"\b(?:fatura|factura|invoice|proforma)\s+((?:[A-Z]{1,4}\s?)?\d[\w]*[/\-.][\w/\-.]*\d)", line, re.IGNORECASE)
+        if match:
+            return match.group(1)[:100]
     for line in lines[:12]:
         match = re.match(r"\s*(?:n\.?\s*º|nº)\s*:?\s*([A-Z0-9][A-Z0-9./_\-]{1,40})", line, re.IGNORECASE)
         if match and re.search(r"\d", match.group(1)):
@@ -530,10 +547,12 @@ def read_invoice(
         return result
     vat = _extract_vat(lines)
     if picked is None:
-        result.notes.append("Não foi encontrado nenhum valor: preencha à mão.")
+        result.notes.append("Sem total no documento (p. ex. orçamento com preço unitário): indique o valor à mão.")
         return result
     result.total, result.total_label = picked.value, picked.kind
-    result.status = STATUS_OK if picked.rank >= 80 or (picked.rank >= 60 and result.vat_excluded) else STATUS_CHECK
+    # Com «acresce IVA», o total do documento é sem IVA mesmo sem rótulo (o
+    # maior valor de um orçamento é o total); sem isso, o maior valor é palpite.
+    result.status = STATUS_OK if picked.rank >= 60 or result.vat_excluded else STATUS_CHECK
     if vat and vat > 0:
         anchored = _vat_anchor(lines, vat, picked.value)
         if anchored:
@@ -544,9 +563,9 @@ def read_invoice(
         result.net = picked.value - vat if picked.value > vat else picked.value
         result.status = STATUS_CHECK
         return result
-    result.vat = Decimal("0.00") if vat is not None or result.vat_excluded else None
+    result.vat = Decimal("0.00")
     result.net = picked.value
     if vat is None and not result.vat_excluded:
-        result.notes.append("IVA não identificado: confirme se o valor é sem IVA.")
-        result.status = STATUS_CHECK
+        # Orçamentos e faturas intracomunitárias vêm sem IVA discriminado.
+        result.notes.append("O documento não indica IVA: considerado sem IVA.")
     return result

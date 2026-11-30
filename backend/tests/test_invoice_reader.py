@@ -76,7 +76,7 @@ def test_quote_without_vat_uses_total_as_net():
     assert result.kind == "Orçamento"
 
 
-def test_unlabelled_total_in_anglo_format_needs_checking():
+def test_unlabelled_total_with_vat_added_is_the_largest_amount():
     pdf = make_pdf([
         "Proposta Nº: OR 12345",
         "Date: 28.10.2026",
@@ -86,8 +86,65 @@ def test_unlabelled_total_in_anglo_format_needs_checking():
         "O custo total da proposta é o seguinte (preços sem IVA):",
     ])
     result = read_invoice(pdf, own_nifs=OWN)
-    assert result.status == "verificar"
+    assert result.status == "ok" and result.vat_excluded
     assert result.net == Decimal("20410.86")
+
+
+def test_largest_amount_without_any_hint_needs_checking():
+    pdf = make_pdf([
+        "Orçamento 77",
+        "Data: 01/10/2026",
+        "Serviço de montagem   1   850,00   850,00",
+        "Deslocação   1   120,00   120,00",
+        "Validade: 30 dias. Condições de pagamento: 30 dias após a data da fatura.",
+    ])
+    result = read_invoice(pdf, own_nifs=OWN)
+    assert result.status == "verificar"
+    assert result.net == Decimal("850.00")
+
+
+def test_spanish_invoice_with_anglo_thousands_and_zero_vat():
+    """Regressão: «7,069.21» lido como 7,07 € (3 casas decimais à vírgula)."""
+    pdf = make_pdf([
+        "Distribuidora Sintética Solar S.L.U.",
+        "Factura 2106-407954   20/10/2026",
+        "Pos.   Código   Descripción   Cantidad   Ud.   Precio ud.   Precio total",
+        "1   1358962   Inversor híbrido   2   Ud.   3,148.11   6,296.22",
+        "Subtotal   EUR   6,919.14",
+        "Subtotal   7,069.21",
+        "más IVA   0.00   % de   7,069.21   0.00",
+        "Importe final   EUR   7,069.21",
+    ])
+    result = read_invoice(pdf, own_nifs=OWN)
+    assert result.status == "ok"
+    assert result.total == result.net == Decimal("7069.21") and result.vat == Decimal("0.00")
+    assert result.document_number == "2106-407954" and result.kind == "Fatura"
+    assert result.document_date == date(2026, 10, 20)
+
+
+def test_total_with_three_decimals():
+    pdf = make_pdf([
+        "Nº Orçamento: PO2026-537",
+        "Data   04.11.2026",
+        "Estacas   256   un   80,375   20 304,810",
+        "Total Orçamento   46 248,880",
+        "1. Valores acrescidos de IVA à taxa legal em vigor.",
+    ])
+    result = read_invoice(pdf, own_nifs=OWN)
+    assert result.status == "ok" and result.net == Decimal("46248.88")
+
+
+def test_vat_not_shown_counts_as_without_vat():
+    pdf = make_pdf([
+        "Fornecedor Intracomunitário Sintético, S.L.",
+        "Pedido VP26-1",
+        "DATE 22/09/2026",
+        "BASE   % DISC   NET   % VAT   VAT AMOUNT   TOTAL",
+        "3.377,12 €   0   3.377,12 €   3.377,12 €",
+    ])
+    result = read_invoice(pdf, own_nifs=OWN)
+    assert result.status == "ok" and result.net == Decimal("3377.12") and result.vat == Decimal("0.00")
+    assert "não indica IVA" in result.notes[0]
 
 
 def test_dates_are_not_money_and_no_total_is_reported():
