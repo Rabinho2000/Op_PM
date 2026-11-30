@@ -286,7 +286,8 @@ ROLE_PERMISSIONS: dict[str, list[str]] = {
     ROLE_COMERCIAL: [
         "client_report.view",
         "project.view_all",
-        "cost.view",
+        # Custos e preço de venda das obras: só Administrador, Chefe de
+        # Operações, PM e Financeiro (decisão de 30/11/2026).
         "document.view",
         "task.view_all",
         "absence.view_own",

@@ -49,7 +49,7 @@ def _user(db_session, suffix: str, role_code: str | None) -> str:
         (CHEFE, 200, 200),
         (FIN, 200, 200),
         (PM, 200, 403),
-        (COM, 200, 403),
+        (COM, 403, 403),
         ("pm-other", 404, 404),
         ("sem-papel", 403, 403),
     ],
