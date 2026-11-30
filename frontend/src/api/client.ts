@@ -505,6 +505,7 @@ export interface ProjectCosts {
   updated_at: string | null;
   updated_by: string | null;
   can_edit: boolean;
+  can_edit_actual: boolean;
   actual_costs: ProjectActualCost[];
   actual_cost_total: string | null;
 }

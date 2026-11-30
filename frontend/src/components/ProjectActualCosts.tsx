@@ -84,7 +84,7 @@ export default function ProjectActualCosts({
       title="Custos reais"
       icon="fileText"
       actions={
-        costs.can_edit && (
+        costs.can_edit_actual && (
           <button type="button" className="btn btn--primary btn--sm" onClick={() => { setError(null); setEditing({ id: null, draft: EMPTY }); }}>
             Adicionar custo real
           </button>
@@ -108,7 +108,7 @@ export default function ProjectActualCosts({
                 <th scope="col">Categoria</th>
                 <th scope="col">Descrição</th>
                 <th scope="col" className="num">Valor</th>
-                {costs.can_edit && <th scope="col"><span className="sr-only">Ações</span></th>}
+                {costs.can_edit_actual && <th scope="col"><span className="sr-only">Ações</span></th>}
               </tr>
             </thead>
             <tbody>
@@ -120,7 +120,7 @@ export default function ProjectActualCosts({
                   <td>{cost.category_label}</td>
                   <td className="project-actual-costs__description">{cost.description || "—"}</td>
                   <td className={`num${Number(cost.amount) < 0 ? " text-danger" : ""}`}>{formatEur(cost.amount)}</td>
-                  {costs.can_edit && (
+                  {costs.can_edit_actual && (
                     <td className="project-actual-costs__actions">
                       <button
                         type="button"
@@ -147,7 +147,7 @@ export default function ProjectActualCosts({
               <tr>
                 <th scope="row" colSpan={5}>Total dos custos reais</th>
                 <td className="num">{formatEur(costs.actual_cost_total)}</td>
-                {costs.can_edit && <td />}
+                {costs.can_edit_actual && <td />}
               </tr>
             </tfoot>
           </table>

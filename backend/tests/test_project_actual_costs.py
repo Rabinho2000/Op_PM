@@ -5,6 +5,8 @@ from decimal import Decimal
 
 import pytest
 
+from app.models.identity import Role, User, UserRole
+from app.models.people import Person
 from app.models.project import Project, ProjectHistory
 from app.models.project_costs import ProjectActualCost
 
@@ -64,15 +66,34 @@ def test_add_edit_delete_actual_costs_with_totals_and_history(api_client, db_ses
 
 def test_permissions_and_scope(api_client, db_session):
     url = _url(db_session)
-    assert api_client.post(f"{url}/actual", json=INVOICE, headers=PM).status_code == 403
-    cost_id = api_client.post(f"{url}/actual", json=INVOICE, headers=FIN).json()["actual_costs"][0]["id"]
-    # O PM vê (cost.view) mas não altera.
-    assert api_client.get(url, headers=PM).json()["actual_costs"][0]["id"] == cost_id
-    assert api_client.delete(f"{url}/actual/{cost_id}", headers=PM).status_code == 403
+    # O PM regista custos reais nas suas obras, mas não mexe no custo esperado.
+    body = api_client.post(f"{url}/actual", json=INVOICE, headers=PM).json()
+    assert body["can_edit"] is False and body["can_edit_actual"] is True
+    cost_id = body["actual_costs"][0]["id"]
+    assert api_client.put(url, json={"sale_price": "1000"}, headers=PM).status_code == 403
+    assert api_client.put(f"{url}/actual/{cost_id}", json={**INVOICE, "amount": "10"}, headers=PM).status_code == 200
+    assert api_client.delete(f"{url}/actual/{cost_id}", headers=PM).status_code == 200
+    # Chefe de Operações também.
+    cost_id = api_client.post(f"{url}/actual", json=INVOICE, headers=CHEFE).json()["actual_costs"][0]["id"]
+    assert api_client.get(url, headers=FIN).json()["can_edit_actual"] is True
 
     other = db_session.query(Project).filter(Project.name != DEMO_PROJECT).first()
     assert api_client.delete(f"/api/projects/{other.id}/costs/actual/{cost_id}", headers=FIN).status_code == 404
     assert api_client.delete(f"{url}/actual/00000000-0000-0000-0000-000000000000", headers=FIN).status_code == 404
+
+
+def test_pm_of_another_project_cannot_record(api_client, db_session):
+    person = Person(display_name="PM sintético de outra obra", email="pm.outro.reais@example.invalid", is_active=True)
+    db_session.add(person)
+    db_session.flush()
+    user = User(person_id=person.id, email=person.email, is_active=True)
+    db_session.add(user)
+    db_session.flush()
+    role = db_session.query(Role).filter(Role.code == "project_manager").one()
+    db_session.add(UserRole(user_id=user.id, role_id=role.id))
+    db_session.flush()
+    headers = {"X-Dev-User-Email": person.email}
+    assert api_client.post(f"{_url(db_session)}/actual", json=INVOICE, headers=headers).status_code == 404
 
 
 @pytest.mark.parametrize(

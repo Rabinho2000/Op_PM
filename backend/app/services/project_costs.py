@@ -55,9 +55,19 @@ def can_view_project_costs(ctx: AuthContext, project: Project) -> bool:
 
 
 def can_edit_project_costs(ctx: AuthContext, project: Project) -> bool:
+    """Custo esperado, preço de venda e importação do Excel do Financial."""
     return (
         ctx.has_permission(Perm.COST_VIEW)
-        and (ctx.has_permission(Perm.COST_EDIT_ESTIMATE) or ctx.has_permission(Perm.COST_EDIT_REAL))
+        and ctx.has_permission(Perm.COST_EDIT_ESTIMATE)
+        and can_view_project(ctx, project)
+    )
+
+
+def can_record_actual_costs(ctx: AuthContext, project: Project) -> bool:
+    """Custos reais (compras/faturas): também o PM, nas suas obras."""
+    return (
+        ctx.has_permission(Perm.COST_VIEW)
+        and ctx.has_permission(Perm.COST_EDIT_REAL)
         and can_view_project(ctx, project)
     )
 
@@ -125,6 +135,7 @@ def _read(db: Session, ctx: AuthContext, project: Project) -> ProjectCostsRead:
         updated_at=updated_at,
         updated_by=person.display_name if person else None,
         can_edit=can_edit_project_costs(ctx, project),
+        can_edit_actual=can_record_actual_costs(ctx, project),
         actual_costs=[_actual_read(actual) for actual in actual_rows],
         actual_cost_total=sum(actual_by_category.values(), Decimal("0")) if actual_rows else None,
     )
@@ -253,6 +264,14 @@ def _editable_project(db: Session, ctx: AuthContext, project_id: uuid.UUID) -> P
     return project
 
 
+def _actual_editable_project(db: Session, ctx: AuthContext, project_id: uuid.UUID) -> Project:
+    ctx.require(Perm.COST_VIEW)
+    project = _visible_project(db, ctx, project_id)
+    if not can_record_actual_costs(ctx, project):
+        raise PermissionDenied(Perm.COST_EDIT_REAL)
+    return project
+
+
 def preview_financial_excel(
     db: Session, *, ctx: AuthContext, project_id: uuid.UUID, content: bytes, file_name: str
 ) -> FinancialExcelPreview:
@@ -324,7 +343,7 @@ def _check_category(body: ProjectActualCostWrite) -> None:
 def create_actual_cost(
     db: Session, *, ctx: AuthContext, project_id: uuid.UUID, body: ProjectActualCostWrite
 ) -> ProjectCostsRead:
-    project = _editable_project(db, ctx, project_id)
+    project = _actual_editable_project(db, ctx, project_id)
     _check_category(body)
     row = ProjectActualCost(
         project_id=project.id,
@@ -350,7 +369,7 @@ def _actual_row(db: Session, project: Project, cost_id: uuid.UUID) -> ProjectAct
 def update_actual_cost(
     db: Session, *, ctx: AuthContext, project_id: uuid.UUID, cost_id: uuid.UUID, body: ProjectActualCostWrite
 ) -> ProjectCostsRead:
-    project = _editable_project(db, ctx, project_id)
+    project = _actual_editable_project(db, ctx, project_id)
     _check_category(body)
     row = _actual_row(db, project, cost_id)
     before = _actual_summary(row)
@@ -365,7 +384,7 @@ def update_actual_cost(
 def delete_actual_cost(
     db: Session, *, ctx: AuthContext, project_id: uuid.UUID, cost_id: uuid.UUID
 ) -> ProjectCostsRead:
-    project = _editable_project(db, ctx, project_id)
+    project = _actual_editable_project(db, ctx, project_id)
     row = _actual_row(db, project, cost_id)
     _record_actual_change(db, ctx, project, _actual_summary(row), None)
     db.delete(row)

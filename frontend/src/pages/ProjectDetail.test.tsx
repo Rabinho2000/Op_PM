@@ -294,6 +294,7 @@ describe("Detalhe do projeto — cabeçalho e navegação externa", () => {
     updated_at: "2026-11-30T10:00:00Z",
     updated_by: "Chefe Sintético",
     can_edit: true,
+    can_edit_actual: true,
     actual_costs: [
       {
         id: "ac-1",
@@ -385,8 +386,8 @@ describe("Detalhe do projeto — cabeçalho e navegação externa", () => {
     expect(screen.getByText("à mão")).toBeInTheDocument();
   });
 
-  it("adiciona e apaga custos reais", async () => {
-    api.getProjectCosts.mockResolvedValue({ ...COSTS, actual_costs: [], actual_cost_total: null });
+  it("adiciona e apaga custos reais (PM: só os reais, não o esperado)", async () => {
+    api.getProjectCosts.mockResolvedValue({ ...COSTS, can_edit: false, actual_costs: [], actual_cost_total: null });
     api.createActualCost.mockResolvedValue(COSTS);
     api.deleteActualCost.mockResolvedValue({ ...COSTS, actual_costs: [], actual_cost_total: null });
     const confirm = vi.spyOn(window, "confirm").mockReturnValue(true);
@@ -396,6 +397,7 @@ describe("Detalhe do projeto — cabeçalho e navegação externa", () => {
       path: "/projects/:projectId",
     });
     expect(await screen.findByText("Ainda sem custos reais")).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Editar à mão" })).not.toBeInTheDocument();
     fireEvent.click(screen.getByRole("button", { name: "Adicionar custo real" }));
     const dialog = await screen.findByRole("dialog", { name: "Adicionar custo real" });
     const save = within(dialog).getByRole("button", { name: "Guardar" });

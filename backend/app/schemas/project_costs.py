@@ -50,6 +50,8 @@ class ProjectCostsRead(BaseModel):
     updated_at: dt.datetime | None
     updated_by: str | None
     can_edit: bool
+    # Registar custos reais (compras/faturas); o PM pode, sem mexer no esperado.
+    can_edit_actual: bool = False
     # Custos reais (compras/faturas), mais recentes primeiro.
     actual_costs: list[ProjectActualCostRead] = Field(default_factory=list)
     actual_cost_total: Decimal | None = None
