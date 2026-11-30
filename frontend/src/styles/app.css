@@ -4969,6 +4969,19 @@ a.cell-title:hover {
 }
 
 /* Faturação por marco (contrato). */
+.payment-terms__actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+.payment-terms__parcels {
+  margin: 0.25rem 0 0.5rem;
+  padding-left: 1.1rem;
+}
+.payment-terms__price {
+  display: block;
+  margin-top: 0.5rem;
+}
 .payment-terms__fields {
   display: grid;
   grid-template-columns: repeat(4, minmax(0, 1fr));

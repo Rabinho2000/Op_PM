@@ -6,7 +6,7 @@ from __future__ import annotations
 import datetime as dt
 import uuid
 from decimal import Decimal
-from typing import Annotated
+from typing import Annotated, Literal
 
 from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
 
@@ -213,6 +213,11 @@ class PaymentTermsUpdate(BaseModel):
     entrada_obra_pct: Annotated[Decimal, Field(ge=0, le=100, max_digits=5, decimal_places=2)]
     fim_obra_pct: Annotated[Decimal, Field(ge=0, le=100, max_digits=5, decimal_places=2)]
     certificado_final_pct: Annotated[Decimal, Field(ge=0, le=100, max_digits=5, decimal_places=2)]
+    # «contrato»: % lidas do PDF do contrato (revistas por quem grava).
+    source: Literal["manual", "contrato"] = "manual"
+    file_name: str = Field(default="", max_length=255)
+    # Opcional: atualiza também o preço de venda (ex.: o preço do contrato).
+    sale_price: Annotated[Decimal, Field(gt=0, max_digits=12, decimal_places=2)] | None = None
 
     @model_validator(mode="after")
     def _sums_to_100(self) -> PaymentTermsUpdate:
@@ -220,3 +225,25 @@ class PaymentTermsUpdate(BaseModel):
         if total != 100:
             raise ValueError(f"As percentagens têm de somar 100 % (somam {total} %).")
         return self
+
+
+class ContractParcelRead(BaseModel):
+    letter: str
+    pct: Decimal
+    text: str
+    milestone: str | None
+    milestone_label: str | None
+
+
+class ContractTermsPreview(BaseModel):
+    """O que foi lido do contrato (nada gravado)."""
+
+    file_name: str
+    # ok | verificar | sem_texto | sem_clausula
+    status: str
+    price: Decimal | None
+    current_sale_price: Decimal | None
+    # % por marco (adjudicacao, entrada_obra, fim_obra, certificado_final).
+    milestones: dict[str, Decimal]
+    parcels: list[ContractParcelRead]
+    messages: list[str]

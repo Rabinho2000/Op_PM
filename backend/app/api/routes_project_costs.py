@@ -10,6 +10,7 @@ from app.db import get_db
 from app.schemas.project_costs import (
     ActualCostDocumentPreview,
     ActualCostDocumentsImport,
+    ContractTermsPreview,
     FinancialExcelPreview,
     PaymentTermsUpdate,
     ProjectActualCostWrite,
@@ -19,12 +20,14 @@ from app.schemas.project_costs import (
 from app.security.current_user import get_auth_context
 from app.security.guards import permission_denied_message
 from app.security.permissions import AuthContext
+from app.services.invoice_reader import MAX_PDF_BYTES, InvoiceReadError
 from app.services.financial_excel import MAX_UPLOAD_BYTES, FinancialExcelError
 from app.services.project_costs import (
     MAX_DOCUMENTS,
     DuplicateDocuments,
     import_actual_cost_documents,
     preview_actual_cost_documents,
+    preview_contract_terms,
     update_payment_terms,
     ActualCostNotFound,
     InvalidCostCategory,
@@ -263,3 +266,29 @@ def update_payment_terms_endpoint(
         return update_payment_terms(db, ctx=ctx, project_id=project_id, body=body)
     except ProjectCostsNotFound as exc:
         raise HTTPException(status_code=404, detail=NOT_FOUND) from exc
+
+
+@router.post(
+    "/{project_id}/costs/payment-terms/contract",
+    response_model=ContractTermsPreview,
+    dependencies=[Depends(permission_denied_message("Sem permissão para editar a faturação deste projeto."))],
+)
+def preview_contract_terms_endpoint(
+    project_id: uuid.UUID,
+    file: UploadFile = File(...),
+    db: Session = Depends(get_db),
+    ctx: AuthContext = Depends(get_auth_context),
+) -> ContractTermsPreview:
+    """Lê o contrato de empreitada (PDF): preço e % por marco, sem gravar."""
+    name = (file.filename or "contrato.pdf").rsplit("/", 1)[-1].rsplit("\\", 1)[-1][:255]
+    if not name.lower().endswith(".pdf"):
+        raise HTTPException(status_code=422, detail=f"«{name}» não é um PDF.")
+    content = file.file.read(MAX_PDF_BYTES + 1)
+    if len(content) > MAX_PDF_BYTES:
+        raise HTTPException(status_code=413, detail="O contrato excede o limite de 15 MB.")
+    try:
+        return preview_contract_terms(db, ctx=ctx, project_id=project_id, file_name=name, content=content)
+    except ProjectCostsNotFound as exc:
+        raise HTTPException(status_code=404, detail=NOT_FOUND) from exc
+    except InvoiceReadError as exc:
+        raise HTTPException(status_code=422, detail=str(exc)) from exc

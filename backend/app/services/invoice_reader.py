@@ -66,7 +66,8 @@ def label(text: str) -> str:
     return " ".join(re.sub(r"[^a-z0-9%/]+", " ", text).split())
 
 
-def pdf_lines(content: bytes) -> list[str]:
+def pdf_lines(content: bytes, *, layout: bool = True) -> list[str]:
+    """Linhas de texto do PDF. `layout=False`: texto corrido (contratos a duas colunas)."""
     if len(content) > MAX_PDF_BYTES:
         raise InvoiceReadError("O PDF excede o limite de 15 MB.")
     if not content.lstrip()[:5].startswith(b"%PDF"):
@@ -82,10 +83,10 @@ def pdf_lines(content: bytes) -> list[str]:
                 raise InvoiceReadError("O PDF está protegido por palavra-passe.") from exc
         lines: list[str] = []
         for page in reader.pages[:MAX_PAGES]:
-            text = page.extract_text(extraction_mode="layout") or ""
+            plain = page.extract_text() or ""
+            text = (page.extract_text(extraction_mode="layout") or "") if layout else plain
             # O modo «layout» salta texto dentro de formulários (XObject) em
             # alguns PDFs: se o modo simples encontra bem mais, usa-se esse.
-            plain = page.extract_text() or ""
             if len(plain.split()) > 1.3 * len(text.split()) + 5:
                 text = plain
             # NFKC: ligaduras tipográficas (ﬁ -> fi) e espaços especiais.

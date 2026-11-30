@@ -29,6 +29,8 @@ from app.models.project_costs import (
 )
 from app.models.project_payments import PAYMENT_MILESTONE_LABELS, PAYMENT_MILESTONES, ProjectPaymentMilestone
 from app.schemas.project_costs import (
+    ContractParcelRead,
+    ContractTermsPreview,
     ActualCostDocumentPreview,
     ActualCostDocumentsImport,
     PaymentTermMilestoneRead,
@@ -44,6 +46,7 @@ from app.schemas.project_costs import (
 )
 from app.config import get_settings
 from app.services.financial_excel import FinancialExcelData, parse_financial_excel
+from app.services.contract_reader import read_contract
 from app.services.invoice_reader import InvoiceReadError, read_invoice
 from app.security.perm import Perm
 from app.security.permissions import AuthContext, PermissionDenied, can_view_project, can_view_project_payments
@@ -217,6 +220,8 @@ def update_payment_terms(
         before = " / ".join(f"{terms.percent_of(code)}" for code in PAYMENT_MILESTONES)
     for code in PAYMENT_MILESTONES:
         setattr(terms, f"{code}_pct", getattr(body, f"{code}_pct"))
+    source = body.source if body.source != "manual" else source
+    file_name = body.file_name.strip() or file_name
     terms.source = source
     terms.file_name = file_name
     terms.updated_by_person_id = ctx.person_id
@@ -232,6 +237,13 @@ def update_payment_terms(
             changed_by_person_id=ctx.person_id,
             note=f"Contrato: {file_name}"[:500] if file_name else "",
         )
+    if body.sale_price is not None:
+        current = db.query(ProjectSalePrice).filter(ProjectSalePrice.project_id == project.id).one_or_none()
+        if current is None or current.amount != body.sale_price:
+            _apply(
+                db, ctx, project, categories={}, sale_price=body.sale_price, set_sale_price=True,
+                source="manual", audit_source="ui", note=f"Contrato: {file_name}"[:500] if file_name else "",
+            )
     db.commit()
     return _read(db, ctx, project)
 
@@ -626,3 +638,30 @@ def import_actual_cost_documents(
         _record_actual_change(db, ctx, project, None, _actual_summary(row))
     db.commit()
     return _read(db, ctx, project)
+
+
+def preview_contract_terms(
+    db: Session, *, ctx: AuthContext, project_id: uuid.UUID, file_name: str, content: bytes
+) -> ContractTermsPreview:
+    """Lê o contrato (PDF) e devolve preço e % por marco, sem gravar."""
+    project = _editable_project(db, ctx, project_id)
+    data = read_contract(content)
+    sale = db.query(ProjectSalePrice).filter(ProjectSalePrice.project_id == project.id).one_or_none()
+    return ContractTermsPreview(
+        file_name=file_name,
+        status=data.status,
+        price=data.price,
+        current_sale_price=sale.amount if sale is not None else None,
+        milestones=data.milestones,
+        parcels=[
+            ContractParcelRead(
+                letter=p.letter,
+                pct=p.pct,
+                text=p.text,
+                milestone=p.milestone,
+                milestone_label=PAYMENT_MILESTONE_LABELS.get(p.milestone or ""),
+            )
+            for p in data.parcels
+        ],
+        messages=data.messages,
+    )

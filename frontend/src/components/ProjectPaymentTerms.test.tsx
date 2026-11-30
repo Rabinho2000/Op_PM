@@ -3,7 +3,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 import type { ProjectCosts } from "../api/client";
 import ProjectPaymentTerms from "./ProjectPaymentTerms";
 
-const api = vi.hoisted(() => ({ updatePaymentTerms: vi.fn() }));
+const api = vi.hoisted(() => ({ updatePaymentTerms: vi.fn(), previewContractTerms: vi.fn() }));
 vi.mock("../api/client", async () => {
   const actual = await vi.importActual<typeof import("../api/client")>("../api/client");
   return { ...actual, ...api };
@@ -43,7 +43,10 @@ const WITH_TERMS: ProjectCosts = {
   },
 };
 
-beforeEach(() => api.updatePaymentTerms.mockReset());
+beforeEach(() => {
+  api.updatePaymentTerms.mockReset();
+  api.previewContractTerms.mockReset();
+});
 
 describe("Faturação por marco", () => {
   it("define as % do contrato; só grava quando somam 100 %", async () => {
@@ -77,5 +80,43 @@ describe("Faturação por marco", () => {
     expect(text("Entrada de Obra")).toBe("Entrada de Obra50 %5 000,00 €Fatura emitida");
     expect(text("Adjudicação")).toBe("Adjudicação20 %2 000,00 €Pago");
     expect(screen.queryByRole("button", { name: /Editar %/ })).not.toBeInTheDocument();
+  });
+
+  it("lê as % do contrato, mostra as parcelas e grava com o preço do contrato", async () => {
+    api.previewContractTerms.mockResolvedValue({
+      file_name: "contrato-sintetico.pdf",
+      status: "ok",
+      price: "123400",
+      current_sale_price: "10000.00",
+      milestones: { adjudicacao: "15", entrada_obra: "25", fim_obra: "55", certificado_final: "5" },
+      parcels: [
+        { letter: "a", pct: "15", text: "15% a título de adiantamento, no prazo", milestone: "adjudicacao", milestone_label: "Adjudicação" },
+        { letter: "d", pct: "15", text: "15% decorridos 30 dias após a entrega da Obra", milestone: "fim_obra", milestone_label: "Fim de Obra" },
+      ],
+      messages: ["Parcela d) 15% decorridos 30 dias após a entrega da Obra: somado a Fim de Obra."],
+    });
+    api.updatePaymentTerms.mockResolvedValue(WITH_TERMS);
+    render(<ProjectPaymentTerms projectId="proj-1" costs={BASE} onChanged={vi.fn()} />);
+    const file = new File(["%PDF"], "contrato-sintetico.pdf", { type: "application/pdf" });
+    fireEvent.change(screen.getByTestId("contract-input"), { target: { files: [file] } });
+    await waitFor(() => expect(screen.getByLabelText("Fim de Obra (%)")).toHaveValue("55"));
+    expect(api.previewContractTerms).toHaveBeenCalledWith("proj-1", file);
+    expect(screen.getByText(/somado a Fim de Obra/)).toBeInTheDocument();
+    // Já há preço de venda diferente: não o substitui sem confirmação.
+    const price = screen.getByRole("checkbox", { name: /Usar o preço do contrato/ });
+    expect(price).not.toBeChecked();
+    fireEvent.click(price);
+    fireEvent.click(screen.getByRole("button", { name: "Guardar" }));
+    await waitFor(() =>
+      expect(api.updatePaymentTerms).toHaveBeenCalledWith("proj-1", {
+        adjudicacao_pct: "15.00",
+        entrada_obra_pct: "25.00",
+        fim_obra_pct: "55.00",
+        certificado_final_pct: "5.00",
+        source: "contrato",
+        file_name: "contrato-sintetico.pdf",
+        sale_price: "123400",
+      }),
+    );
   });
 });

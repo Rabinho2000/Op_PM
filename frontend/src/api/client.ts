@@ -534,6 +534,19 @@ export interface PaymentTermsUpdate {
   entrada_obra_pct: string;
   fim_obra_pct: string;
   certificado_final_pct: string;
+  source?: "manual" | "contrato";
+  file_name?: string;
+  // Atualiza também o preço de venda (ex.: o preço do contrato).
+  sale_price?: string | null;
+}
+export interface ContractTermsPreview {
+  file_name: string;
+  status: "ok" | "verificar" | "sem_texto" | "sem_clausula";
+  price: string | null;
+  current_sale_price: string | null;
+  milestones: Partial<Record<PaymentMilestoneCode, string>>;
+  parcels: { letter: string; pct: string; text: string; milestone: PaymentMilestoneCode | null; milestone_label: string | null }[];
+  messages: string[];
 }
 export interface ProjectCostsUpdate {
   categories?: Record<string, string | null>;
@@ -677,6 +690,11 @@ export const getCostsOverview = (period: { date_from?: string; date_to?: string 
   if (period.date_to) params.set("date_to", period.date_to);
   const query = params.toString();
   return apiGet<CostsOverview>(`/api/costs/overview${query ? `?${query}` : ""}`);
+};
+export const previewContractTerms = (id: string, file: File) => {
+  const form = new FormData();
+  form.append("file", file);
+  return apiUpload<ContractTermsPreview>(`/api/projects/${id}/costs/payment-terms/contract`, form);
 };
 export const updatePaymentTerms = (id: string, body: PaymentTermsUpdate) =>
   apiPut<ProjectCosts>(`/api/projects/${id}/costs/payment-terms`, body);
