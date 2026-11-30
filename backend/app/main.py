@@ -44,6 +44,7 @@ from app.api.routes_project_photos import router as project_photos_router
 from app.api.routes_project_payments import router as project_payments_router
 from app.api.routes_project_costs import router as project_costs_router
 from app.api.routes_costs_overview import router as costs_overview_router
+from app.api.routes_billing import router as billing_router
 from app.api.routes_requests import router as requests_router
 from app.api.routes_project_list_views import preferences_router as project_list_preferences_router
 from app.api.routes_project_list_views import views_router as project_list_views_router
@@ -105,6 +106,7 @@ app.include_router(project_photos_router)
 app.include_router(project_payments_router)
 app.include_router(project_costs_router)
 app.include_router(costs_overview_router)
+app.include_router(billing_router)
 app.include_router(requests_router)
 app.include_router(cable_projects_router)
 app.include_router(cable_designs_router)

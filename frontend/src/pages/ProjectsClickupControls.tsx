@@ -11,7 +11,9 @@ import {
   Project,
   setProjectPaymentState,
   updateProject,
+  updateProjectLicensingData,
 } from "../api/client";
+import { formatDatePt } from "../utils/dates";
 import { useToast } from "../components/Toast";
 import { errorDetail } from "../utils/errors";
 import {
@@ -488,6 +490,51 @@ export function CheckpointBox({
           : `${checkpoint.label}${checkpoint.stage_title ? ` (etapa «${checkpoint.stage_title}»)` : ""}`
       }
       checked={value === true}
+      disabled={!canEdit || busy}
+      onChange={(event) => void toggle(event.target.checked)}
+    />
+  );
+}
+
+// Certificado provisório da DGEG: a caixa espelha a data em Dados de
+// licenciamento (marcar = data de hoje; desmarcar = apaga a data). Com a
+// obra entregue ao cliente, o Financeiro é avisado de que pode faturar o
+// certificado final.
+function todayIso(): string {
+  const now = new Date();
+  return `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, "0")}-${String(now.getDate()).padStart(2, "0")}`;
+}
+
+export function ProvisionalCertificateBox({ project, onChanged }: { project: Project; onChanged: (project: Project) => void }) {
+  const { notify } = useToast();
+  const [busy, setBusy] = useState(false);
+  const value = project.provisional_certificate_date ?? null;
+  const canEdit = project.can_edit_licensing_data === true;
+
+  async function toggle(next: boolean) {
+    if (busy) return;
+    const date = next ? todayIso() : null;
+    if (!next && !window.confirm(`Apagar a data do certificado provisório (${formatDatePt(value)}) de «${project.name}»?`)) return;
+    setBusy(true);
+    onChanged({ ...project, provisional_certificate_date: date });
+    try {
+      const data = await updateProjectLicensingData(project.id, { provisional_certificate_date: date });
+      onChanged({ ...project, provisional_certificate_date: data.provisional_certificate_date ?? null });
+    } catch (reason) {
+      onChanged({ ...project, provisional_certificate_date: value });
+      notify(errorDetail(reason, "Não foi possível atualizar o certificado provisório."), "error");
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  return (
+    <input
+      type="checkbox"
+      className="cu-check-box"
+      aria-label={`Certificado provisório DGEG — ${project.name}`}
+      title={value ? `Certificado provisório DGEG: ${formatDatePt(value)}` : "Certificado provisório DGEG: sem data"}
+      checked={value !== null}
       disabled={!canEdit || busy}
       onChange={(event) => void toggle(event.target.checked)}
     />

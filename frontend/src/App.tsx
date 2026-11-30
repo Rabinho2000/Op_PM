@@ -8,6 +8,7 @@ import { ErrorState, LoadingState } from "./components/ui";
 import ProjectDetailOverlay from "./components/ProjectDetailOverlay";
 import Home from "./pages/Home";
 import CostsPage from "./pages/Costs";
+import BillingPage from "./pages/Billing";
 import ImportNotes from "./pages/ImportNotes";
 import Inventory from "./pages/Inventory";
 import Installers from "./pages/Installers";
@@ -188,6 +189,11 @@ function StaffOnly({ children }: { children: ReactNode }) {
   return isInstallerCollaborator(me) ? <Navigate to="/projects" replace /> : <>{children}</>;
 }
 
+function BillingRoute() {
+  const { can } = useSession();
+  return can("payment.view") ? <BillingPage /> : <Navigate to="/" replace />;
+}
+
 function CostsRoute() {
   const { can } = useSession();
   return can("cost.view") ? <CostsPage /> : <Navigate to="/" replace />;
@@ -233,6 +239,7 @@ function AppRoutes() {
           <Route path="/performance" element={<StaffOnly><Performance /></StaffOnly>} />
           <Route path="/planning" element={<StaffOnly><Planning /></StaffOnly>} />
           <Route path="/costs" element={<StaffOnly><CostsRoute /></StaffOnly>} />
+          <Route path="/billing" element={<StaffOnly><BillingRoute /></StaffOnly>} />
           <Route path="/layout-fv" element={<StaffOnly><PvLayouts /></StaffOnly>} />
           <Route path="/vacations" element={<StaffOnly><Vacations /></StaffOnly>} />
           <Route path="/my-process" element={<StaffOnly><MyProcess /></StaffOnly>} />

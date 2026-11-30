@@ -106,6 +106,11 @@ class ProjectRead(BaseModel):
     process_checkpoints: dict[str, bool | None] | None = None
     can_update_process: bool = False
     can_edit_payments: bool = False
+    # Certificado provisório da DGEG (Dados de licenciamento): caixa na lista.
+    # None também quando quem pede não vê os dados de licenciamento.
+    provisional_certificate_date: dt.date | None = None
+    can_view_licensing_data: bool = False
+    can_edit_licensing_data: bool = False
     installer_name: str | None = None
     installer_team_name: str | None = None
     installer_team_leader_name: str | None = None

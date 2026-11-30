@@ -102,6 +102,7 @@ def check_project_name(db: Session, *, name: str, ctx: AuthContext) -> list[Proj
 
 
 def create_project(db: Session, *, body: ProjectCreate, ctx: AuthContext, commit: bool = True) -> Project:
+    from app.services.billing import notify_billing_ready
     """Create a project and its audit trail atomically. Permission is checked
     here as well as by the route so no alternate caller can bypass RBAC.
     With the default ``commit=True`` the service commits and returns the ORM
@@ -183,6 +184,8 @@ def create_project(db: Session, *, body: ProjectCreate, ctx: AuthContext, commit
             note="Criação manual via API.",
         )
         complete_certified_project(db, project, actor_person_id=ctx.person_id)
+        # Faturação: o Financeiro é avisado de que a adjudicação pode ser faturada.
+        notify_billing_ready(db, project)
 
         if commit:
             db.commit()
@@ -578,6 +581,8 @@ def change_lifecycle_status(
     `project_history` (quem, quando, de/para, nota) e devolve, além do
     projeto, um aviso opcional quando a mudança salta estados (D6 — livre, só
     avisa). Repetir o estado atual é um no-op: sem histórico, sem aviso."""
+    from app.services.billing import notify_billing_ready
+
     if not can_change_project_status(ctx, project):
         raise PermissionDenied(Perm.PROJECT_CHANGE_STATUS)
     if new_status not in LIFECYCLE_STATUS_CODES:
@@ -598,6 +603,7 @@ def change_lifecycle_status(
     project.lifecycle_status = new_status
     # Certificado final: o processo fica todo concluído (pedido de Operações, 19/11/2026).
     complete_certified_project(db, project, actor_person_id=ctx.person_id)
+    notify_billing_ready(db, project)
     db.commit()
     db.refresh(project)
     return project, status_change_warning(old_status, new_status)

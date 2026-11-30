@@ -355,6 +355,10 @@ export interface Project {
   process_checkpoints?: Partial<Record<ProcessCheckpointKey, boolean | null>> | null;
   can_update_process?: boolean;
   can_edit_payments?: boolean;
+  // Certificado provisório da DGEG (Dados de licenciamento); null sem data ou sem acesso.
+  provisional_certificate_date?: string | null;
+  can_view_licensing_data?: boolean;
+  can_edit_licensing_data?: boolean;
 }
 
 export type PaymentMilestoneCode = "adjudicacao" | "entrada_obra" | "fim_obra" | "certificado_final";
@@ -586,6 +590,29 @@ export const updateActualCost = (id: string, costId: string, body: ProjectActual
   apiPut<ProjectCosts>(`/api/projects/${id}/costs/actual/${costId}`, body);
 export const deleteActualCost = (id: string, costId: string) =>
   apiDelete<ProjectCosts>(`/api/projects/${id}/costs/actual/${costId}`);
+// Faturação: marcos por faturar (já faturáveis e previsão pelo calendário de obras).
+export interface BillingForecastItem {
+  project_id: string;
+  project_name: string;
+  client_name: string | null;
+  pm_name: string | null;
+  lifecycle_status: string | null;
+  lifecycle_label: string | null;
+  milestone: PaymentMilestoneCode;
+  milestone_label: string;
+  // faturavel | previsto | sem_data
+  state: string;
+  date: string | null;
+  // estado | criacao | inicio_obra | fim_obra | estimativa
+  date_source: string | null;
+  amount: string | null;
+}
+export interface BillingForecast {
+  items: BillingForecastItem[];
+  split: Record<string, string>;
+  certificate_lag_days: number;
+}
+export const getBillingForecast = () => apiGet<BillingForecast>("/api/billing/forecast");
 export const getProjectCosts = (id: string) => apiGet<ProjectCosts>(`/api/projects/${id}/costs`);
 
 // Página Custos: todas as obras visíveis (`cost.view`). O período filtra só os custos reais.

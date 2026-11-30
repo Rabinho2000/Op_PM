@@ -52,7 +52,7 @@ import {
 } from "../utils/projectListConfig";
 import "./ProjectsList.css";
 import ProjectsClickupView from "./ProjectsClickupView";
-import { CheckpointBox, InstallerPicker } from "./ProjectsClickupControls";
+import { CheckpointBox, InstallerPicker, ProvisionalCertificateBox } from "./ProjectsClickupControls";
 import { errorDetail } from "../utils/errors";
 
 type ActiveFilter = ProjectListFilters["active"];
@@ -464,6 +464,8 @@ function renderProjectCell(
       const checkpoint = extras.checkpoints.find((item) => item.key === column);
       return checkpoint ? <CheckpointBox project={project} checkpoint={checkpoint} onChanged={onChanged} /> : <span className="muted">—</span>;
     }
+    case "dgeg_provisorio":
+      return project.can_view_licensing_data ? <ProvisionalCertificateBox project={project} onChanged={onChanged} /> : <span className="muted">—</span>;
     case "installer":
       if (rowOptions.inline_controls && project.can_plan_work) {
         return <InstallerPicker project={project} installers={extras.installers} onChanged={onChanged} />;

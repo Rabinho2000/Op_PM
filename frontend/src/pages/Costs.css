@@ -179,3 +179,23 @@
 .costs-table--projects th:first-child {
   min-width: 220px;
 }
+
+/* Faturação: previsão agrupada por mês. */
+.billing-month + .billing-month {
+  border-top: 1px solid var(--border);
+}
+.billing-month__title {
+  display: flex;
+  justify-content: space-between;
+  gap: 12px;
+  flex-wrap: wrap;
+  margin: 0;
+  padding: 12px 16px 4px;
+  font-size: 0.95rem;
+  text-transform: capitalize;
+}
+.billing-month__title .muted {
+  text-transform: none;
+  font-weight: 500;
+  font-size: 0.82rem;
+}
