@@ -886,6 +886,11 @@ export default function ProjectDetail() {
                 <span className="project-detail-page__meta" data-testid="header-sale-price">
                   Preço de venda: <strong>{formatEur(costs.sale_price)}</strong>
                 </span>
+                {costs.actual_cost_total !== null && (
+                  <span className="project-detail-page__meta" data-testid="header-actual-cost">
+                    Custo real: <strong>{formatEur(costs.actual_cost_total)}</strong>
+                  </span>
+                )}
               </>
             )}
           </div>

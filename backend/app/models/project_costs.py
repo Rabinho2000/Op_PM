@@ -7,10 +7,11 @@ da obra) poder casar linha a linha. Valores em `Numeric`, nunca `Float` (ver
 """
 from __future__ import annotations
 
+import datetime as dt
 import uuid
 from decimal import Decimal
 
-from sqlalchemy import ForeignKey, Numeric, String, UniqueConstraint
+from sqlalchemy import Date, ForeignKey, Numeric, String, Text, UniqueConstraint
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
 from app.db import Base, GUID
@@ -104,3 +105,40 @@ class ProjectSalePrice(UUIDPk, TimestampMixin, Base):
         GUID(), ForeignKey("people.id", ondelete="SET NULL", name="fk_project_sale_price_person"), nullable=True
     )
     updated_by_person: Mapped[Person | None] = relationship(lazy="joined", foreign_keys=[updated_by_person_id])
+
+
+# manual: registado no Op_PM; onedrive: lido da pasta de proformas da obra (futuro).
+ACTUAL_COST_SOURCES: tuple[str, ...] = ("manual", "onedrive")
+
+
+class ProjectActualCost(UUIDPk, TimestampMixin, Base):
+    """Custo real de uma obra: uma compra/fatura (ou proforma), com categoria do
+    Financial. Valor sem IVA; negativo para notas de crédito."""
+
+    __tablename__ = "project_actual_costs"
+    __table_args__ = (
+        vocabulary_check("category", COST_CATEGORIES, name="ck_project_actual_cost_category"),
+        vocabulary_check("source", ACTUAL_COST_SOURCES, name="ck_project_actual_cost_source"),
+        # O mesmo ficheiro da pasta OneDrive não entra duas vezes.
+        UniqueConstraint("project_id", "source_reference", name="uq_project_actual_cost_source_ref"),
+    )
+
+    project_id: Mapped[uuid.UUID] = mapped_column(
+        GUID(), ForeignKey("projects.id", ondelete="CASCADE", name="fk_project_actual_cost_project"), nullable=False, index=True
+    )
+    category: Mapped[str] = mapped_column(String(32), nullable=False)
+    amount: Mapped[Decimal] = mapped_column(MONEY, nullable=False)
+    document_date: Mapped[dt.date | None] = mapped_column(Date, nullable=True)
+    supplier: Mapped[str] = mapped_column(String(200), nullable=False, default="")
+    document_number: Mapped[str] = mapped_column(String(100), nullable=False, default="")
+    description: Mapped[str] = mapped_column(Text, nullable=False, default="")
+    source: Mapped[str] = mapped_column(String(16), nullable=False, default="manual")
+    # Caminho/id do ficheiro de origem (OneDrive); None quando é manual.
+    source_reference: Mapped[str | None] = mapped_column(String(512), nullable=True)
+    created_by_person_id: Mapped[uuid.UUID | None] = mapped_column(
+        GUID(), ForeignKey("people.id", ondelete="SET NULL", name="fk_project_actual_cost_created_by"), nullable=True
+    )
+    updated_by_person_id: Mapped[uuid.UUID | None] = mapped_column(
+        GUID(), ForeignKey("people.id", ondelete="SET NULL", name="fk_project_actual_cost_updated_by"), nullable=True
+    )
+    created_by_person: Mapped[Person | None] = relationship(lazy="joined", foreign_keys=[created_by_person_id])

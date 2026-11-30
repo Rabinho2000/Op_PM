@@ -7,13 +7,17 @@ from fastapi import APIRouter, Depends, File, HTTPException, UploadFile
 from sqlalchemy.orm import Session
 
 from app.db import get_db
-from app.schemas.project_costs import FinancialExcelPreview, ProjectCostsRead, ProjectCostsUpdate
+from app.schemas.project_costs import FinancialExcelPreview, ProjectActualCostWrite, ProjectCostsRead, ProjectCostsUpdate
 from app.security.current_user import get_auth_context
 from app.security.guards import permission_denied_message
 from app.security.permissions import AuthContext
 from app.services.financial_excel import MAX_UPLOAD_BYTES, FinancialExcelError
 from app.services.project_costs import (
+    ActualCostNotFound,
     InvalidCostCategory,
+    create_actual_cost,
+    delete_actual_cost,
+    update_actual_cost,
     import_financial_excel,
     preview_financial_excel,
     ProjectCostsNotFound,
@@ -115,3 +119,55 @@ def import_financial_excel_endpoint(
         raise HTTPException(status_code=404, detail=NOT_FOUND) from exc
     except FinancialExcelError as exc:
         raise HTTPException(status_code=422, detail=str(exc)) from exc
+
+
+ACTUAL_NOT_FOUND = "Custo real não encontrado nesta obra."
+_EDIT_DENIED = [Depends(permission_denied_message("Sem permissão para registar custos reais neste projeto."))]
+
+
+def _actual_errors(exc: Exception) -> HTTPException:
+    if isinstance(exc, ProjectCostsNotFound):
+        return HTTPException(status_code=404, detail=NOT_FOUND)
+    if isinstance(exc, ActualCostNotFound):
+        return HTTPException(status_code=404, detail=ACTUAL_NOT_FOUND)
+    return HTTPException(status_code=422, detail=f"Categoria de custo inválida: {exc}.")
+
+
+@router.post("/{project_id}/costs/actual", response_model=ProjectCostsRead, status_code=201, dependencies=_EDIT_DENIED)
+def create_actual_cost_endpoint(
+    project_id: uuid.UUID,
+    body: ProjectActualCostWrite,
+    db: Session = Depends(get_db),
+    ctx: AuthContext = Depends(get_auth_context),
+) -> ProjectCostsRead:
+    try:
+        return create_actual_cost(db, ctx=ctx, project_id=project_id, body=body)
+    except (ProjectCostsNotFound, InvalidCostCategory) as exc:
+        raise _actual_errors(exc) from exc
+
+
+@router.put("/{project_id}/costs/actual/{cost_id}", response_model=ProjectCostsRead, dependencies=_EDIT_DENIED)
+def update_actual_cost_endpoint(
+    project_id: uuid.UUID,
+    cost_id: uuid.UUID,
+    body: ProjectActualCostWrite,
+    db: Session = Depends(get_db),
+    ctx: AuthContext = Depends(get_auth_context),
+) -> ProjectCostsRead:
+    try:
+        return update_actual_cost(db, ctx=ctx, project_id=project_id, cost_id=cost_id, body=body)
+    except (ProjectCostsNotFound, ActualCostNotFound, InvalidCostCategory) as exc:
+        raise _actual_errors(exc) from exc
+
+
+@router.delete("/{project_id}/costs/actual/{cost_id}", response_model=ProjectCostsRead, dependencies=_EDIT_DENIED)
+def delete_actual_cost_endpoint(
+    project_id: uuid.UUID,
+    cost_id: uuid.UUID,
+    db: Session = Depends(get_db),
+    ctx: AuthContext = Depends(get_auth_context),
+) -> ProjectCostsRead:
+    try:
+        return delete_actual_cost(db, ctx=ctx, project_id=project_id, cost_id=cost_id)
+    except (ProjectCostsNotFound, ActualCostNotFound) as exc:
+        raise _actual_errors(exc) from exc

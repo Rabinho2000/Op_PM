@@ -469,6 +469,30 @@ export interface ProjectCostCategory {
   amount: string | null;
   // "manual" | "financial" (Excel do Financial); null sem valor.
   source: string | null;
+  // Soma dos custos reais desta categoria (null se nenhum).
+  actual_amount: string | null;
+}
+export interface ProjectActualCost {
+  id: string;
+  category: string;
+  category_label: string;
+  amount: string;
+  document_date: string | null;
+  supplier: string;
+  document_number: string;
+  description: string;
+  source: string;
+  created_by: string | null;
+  created_at: string;
+  updated_at: string;
+}
+export interface ProjectActualCostWrite {
+  category: string;
+  amount: string;
+  document_date: string | null;
+  supplier: string;
+  document_number: string;
+  description: string;
 }
 export interface ProjectCosts {
   currency: string;
@@ -481,6 +505,8 @@ export interface ProjectCosts {
   updated_at: string | null;
   updated_by: string | null;
   can_edit: boolean;
+  actual_costs: ProjectActualCost[];
+  actual_cost_total: string | null;
 }
 export interface ProjectCostsUpdate {
   categories?: Record<string, string | null>;
@@ -506,6 +532,12 @@ export const previewFinancialExcel = (id: string, file: File) =>
   apiUpload<FinancialExcelPreview>(`/api/projects/${id}/costs/financial-excel/preview`, excelForm(file));
 export const importFinancialExcel = (id: string, file: File) =>
   apiUpload<ProjectCosts>(`/api/projects/${id}/costs/financial-excel`, excelForm(file));
+export const createActualCost = (id: string, body: ProjectActualCostWrite) =>
+  apiPost<ProjectCosts>(`/api/projects/${id}/costs/actual`, body);
+export const updateActualCost = (id: string, costId: string, body: ProjectActualCostWrite) =>
+  apiPut<ProjectCosts>(`/api/projects/${id}/costs/actual/${costId}`, body);
+export const deleteActualCost = (id: string, costId: string) =>
+  apiDelete<ProjectCosts>(`/api/projects/${id}/costs/actual/${costId}`);
 export const getProjectCosts = (id: string) => apiGet<ProjectCosts>(`/api/projects/${id}/costs`);
 export const updateProjectCosts = (id: string, changes: ProjectCostsUpdate) =>
   apiPut<ProjectCosts>(`/api/projects/${id}/costs`, changes);

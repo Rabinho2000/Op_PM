@@ -1,4 +1,5 @@
-"""Custos esperados por categoria do Financial e preço de venda de uma obra.
+"""Custos de uma obra: esperados por categoria do Financial, preço de venda e
+custos reais (compras/faturas registadas ao longo da obra).
 
 Ver: `cost.view` dentro do âmbito normal de projetos. Editar: `cost.edit_estimate`
 (operações) ou `cost.edit_real` (financeiro). Cada alteração fica no histórico
@@ -18,12 +19,15 @@ from app.models.project import Project
 from app.models.project_costs import (
     COST_CATEGORIES,
     COST_CATEGORY_LABELS,
+    ProjectActualCost,
     ProjectCostEstimate,
     ProjectSalePrice,
 )
 from app.schemas.project_costs import (
     FinancialExcelCategoryPreview,
     FinancialExcelPreview,
+    ProjectActualCostRead,
+    ProjectActualCostWrite,
     ProjectCostCategoryRead,
     ProjectCostsRead,
     ProjectCostsUpdate,
@@ -40,6 +44,10 @@ class ProjectCostsNotFound(LookupError):
 
 class InvalidCostCategory(ValueError):
     """Categoria que não é uma das do Financial."""
+
+
+class ActualCostNotFound(LookupError):
+    """Custo real inexistente nesta obra."""
 
 
 def can_view_project_costs(ctx: AuthContext, project: Project) -> bool:
@@ -88,6 +96,16 @@ def _read(db: Session, ctx: AuthContext, project: Project) -> ProjectCostsRead:
     updated_at, updated_by_id = max(stamped, key=lambda item: item[0]) if stamped else (None, None)
     person = db.get(Person, updated_by_id) if updated_by_id else None
 
+    actual_rows = (
+        db.query(ProjectActualCost)
+        .filter(ProjectActualCost.project_id == project.id)
+        .order_by(ProjectActualCost.document_date.desc().nulls_last(), ProjectActualCost.created_at.desc())
+        .all()
+    )
+    actual_by_category: dict[str, Decimal] = {}
+    for actual in actual_rows:
+        actual_by_category[actual.category] = actual_by_category.get(actual.category, Decimal("0")) + actual.amount
+
     return ProjectCostsRead(
         categories=[
             ProjectCostCategoryRead(
@@ -95,6 +113,7 @@ def _read(db: Session, ctx: AuthContext, project: Project) -> ProjectCostsRead:
                 label=COST_CATEGORY_LABELS[code],
                 amount=rows[code].amount if code in rows else None,
                 source=rows[code].source if code in rows else None,
+                actual_amount=actual_by_category.get(code),
             )
             for code in COST_CATEGORIES
         ],
@@ -106,7 +125,40 @@ def _read(db: Session, ctx: AuthContext, project: Project) -> ProjectCostsRead:
         updated_at=updated_at,
         updated_by=person.display_name if person else None,
         can_edit=can_edit_project_costs(ctx, project),
+        actual_costs=[_actual_read(actual) for actual in actual_rows],
+        actual_cost_total=sum(actual_by_category.values(), Decimal("0")) if actual_rows else None,
     )
+
+
+def _actual_read(row: ProjectActualCost) -> ProjectActualCostRead:
+    return ProjectActualCostRead(
+        id=row.id,
+        category=row.category,
+        category_label=COST_CATEGORY_LABELS[row.category],
+        amount=row.amount,
+        document_date=row.document_date,
+        supplier=row.supplier,
+        document_number=row.document_number,
+        description=row.description,
+        source=row.source,
+        created_by=row.created_by_person.display_name if row.created_by_person else None,
+        created_at=row.created_at,
+        updated_at=row.updated_at,
+    )
+
+
+def _actual_summary(row: ProjectActualCost | None) -> str | None:
+    """Texto curto para o histórico da obra."""
+    if row is None:
+        return None
+    parts = [f"{row.category} {_money(row.amount)}"]
+    if row.supplier:
+        parts.append(row.supplier)
+    if row.document_number:
+        parts.append(row.document_number)
+    if row.document_date:
+        parts.append(row.document_date.isoformat())
+    return " · ".join(parts)
 
 
 def get_project_costs(db: Session, *, ctx: AuthContext, project_id: uuid.UUID) -> ProjectCostsRead:
@@ -247,5 +299,75 @@ def import_financial_excel(
         audit_source="financial_excel",
         note=f"Excel do Financial: {file_name}"[:500],
     )
+    db.commit()
+    return _read(db, ctx, project)
+
+
+def _record_actual_change(db: Session, ctx: AuthContext, project: Project, old: str | None, new: str | None) -> None:
+    if old != new:
+        record_project_change(
+            db,
+            project_id=project.id,
+            field_name="cost.actual",
+            old_value=old,
+            new_value=new,
+            source="ui",
+            changed_by_person_id=ctx.person_id,
+        )
+
+
+def _check_category(body: ProjectActualCostWrite) -> None:
+    if body.category not in COST_CATEGORIES:
+        raise InvalidCostCategory(body.category)
+
+
+def create_actual_cost(
+    db: Session, *, ctx: AuthContext, project_id: uuid.UUID, body: ProjectActualCostWrite
+) -> ProjectCostsRead:
+    project = _editable_project(db, ctx, project_id)
+    _check_category(body)
+    row = ProjectActualCost(
+        project_id=project.id,
+        **body.model_dump(),
+        source="manual",
+        created_by_person_id=ctx.person_id,
+        updated_by_person_id=ctx.person_id,
+    )
+    db.add(row)
+    db.flush()
+    _record_actual_change(db, ctx, project, None, _actual_summary(row))
+    db.commit()
+    return _read(db, ctx, project)
+
+
+def _actual_row(db: Session, project: Project, cost_id: uuid.UUID) -> ProjectActualCost:
+    row = db.get(ProjectActualCost, cost_id)
+    if row is None or row.project_id != project.id:
+        raise ActualCostNotFound
+    return row
+
+
+def update_actual_cost(
+    db: Session, *, ctx: AuthContext, project_id: uuid.UUID, cost_id: uuid.UUID, body: ProjectActualCostWrite
+) -> ProjectCostsRead:
+    project = _editable_project(db, ctx, project_id)
+    _check_category(body)
+    row = _actual_row(db, project, cost_id)
+    before = _actual_summary(row)
+    for field_name, value in body.model_dump().items():
+        setattr(row, field_name, value)
+    row.updated_by_person_id = ctx.person_id
+    _record_actual_change(db, ctx, project, before, _actual_summary(row))
+    db.commit()
+    return _read(db, ctx, project)
+
+
+def delete_actual_cost(
+    db: Session, *, ctx: AuthContext, project_id: uuid.UUID, cost_id: uuid.UUID
+) -> ProjectCostsRead:
+    project = _editable_project(db, ctx, project_id)
+    row = _actual_row(db, project, cost_id)
+    _record_actual_change(db, ctx, project, _actual_summary(row), None)
+    db.delete(row)
     db.commit()
     return _read(db, ctx, project)

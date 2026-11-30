@@ -16,6 +16,8 @@ const api = vi.hoisted(() => ({
   getProjectCosts: vi.fn(),
   updateProjectCosts: vi.fn(),
   previewFinancialExcel: vi.fn(),
+  createActualCost: vi.fn(),
+  deleteActualCost: vi.fn(),
   importFinancialExcel: vi.fn(),
 }));
 
@@ -280,9 +282,9 @@ describe("Detalhe do projeto — cabeçalho e navegação externa", () => {
   const COSTS = {
     currency: "EUR",
     categories: [
-      { code: "1_solar_panels", label: "Painéis solares", amount: "10000.00", source: "manual" },
-      { code: "2_inverters", label: "Inversores", amount: null, source: null },
-      { code: "4_labor", label: "Mão de obra", amount: "2500.00", source: "manual" },
+      { code: "1_solar_panels", label: "Painéis solares", amount: "10000.00", source: "manual", actual_amount: "8000.00" },
+      { code: "2_inverters", label: "Inversores", amount: null, source: null, actual_amount: null },
+      { code: "4_labor", label: "Mão de obra", amount: "2500.00", source: "manual", actual_amount: null },
     ],
     expected_cost_total: "12500.00",
     sale_price: "20000.00",
@@ -292,6 +294,23 @@ describe("Detalhe do projeto — cabeçalho e navegação externa", () => {
     updated_at: "2026-11-30T10:00:00Z",
     updated_by: "Chefe Sintético",
     can_edit: true,
+    actual_costs: [
+      {
+        id: "ac-1",
+        category: "1_solar_panels",
+        category_label: "Painéis solares",
+        amount: "8000.00",
+        document_date: "2026-11-20",
+        supplier: "Fornecedor Sintético A",
+        document_number: "PF 2026/1",
+        description: "Módulos",
+        source: "manual",
+        created_by: "Financeiro Sintético",
+        created_at: "2026-11-20T10:00:00Z",
+        updated_at: "2026-11-20T10:00:00Z",
+      },
+    ],
+    actual_cost_total: "8000.00",
   };
 
   it("mostra custo esperado e preço de venda no topo e o separador Custos com cost.view", async () => {
@@ -306,8 +325,12 @@ describe("Detalhe do projeto — cabeçalho e navegação externa", () => {
     expect(screen.getByTestId("header-sale-price")).toHaveTextContent("20 000,00");
     expect(await screen.findByRole("heading", { name: "Custos do projeto" })).toBeInTheDocument();
     expect(screen.getByRole("rowheader", { name: /Painéis solares/ })).toBeInTheDocument();
-    expect(screen.getByText("80 %")).toBeInTheDocument();
-    expect(screen.getByRole("rowheader", { name: "Custo total esperado" })).toBeInTheDocument();
+    // Painéis: 8000 de 10 000 → 80 % gasto, 2000 abaixo do esperado.
+    expect(screen.getAllByText("80 %").length).toBeGreaterThan(0);
+    expect(screen.getByText("-2 000,00 €")).toBeInTheDocument();
+    expect(screen.getByTestId("header-actual-cost")).toHaveTextContent("8 000,00");
+    expect(screen.getByRole("rowheader", { name: "Total" })).toBeInTheDocument();
+    expect(screen.getByRole("cell", { name: "PF 2026/1" })).toBeInTheDocument();
 
     fireEvent.click(screen.getByRole("button", { name: "Editar à mão" }));
     fireEvent.change(screen.getByLabelText(/Preço de venda ao cliente/), { target: { value: "21 000,5" } });
@@ -360,6 +383,46 @@ describe("Detalhe do projeto — cabeçalho e navegação externa", () => {
     expect(await screen.findByTestId("header-sale-price")).toHaveTextContent("21 000,00");
     expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
     expect(screen.getByText("à mão")).toBeInTheDocument();
+  });
+
+  it("adiciona e apaga custos reais", async () => {
+    api.getProjectCosts.mockResolvedValue({ ...COSTS, actual_costs: [], actual_cost_total: null });
+    api.createActualCost.mockResolvedValue(COSTS);
+    api.deleteActualCost.mockResolvedValue({ ...COSTS, actual_costs: [], actual_cost_total: null });
+    const confirm = vi.spyOn(window, "confirm").mockReturnValue(true);
+    renderWithProviders(<ProjectDetail />, {
+      me: makeMe({ permissions: ["project.view_all", "cost.view", "cost.edit_real"] }),
+      route: "/projects/proj-1?tab=custos",
+      path: "/projects/:projectId",
+    });
+    expect(await screen.findByText("Ainda sem custos reais")).toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: "Adicionar custo real" }));
+    const dialog = await screen.findByRole("dialog", { name: "Adicionar custo real" });
+    const save = within(dialog).getByRole("button", { name: "Guardar" });
+    expect(save).toBeDisabled();
+    fireEvent.change(within(dialog).getByLabelText("Categoria *"), { target: { value: "1_solar_panels" } });
+    fireEvent.change(within(dialog).getByLabelText(/Valor sem IVA/), { target: { value: "0" } });
+    expect(save).toBeDisabled();
+    fireEvent.change(within(dialog).getByLabelText(/Valor sem IVA/), { target: { value: "8.000,00" } });
+    fireEvent.change(within(dialog).getByLabelText("Fornecedor"), { target: { value: "Fornecedor Sintético A" } });
+    fireEvent.change(within(dialog).getByLabelText("Nº da fatura / proforma"), { target: { value: "PF 2026/1" } });
+    fireEvent.change(within(dialog).getByLabelText("Data do documento"), { target: { value: "2026-11-20" } });
+    fireEvent.click(save);
+    await waitFor(() =>
+      expect(api.createActualCost).toHaveBeenCalledWith("proj-1", {
+        category: "1_solar_panels",
+        amount: "8000.00",
+        document_date: "2026-11-20",
+        supplier: "Fornecedor Sintético A",
+        document_number: "PF 2026/1",
+        description: "",
+      }),
+    );
+    expect(await screen.findByRole("cell", { name: "PF 2026/1" })).toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: "Apagar custo real PF 2026/1" }));
+    await waitFor(() => expect(api.deleteActualCost).toHaveBeenCalledWith("proj-1", "ac-1"));
+    expect(await screen.findByText("Ainda sem custos reais")).toBeInTheDocument();
+    confirm.mockRestore();
   });
 
   it("esconde custos sem cost.view", async () => {

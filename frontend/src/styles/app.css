@@ -4885,3 +4885,18 @@ a.cell-title:hover {
   font-weight: 700;
   color: var(--brand, var(--success));
 }
+.project-costs-page {
+  display: grid;
+  gap: 16px;
+}
+.project-actual-costs td {
+  vertical-align: top;
+}
+.project-actual-costs__description {
+  max-width: 320px;
+  white-space: pre-wrap;
+}
+.project-actual-costs__actions {
+  white-space: nowrap;
+  text-align: right;
+}

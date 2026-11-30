@@ -4,10 +4,11 @@ Valores monetários em `Decimal` (vão em JSON como texto, ex.: "1234.50")."""
 from __future__ import annotations
 
 import datetime as dt
+import uuid
 from decimal import Decimal
 from typing import Annotated
 
-from pydantic import BaseModel, ConfigDict, Field
+from pydantic import BaseModel, ConfigDict, Field, field_validator
 
 
 class ProjectCostCategoryRead(BaseModel):
@@ -16,6 +17,23 @@ class ProjectCostCategoryRead(BaseModel):
     amount: Decimal | None
     # manual | financial (Excel do Financial); None sem valor.
     source: str | None = None
+    # Soma dos custos reais registados nesta categoria (None se nenhum).
+    actual_amount: Decimal | None = None
+
+
+class ProjectActualCostRead(BaseModel):
+    id: uuid.UUID
+    category: str
+    category_label: str
+    amount: Decimal
+    document_date: dt.date | None
+    supplier: str
+    document_number: str
+    description: str
+    source: str
+    created_by: str | None
+    created_at: dt.datetime
+    updated_at: dt.datetime
 
 
 class ProjectCostsRead(BaseModel):
@@ -32,6 +50,9 @@ class ProjectCostsRead(BaseModel):
     updated_at: dt.datetime | None
     updated_by: str | None
     can_edit: bool
+    # Custos reais (compras/faturas), mais recentes primeiro.
+    actual_costs: list[ProjectActualCostRead] = Field(default_factory=list)
+    actual_cost_total: Decimal | None = None
 
 
 # Não negativo, 2 casas decimais, até 9 999 999 999,99 (Numeric(12, 2)).
@@ -66,3 +87,27 @@ class FinancialExcelPreview(BaseModel):
     sale_price: Decimal | None
     current_sale_price: Decimal | None
     warnings: list[str]
+
+
+# Pode ser negativo (nota de crédito), nunca zero.
+SignedMoney = Annotated[Decimal, Field(max_digits=12, decimal_places=2)]
+
+
+class ProjectActualCostWrite(BaseModel):
+    """Um custo real (compra/fatura). Valor sem IVA."""
+
+    model_config = ConfigDict(extra="forbid", str_strip_whitespace=True)
+
+    category: str
+    amount: SignedMoney
+    document_date: dt.date | None = None
+    supplier: str = Field(default="", max_length=200)
+    document_number: str = Field(default="", max_length=100)
+    description: str = Field(default="", max_length=2000)
+
+    @field_validator("amount")
+    @classmethod
+    def _not_zero(cls, value: Decimal) -> Decimal:
+        if value == 0:
+            raise ValueError("O valor não pode ser zero.")
+        return value

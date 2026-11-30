@@ -5,6 +5,7 @@ import { errorDetail } from "../utils/errors";
 import { eurInputValue, formatEur, parseEurInput } from "../utils/money";
 import { formatDateTimePt } from "../utils/dates";
 import FinancialExcelImport from "./FinancialExcelImport";
+import ProjectActualCosts from "./ProjectActualCosts";
 
 type Draft = { categories: Record<string, string>; sale_price: string };
 
@@ -15,9 +16,17 @@ function draftOf(costs: ProjectCostsData): Draft {
   };
 }
 
-function share(amount: string | null, total: string | null): string {
-  if (amount === null || total === null || Number(total) === 0) return "";
-  return `${((Number(amount) / Number(total)) * 100).toLocaleString("pt-PT", { maximumFractionDigits: 1 })} %`;
+function percent(part: string | null, whole: string | null): string {
+  if (part === null || whole === null || Number(whole) === 0) return "";
+  return `${((Number(part) / Number(whole)) * 100).toLocaleString("pt-PT", { maximumFractionDigits: 1 })} %`;
+}
+
+/** Real − esperado (positivo = acima do esperado). Vazio sem custo real. */
+function deviation(expected: string | null, actual: string | null): { text: string; over: boolean } | null {
+  if (actual === null) return null;
+  const diff = Number(actual) - Number(expected ?? 0);
+  const text = `${diff > 0 ? "+" : ""}${formatEur(diff.toFixed(2))}`;
+  return { text, over: diff > 0.005 };
 }
 
 function sourceNote(costs: ProjectCostsData): string {
@@ -41,6 +50,22 @@ export function ProjectCostsSummary({ costs }: { costs: ProjectCostsData }) {
       <div>
         <dt>Custo esperado</dt>
         <dd>{formatEur(costs.expected_cost_total)}</dd>
+      </div>
+      <div>
+        <dt>Custo real até agora</dt>
+        <dd
+          className={
+            costs.actual_cost_total !== null && costs.expected_cost_total !== null &&
+            Number(costs.actual_cost_total) > Number(costs.expected_cost_total)
+              ? "text-danger"
+              : undefined
+          }
+        >
+          {formatEur(costs.actual_cost_total)}
+          {costs.actual_cost_total !== null && costs.expected_cost_total !== null && (
+            <span className="cost-summary__pct">{percent(costs.actual_cost_total, costs.expected_cost_total)} do esperado</span>
+          )}
+        </dd>
       </div>
       <div>
         <dt>Margem esperada</dt>
@@ -117,6 +142,7 @@ export default function ProjectCosts({
   const empty = costs.expected_cost_total === null && costs.sale_price === null;
 
   return (
+    <div className="project-costs-page">
     <form className="project-costs" onSubmit={(event) => void save(event)}>
       <Card
         title="Custos do projeto"
@@ -167,7 +193,9 @@ export default function ProjectCosts({
               <tr>
                 <th scope="col">Categoria</th>
                 <th scope="col" className="num">Custo esperado</th>
-                <th scope="col" className="num">% do custo</th>
+                <th scope="col" className="num">Custo real</th>
+                <th scope="col" className="num">Diferença</th>
+                <th scope="col" className="num">% gasto</th>
               </tr>
             </thead>
             <tbody>
@@ -198,15 +226,25 @@ export default function ProjectCosts({
                       </>
                     )}
                   </td>
-                  <td className="num muted">{editing ? "" : share(category.amount, costs.expected_cost_total)}</td>
+                  <td className="num">{category.actual_amount === null ? "—" : formatEur(category.actual_amount)}</td>
+                  {(() => {
+                    const dev = deviation(category.amount, category.actual_amount);
+                    return <td className={`num${dev?.over ? " text-danger" : " muted"}`}>{dev?.text ?? ""}</td>;
+                  })()}
+                  <td className="num muted">{percent(category.actual_amount, category.amount)}</td>
                 </tr>
               ))}
             </tbody>
             <tfoot>
               <tr>
-                <th scope="row">Custo total esperado</th>
+                <th scope="row">Total</th>
                 <td className="num">{formatEur(costs.expected_cost_total)}</td>
-                <td />
+                <td className="num">{formatEur(costs.actual_cost_total)}</td>
+                {(() => {
+                  const dev = deviation(costs.expected_cost_total, costs.actual_cost_total);
+                  return <td className={`num${dev?.over ? " text-danger" : ""}`}>{dev?.text ?? ""}</td>;
+                })()}
+                <td className="num">{percent(costs.actual_cost_total, costs.expected_cost_total)}</td>
               </tr>
             </tfoot>
           </table>
@@ -219,5 +257,7 @@ export default function ProjectCosts({
         {saveError && <Alert tone="danger" title="Custos não guardados">{saveError}</Alert>}
       </Card>
     </form>
+    <ProjectActualCosts projectId={projectId} costs={costs} onChanged={onChanged} />
+    </div>
   );
 }
