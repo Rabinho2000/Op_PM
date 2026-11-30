@@ -38,8 +38,11 @@ def _other_project(db):
 def test_derive_licensing_state_each_stage():
     assert derive_licensing_state(None) == "sem_registo"
     assert derive_licensing_state(ProjectLicensingData()) == "sem_registo"
+    # O cadastro deixou de existir: uma data de cadastro sozinha não conta.
+    only_cadastro = ProjectLicensingData()
+    only_cadastro.registration_date = dt.date(2026, 1, 1)
+    assert derive_licensing_state(only_cadastro) == "sem_registo"
     stages = [
-        ("registration_date", "cadastrado"),
         ("certification_request_date", "certificacao_pedida"),
         ("inspection_date", "inspecionado"),
         ("provisional_certificate_date", "certificado_provisorio"),

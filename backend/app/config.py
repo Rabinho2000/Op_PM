@@ -100,6 +100,8 @@ class Settings(BaseSettings):
     # Ferramenta embebida de dimensionamento: ficheiro privado opcional,
     # servido apenas pelo endpoint protegido por `cable_design.view_costs`.
     cable_tool_file: Path | None = Field(default=None, alias="CABLE_TOOL_FILE")
+    # Ferramenta Solcor PV Layout (HTML privado, fora do Git), aberta no Layout FV.
+    pv_layout_tool_file: Path | None = Field(default=None, alias="PV_LAYOUT_TOOL_FILE")
     # Fotografias principais de projetos. O volume /app/data já existe em produção;
     # o subdiretório é privado e pode ser redirecionado em testes via env.
     project_photo_dir: Path = Field(default=Path("/app/data/project_photos"), alias="PROJECT_PHOTO_DIR")
@@ -151,7 +153,7 @@ class Settings(BaseSettings):
             return None
         return value
 
-    @field_validator("cable_tool_file", mode="before")
+    @field_validator("cable_tool_file", "pv_layout_tool_file", mode="before")
     @classmethod
     def _empty_cable_tool_file_is_none(cls, value: object) -> object:
         if value is None or (isinstance(value, str) and not value.strip()):
@@ -182,6 +184,38 @@ class Settings(BaseSettings):
     # Pasta local onde o adapter de fallback grava rascunhos .eml/.ics
     # enquanto o Graph real não estiver configurado.
     graph_fallback_dir: str = Field(default="./data/outbox", alias="GRAPH_FALLBACK_DIR")
+    # Planeamento → calendário Outlook dos responsáveis (convites enviados a
+    # partir desta caixa de correio). Só atua com GRAPH_ENABLED=true.
+    graph_calendar_sync_enabled: bool = Field(default=False, alias="GRAPH_CALENDAR_SYNC_ENABLED")
+    graph_planning_mailbox: str = Field(default="", alias="GRAPH_PLANNING_MAILBOX")
+
+    def calendar_sync_active(self) -> bool:
+        return bool(self.graph_enabled and self.graph_calendar_sync_enabled and self.graph_planning_mailbox.strip())
+
+    # --- Relatório semanal/mensal: ponto de partida das deslocações ---
+    # Coordenadas (graus decimais) de onde os PMs saem, normalmente o escritório
+    # ou o armazém. Vazias: o relatório lista as deslocações sem quilómetros.
+    report_base_lat: float | None = Field(default=None, alias="REPORT_BASE_LAT")
+    report_base_lon: float | None = Field(default=None, alias="REPORT_BASE_LON")
+
+    @field_validator("report_base_lat", "report_base_lon", mode="before")
+    @classmethod
+    def _blank_coordinate_is_none(cls, value: object) -> object:
+        # `REPORT_BASE_LAT=` vazio no .env significa "não configurado".
+        if isinstance(value, str) and not value.strip():
+            return None
+        return value
+
+    def report_base_coordinates(self) -> tuple[float, float] | None:
+        if self.report_base_lat is None or self.report_base_lon is None:
+            return None
+        return (self.report_base_lat, self.report_base_lon)
+
+    # --- Caixas de etapas na lista de projetos (process_checkpoints) ---
+    # Liga cada caixa a uma etapa do processo, ex.:
+    # "visita_tecnica=etapa-06,projeto_eletrotecnico=etapa-08,fps=etapa-05,dgeg=etapa-13".
+    # Vazio: a etapa é encontrada pelo título (ver app/services/process_checkpoints.py).
+    process_checkpoint_stages: str = Field(default="", alias="PROCESS_CHECKPOINT_STAGES")
 
     # --- Scheduler do relatório semanal (app/cli/client_reports.py) ---
     # Utilizador de serviço com client_report.manage e âmbito global
@@ -208,9 +242,35 @@ class Settings(BaseSettings):
     financial_api_base_url: str = Field(default="", alias="FINANCIAL_API_BASE_URL")
     financial_api_key: str = Field(default="", alias="FINANCIAL_API_KEY")
 
+    # --- Assistente Claude (ver docs/ASSISTENTE_CLAUDE.md) ---
+    # Ligado só com CLAUDE_ENABLED=true E uma chave. A chave vem de preferência
+    # de um ficheiro privado (CLAUDE_API_KEY_FILE), lido no momento do pedido;
+    # sem chave o assistente responde 503 e o resto da aplicação não é afetado.
     claude_enabled: bool = Field(default=False, alias="CLAUDE_ENABLED")
     claude_api_key: str = Field(default="", alias="CLAUDE_API_KEY")
-    claude_model: str = Field(default="claude-sonnet-5", alias="CLAUDE_MODEL")
+    claude_api_key_file: str = Field(default="", alias="CLAUDE_API_KEY_FILE")
+    claude_model: str = Field(default="claude-opus-5-5", alias="CLAUDE_MODEL")
+    # Limite de perguntas por pessoa e por hora (controla o custo).
+    claude_requests_per_hour: int = Field(default=40, alias="CLAUDE_REQUESTS_PER_HOUR", ge=1, le=1000)
+
+    # --- Conector MCP para o Claude de cada pessoa (docs/CONECTOR_MCP.md) ---
+    # Serviço à parte (`uvicorn app.mcp_server:app`), o único exposto fora da
+    # rede privada. Login Microsoft (Entra) por um proxy OAuth; o Op_PM volta a
+    # validar o token Microsoft com as regras de sempre (tenant, scope, utilizador).
+    mcp_enabled: bool = Field(default=False, alias="MCP_ENABLED")
+    # Endereço público do serviço (https://...), sem o /mcp no fim.
+    mcp_public_url: str = Field(default="", alias="MCP_PUBLIC_URL")
+    # App Entra usada no login (por omissão a do Op_PM) e o segredo dela, em ficheiro.
+    mcp_entra_client_id: str = Field(default="", alias="MCP_ENTRA_CLIENT_ID")
+    mcp_entra_client_secret_file: str = Field(default="", alias="MCP_ENTRA_CLIENT_SECRET_FILE")
+    # "Application ID URI" da app Entra (Expose an API). Vazio: api://<client id>.
+    mcp_entra_identifier_uri: str = Field(default="", alias="MCP_ENTRA_IDENTIFIER_URI")
+    # Chave (ficheiro) que assina os tokens dados à Claude e cifra o estado OAuth guardado.
+    mcp_jwt_signing_key_file: str = Field(default="", alias="MCP_JWT_SIGNING_KEY_FILE")
+    # Pasta (persistente, partilhada) do estado OAuth cifrado: registos de clientes e tokens.
+    mcp_oauth_store_dir: str = Field(default="/app/data/mcp-oauth", alias="MCP_OAUTH_STORE_DIR")
+    # Limite de consultas por pessoa e por hora pelo conector.
+    mcp_requests_per_hour: int = Field(default=300, alias="MCP_REQUESTS_PER_HOUR", ge=1, le=10000)
 
     # --- Cifra das credenciais de portais por projeto (ver docs/PLANO_LICENCIAMENTO_SIM.md) ---
     # Caminho de ficheiro com a chave Fernet (uma linha). Nunca um valor
@@ -272,15 +332,15 @@ class Settings(BaseSettings):
     def _reject_integrations_without_implementation(self) -> Settings:
         """Recusa as flags de integrações que ainda não têm implementação real.
 
-        `CLICKUP_ENABLED`, `FINANCIAL_ENABLED` e `CLAUDE_ENABLED` não ligam a
+        `CLICKUP_ENABLED` e `FINANCIAL_ENABLED` não ligam a
         nada: ligá-las não teria efeito, mas `/health` passaria a anunciar a
         integração como ativa. Falhar no arranque é mais seguro do que aceitar
         a flag em silêncio. (A integração ClickUp real está adiada, não
-        cancelada — ver docs/ANALISE_OP_PM.md, "Mock vs. real".)"""
+        cancelada — ver docs/ANALISE_OP_PM.md, "Mock vs. real".) O assistente
+        Claude já tem implementação (app/services/assistant.py)."""
         pending = {
             "CLICKUP_ENABLED": self.clickup_enabled,
             "FINANCIAL_ENABLED": self.financial_enabled,
-            "CLAUDE_ENABLED": self.claude_enabled,
         }
         enabled = [name for name, value in pending.items() if value]
         if enabled:

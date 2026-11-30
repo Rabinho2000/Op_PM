@@ -1,339 +1,539 @@
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useMemo, useState } from "react";
 import { Link } from "react-router-dom";
 import {
-  ABSENCE_TYPE_LABELS,
-  AbsenceMini,
+  CalendarEvent,
   DashboardSummary,
+  DashboardWorkProject,
   DashboardWorks,
-  DEFAULT_TASK_TYPE_LABELS,
+  GoalChartData,
+  GoalPeriod,
   getDashboardSummary,
   getDashboardWorks,
-  getMapData,
-  MapData,
-  ProjectMini,
-  TASK_PRIORITY_LABELS,
-  TaskMini,
-  WeekDaySummary,
+  getPerformanceSummary,
+  Holiday,
+  listCalendarEvents,
+  listHolidays,
+  PerformanceSummary,
+  previewGoalChart,
   errorMessage,
 } from "../api/client";
-import DashboardWorksPanel from "../components/DashboardWorksPanel";
-import Icon, { IconName } from "../components/Icon";
-import {
-  Alert,
-  Avatar,
-  Badge,
-  Card,
-  EmptyState,
-  ErrorState,
-  LoadingState,
-  PageHeader,
-  StatCard,
-  StatsSkeleton,
-  Tone,
-} from "../components/ui";
+import Icon from "../components/Icon";
+import { useLifecycleStatuses } from "../components/LifecycleStatus";
+import { Alert, Badge, Card, EmptyState, ErrorState, LoadingState, PageHeader, StatCard } from "../components/ui";
 import { useSession } from "../session/SessionContext";
-import {
-  daysUntilLabel,
-  formatDatePt,
-  formatDayMonthPt,
-  relativeDayLabel,
-  todayIsoLisbon,
-  weekdayShortPt,
-} from "../utils/dates";
-import { ABSENCE_TYPE_TONES, TASK_PRIORITY_TONES, TASK_TYPE_ICONS } from "../utils/labels";
+import { addDaysIso, formatDatePt, lisbonWallClockToIso, todayIsoLisbon } from "../utils/dates";
+import "./Home.css";
 
-// Painel inicial: TODOS os números vêm de GET /api/dashboard/summary,
-// já calculados e filtrados pelo servidor (D-041). Aqui só se apresenta —
-// nunca se calculam métricas a partir de listas completas.
+// Painel inicial — visão geral da operação:
+//  1. kWp e instalações construídas no ano, face à meta anual (Metas e indicadores);
+//  2. obras a decorrer e obras a começar nas próximas 2 semanas;
+//  3. projetos do ano por estado;
+//  4. deslocações/tarefas da semana (calendário de planeamento).
+// Todos os números vêm do servidor; aqui só se apresenta.
 
-const LIST_LIMIT = 6;
+const UPCOMING_DAYS = 14;
+const WORK_LIST_LIMIT = 8;
 
 function greeting(now: Date = new Date()): string {
   const hour = Number(
-    new Intl.DateTimeFormat("en-GB", { timeZone: "Europe/Lisbon", hour: "numeric", hour12: false }).format(now)
+    new Intl.DateTimeFormat("pt-PT", { timeZone: "Europe/Lisbon", hour: "2-digit", hour12: false }).format(now)
   );
   if (hour < 13) return "Bom dia";
   if (hour < 20) return "Boa tarde";
   return "Boa noite";
 }
 
-function MoreLink({ total, to }: { total: number; to: string }) {
-  if (total <= LIST_LIMIT) return null;
+function mondayOf(iso: string): string {
+  const [y, m, d] = iso.split("-").map(Number);
+  const weekday = (new Date(Date.UTC(y, m - 1, d)).getUTCDay() + 6) % 7;
+  return addDaysIso(iso, -weekday);
+}
+
+function toNumber(value: string | number | null | undefined): number {
+  const n = Number(value ?? 0);
+  return Number.isFinite(n) ? n : 0;
+}
+
+function formatNumber(value: number, decimals = 0): string {
+  return value.toLocaleString("pt-PT", { minimumFractionDigits: 0, maximumFractionDigits: decimals });
+}
+
+// --- 1. KPIs anuais ---------------------------------------------------------
+
+const PACE_LABELS: Record<GoalPeriod["pace_status"], { label: string; tone: "success" | "warning" | "neutral" }> = {
+  ahead: { label: "Acima do ritmo", tone: "success" },
+  on_track: { label: "No ritmo", tone: "success" },
+  behind: { label: "Abaixo do ritmo", tone: "warning" },
+  no_target: { label: "Sem meta", tone: "neutral" },
+};
+
+function pickYearGoal(goals: GoalPeriod[], metrics: string[]): GoalPeriod | null {
+  const yearly = goals.filter((goal) => goal.period_type === "year" && metrics.includes(goal.metric));
+  return yearly.find((goal) => goal.scope === "company") ?? yearly[0] ?? null;
+}
+
+function KpiCard({
+  title,
+  unit,
+  decimals,
+  realized,
+  goal,
+  canManageGoals,
+}: {
+  title: string;
+  unit: string;
+  decimals: number;
+  realized: number;
+  goal: GoalPeriod | null;
+  canManageGoals: boolean;
+}) {
+  const target = goal ? toNumber(goal.target_value) : 0;
+  const percent = target > 0 ? (realized / target) * 100 : 0;
+  const expected = goal ? toNumber(goal.expected_pace) : 0;
+  const expectedPercent = target > 0 ? Math.min(100, (expected / target) * 100) : 0;
+  const pace = goal ? PACE_LABELS[goal.pace_status] : null;
   return (
-    <div className="list-more">
-      <Link to={to}>Ver todos ({total})</Link>
-    </div>
+    <section className="card home-kpi" aria-label={title}>
+      <div className="home-kpi__title">{title}</div>
+      <div className="home-kpi__value">
+        <span data-testid={`kpi-${unit}`}>{formatNumber(realized, decimals)}</span>
+        {goal && <span className="home-kpi__target"> / {formatNumber(target, decimals)} {unit}</span>}
+        {!goal && <span className="home-kpi__target"> {unit}</span>}
+      </div>
+      {goal ? (
+        <>
+          <div
+            className="home-kpi__bar"
+            role="progressbar"
+            aria-valuenow={Math.round(percent)}
+            aria-valuemin={0}
+            aria-valuemax={100}
+            aria-label={`${title}: ${Math.round(percent)}% da meta anual`}
+          >
+            <span className="home-kpi__bar-fill" style={{ width: `${Math.min(100, percent)}%` }} />
+            <span className="home-kpi__bar-pace" style={{ left: `${expectedPercent}%` }} title={`Ritmo esperado hoje: ${formatNumber(expected, decimals)} ${unit}`} />
+          </div>
+          <div className="home-kpi__meta">
+            <strong>{formatNumber(percent, 0)}%</strong> da meta anual
+            {pace && <Badge tone={pace.tone}>{pace.label}</Badge>}
+          </div>
+          <div className="home-kpi__meta muted small">
+            Esperado hoje: {formatNumber(expected, decimals)} · Projeção no fim do ano: {formatNumber(toNumber(goal.projection), decimals)}
+          </div>
+        </>
+      ) : (
+        <div className="home-kpi__meta muted small">
+          Sem meta anual definida.{" "}
+          {canManageGoals && <Link to="/performance">Definir em Metas e indicadores</Link>}
+        </div>
+      )}
+    </section>
   );
 }
 
-function TaskList({
-  tasks,
-  emptyTitle,
-  moreTo,
-  today,
-  showPriority,
-}: {
-  tasks: TaskMini[];
-  emptyTitle: string;
-  moreTo: string;
-  today: string;
-  showPriority?: boolean;
-}) {
-  if (tasks.length === 0) return <EmptyState compact title={emptyTitle} />;
+// --- 3. Projetos do ano por estado -------------------------------------------
+
+function StatusBreakdown({ year, data, error }: { year: number; data: GoalChartData | null; error: string | null }) {
+  const statuses = useLifecycleStatuses();
+  const ordered = useMemo(() => {
+    if (!data) return [];
+    const order = new Map(statuses.map((status, index) => [status.code, index]));
+    return [...data.points].sort((a, b) => (order.get(a.key) ?? 99) - (order.get(b.key) ?? 99) || a.label.localeCompare(b.label, "pt-PT"));
+  }, [data, statuses]);
+  const total = ordered.reduce((sum, point) => sum + point.count, 0);
+
+  return (
+    <section className="card home-status" aria-label={`Projetos de ${year} por estado`}>
+      <div className="home-kpi__title">Projetos de {year} por estado</div>
+      {error ? (
+        <Alert tone="danger">{error}</Alert>
+      ) : !data ? (
+        <LoadingState rows={2} />
+      ) : total === 0 ? (
+        <EmptyState compact title={`Sem projetos com obra em ${year}.`} />
+      ) : (
+        <>
+          <div className="home-kpi__value">
+            <span data-testid="kpi-projects-year">{total}</span>
+            <span className="home-kpi__target"> projetos</span>
+          </div>
+          <div className="home-status__bar" aria-hidden="true">
+            {ordered.map((point) => (
+              <span
+                key={point.key}
+                className={`home-status__segment home-status-${point.key}`}
+                style={{ flexGrow: point.count }}
+                title={`${point.label}: ${point.count}`}
+              />
+            ))}
+          </div>
+          <ul className="home-status__legend">
+            {ordered.map((point) => (
+              <li key={point.key} className={`home-status-${point.key}`}>
+                <span className="home-status__dot" aria-hidden="true" />
+                <span className="home-status__label">{point.label}</span>
+                <strong>{point.count}</strong>
+              </li>
+            ))}
+          </ul>
+        </>
+      )}
+    </section>
+  );
+}
+
+// --- 5. Trabalho em curso (kWp em construção e em preparação) ---------------
+
+function PipelineCard({ data, error }: { data: GoalChartData | null; error: string | null }) {
+  const rows = [
+    { code: "construcao", label: "Em construção" },
+    { code: "preparacao", label: "Em preparação" },
+  ].map((row) => {
+    const point = data?.points.find((p) => p.key === row.code);
+    return { ...row, kwp: point?.value ?? 0, count: point?.count ?? 0 };
+  });
+  const total = rows.reduce((sum, row) => sum + row.kwp, 0);
+  return (
+    <section className="card home-kpi" aria-label="kWp em construção e em preparação">
+      <div className="home-kpi__title">Trabalho em curso</div>
+      {error ? (
+        <Alert tone="danger">{error}</Alert>
+      ) : !data ? (
+        <LoadingState rows={2} />
+      ) : (
+        <>
+          <div className="home-kpi__value">
+            <span data-testid="kpi-pipeline-kwp">{formatNumber(total, 1)}</span>
+            <span className="home-kpi__target"> kWp</span>
+          </div>
+          <div className="home-status__bar" aria-hidden="true">
+            {rows.map((row) => (
+              <span key={row.code} className={`home-status__segment home-status-${row.code}`} style={{ flexGrow: row.kwp }} />
+            ))}
+          </div>
+          <ul className="home-status__legend">
+            {rows.map((row) => (
+              <li key={row.code} className={`home-status-${row.code}`}>
+                <span className="home-status__dot" aria-hidden="true" />
+                <span className="home-status__label">
+                  {row.label} <span className="muted">({row.count} {row.count === 1 ? "obra" : "obras"})</span>
+                </span>
+                <strong>{formatNumber(row.kwp, 1)} kWp</strong>
+              </li>
+            ))}
+          </ul>
+        </>
+      )}
+    </section>
+  );
+}
+
+// --- 2. Obras -----------------------------------------------------------------
+
+function daysLabel(days: number): string {
+  return `${days} ${days === 1 ? "dia útil" : "dias úteis"}`;
+}
+
+const SCHEDULE_HINTS = {
+  on_track: "Dentro do prazo previsto",
+  attention: "No limite do prazo (até 2 dias úteis acima do previsto)",
+  late: "Atrasada (3 ou mais dias úteis acima do previsto)",
+} as const;
+
+// Obra a decorrer: início e dias úteis em obra face aos previstos, com cor
+// (verde antes do previsto, amarelo até +2, vermelho a partir de +3).
+// Próxima obra: início previsto e duração prevista em dias úteis.
+function WorkTiming({ project, upcoming, late }: { project: DashboardWorkProject; upcoming: boolean; late: boolean }) {
+  const start = project.expected_start_date;
+  const planned = project.work_days_planned ?? null;
+  if (!start) return <span className="muted">Sem data de início</span>;
+  if (upcoming) {
+    return (
+      <>
+        <span className={late ? "home-work__late" : undefined} title={late ? "O início previsto já passou" : undefined}>
+          Início {formatDatePt(start)}
+        </span>
+        {" · "}
+        {planned !== null ? `duração prevista ${daysLabel(planned)}` : "duração por definir"}
+      </>
+    );
+  }
+  const elapsed = project.work_days_elapsed ?? 0;
+  const status = project.schedule_status ?? null;
   return (
     <>
-      <ul className="list">
-        {tasks.slice(0, LIST_LIMIT).map((t) => {
-          const overdue = t.due_date !== null && t.due_date < today;
+      Início {formatDatePt(start)}
+      {" · "}
+      <span
+        className={`home-work__days${status ? ` home-work__days--${status}` : ""}`}
+        title={status ? SCHEDULE_HINTS[status] : "Sem fim de obra previsto"}
+        data-schedule={status ?? "none"}
+      >
+        {daysLabel(elapsed)} em obra
+        {planned !== null && ` / ${planned} previstos`}
+      </span>
+    </>
+  );
+}
+
+function WorkList({
+  projects,
+  emptyTitle,
+  today,
+  showStart,
+}: {
+  projects: DashboardWorkProject[];
+  emptyTitle: string;
+  today: string;
+  showStart?: boolean;
+}) {
+  if (projects.length === 0) return <EmptyState compact title={emptyTitle} />;
+  return (
+    <>
+      <ul className="list home-works">
+        {projects.slice(0, WORK_LIST_LIMIT).map((project) => {
+          const late = showStart && project.expected_start_date !== null && project.expected_start_date < today;
+          const crew = project.team_display_name ?? project.installer_display_name;
           return (
-            <li key={t.id} className="list__item">
-              <span className="card__title-icon tone-neutral" aria-hidden="true">
-                <Icon name={TASK_TYPE_ICONS[t.task_type] ?? "tasks"} size={15} />
-              </span>
-              <div className="list__main">
-                <Link className="list__title" to={`/projects/${t.project_id}`}>
-                  {t.project_name}
+            <li key={project.id} className="home-work">
+              <div className="home-work__main">
+                <Link className="list__title" to={`/projects/${project.id}`}>
+                  {project.name}
                 </Link>
                 <div className="list__meta">
-                  {t.task_type === "custom" ? t.title : DEFAULT_TASK_TYPE_LABELS[t.task_type] ?? t.title}
-                  {t.assigned_to_display_name && ` · ${t.assigned_to_display_name}`}
+                  {project.pm_display_name ? `PM: ${project.pm_display_name}` : "Sem PM atribuído"}
+                  {` · ${crew ?? "sem instalador"}`}
+                </div>
+                <div className="list__meta home-work__timing">
+                  <WorkTiming project={project} upcoming={Boolean(showStart)} late={Boolean(late)} />
                 </div>
               </div>
-              <div className="list__aside">
-                {showPriority && (
-                  <div>
-                    <Badge tone={TASK_PRIORITY_TONES[t.priority]}>{TASK_PRIORITY_LABELS[t.priority]}</Badge>
-                  </div>
-                )}
-                <span className={`small ${overdue ? "text-danger" : "muted"}`} title={formatDatePt(t.due_date)}>
-                  {relativeDayLabel(t.due_date, today)}
+              <div className="home-work__side">
+                <span className="home-work__kwp">
+                  {project.power_kwp != null ? `${formatNumber(project.power_kwp, 1)} kWp` : <span className="muted">— kWp</span>}
                 </span>
               </div>
             </li>
           );
         })}
       </ul>
-      <MoreLink total={tasks.length} to={moreTo} />
+      {projects.length > WORK_LIST_LIMIT && (
+        <div className="list-more">
+          <Link to="/projects">Ver todos ({projects.length})</Link>
+        </div>
+      )}
     </>
   );
 }
 
-const MISSING_LABELS: Record<string, string> = { email: "email", contacto: "contacto", coordenadas: "coordenadas" };
+// --- 4. Semana (calendário de planeamento) -----------------------------------
 
-function ProjectList({
-  projects,
-  emptyTitle,
-  showMissing,
-  showStart,
+const WEEKDAY_SHORT = ["Seg", "Ter", "Qua", "Qui", "Sex", "Sáb", "Dom"];
+
+function timeOf(isoDateTime: string): string {
+  return new Intl.DateTimeFormat("pt-PT", { timeZone: "Europe/Lisbon", hour: "2-digit", minute: "2-digit" }).format(new Date(isoDateTime));
+}
+
+function eventPeople(event: CalendarEvent): string[] {
+  const names = event.responsible_display_names?.length
+    ? event.responsible_display_names
+    : event.assigned_to_display_names?.length
+      ? event.assigned_to_display_names
+      : event.assigned_to_display_name
+        ? [event.assigned_to_display_name]
+        : [];
+  return [...new Set(names)];
+}
+
+function WeekAgenda({
+  weekStart,
+  today,
+  events,
+  holidays,
+  error,
 }: {
-  projects: ProjectMini[];
-  emptyTitle: string;
-  showMissing?: boolean;
-  showStart?: boolean;
+  weekStart: string;
+  today: string;
+  events: CalendarEvent[] | null;
+  holidays: Holiday[];
+  error: string | null;
 }) {
-  if (projects.length === 0) return <EmptyState compact title={emptyTitle} />;
+  const days = useMemo(() => Array.from({ length: 7 }, (_, index) => addDaysIso(weekStart, index)), [weekStart]);
+  const byDay = useMemo(() => {
+    const map = new Map<string, CalendarEvent[]>();
+    for (const day of days) {
+      const start = lisbonWallClockToIso(`${day}T00:00`);
+      const end = lisbonWallClockToIso(`${addDaysIso(day, 1)}T00:00`);
+      map.set(
+        day,
+        (events ?? [])
+          .filter((event) => event.status !== "cancelado" && event.starts_at < end && event.ends_at > start)
+          .sort((a, b) => a.starts_at.localeCompare(b.starts_at) || a.id.localeCompare(b.id))
+      );
+    }
+    return map;
+  }, [days, events]);
+  const holidaysByDay = useMemo(() => {
+    const map = new Map<string, Holiday[]>();
+    for (const holiday of holidays) if (holiday.is_active) map.set(holiday.date, [...(map.get(holiday.date) ?? []), holiday]);
+    return map;
+  }, [holidays]);
+  // O fim de semana só aparece quando tem alguma coisa marcada.
+  const visibleDays = days.filter((day, index) => index < 5 || (byDay.get(day) ?? []).length > 0 || holidaysByDay.has(day));
+  const total = days.reduce((sum, day) => sum + (byDay.get(day) ?? []).length, 0);
+
   return (
-    <>
-      <ul className="list">
-        {projects.slice(0, LIST_LIMIT).map((p) => (
-          <li key={p.id} className="list__item">
-            <div className="list__main">
-              <Link className="list__title" to={`/projects/${p.id}`}>
-                {p.name}
-              </Link>
-              <div className="list__meta">{p.pm_display_name ? `PM: ${p.pm_display_name}` : "Sem PM atribuído"}</div>
-            </div>
-            <div className="list__aside">
-              {showStart && p.start_date && <span className="small muted">início {formatDayMonthPt(p.start_date)}</span>}
-              {showMissing && p.missing_fields.length > 0 && (
-                <div className="badges" style={{ justifyContent: "flex-end" }}>
-                  {p.missing_fields.map((f) => (
-                    <Badge key={f} tone="warning">
-                      {MISSING_LABELS[f] ?? f}
-                    </Badge>
-                  ))}
+    <Card
+      title={`Deslocações e tarefas da semana${events ? ` (${total})` : ""}`}
+      icon="truck"
+      tone="info"
+      actions={
+        <Link to="/planning" className="btn btn--sm btn--ghost">
+          Abrir planeamento
+        </Link>
+      }
+      flush
+    >
+      {error ? (
+        <Alert tone="danger">{error}</Alert>
+      ) : events === null ? (
+        <LoadingState rows={3} />
+      ) : (
+        <div className="home-week" style={{ gridTemplateColumns: `repeat(${visibleDays.length}, minmax(0, 1fr))` }}>
+          {visibleDays.map((day) => {
+            const index = days.indexOf(day);
+            const dayEvents = byDay.get(day) ?? [];
+            const dayHolidays = holidaysByDay.get(day) ?? [];
+            return (
+              <div
+                key={day}
+                className={`home-week__day${day === today ? " home-week__day--today" : ""}${day < today ? " home-week__day--past" : ""}${dayHolidays.length ? " home-week__day--holiday" : ""}`}
+                data-testid="home-week-day"
+              >
+                <div className="home-week__header">
+                  <span>{WEEKDAY_SHORT[index]}</span>
+                  <span className="home-week__date">{day.slice(8, 10)}/{day.slice(5, 7)}</span>
                 </div>
-              )}
-            </div>
-          </li>
-        ))}
-      </ul>
-      <MoreLink total={projects.length} to="/projects?estado=todos" />
-    </>
-  );
-}
-
-function AbsenceList({ absences, emptyTitle }: { absences: AbsenceMini[]; emptyTitle: string }) {
-  if (absences.length === 0) return <EmptyState compact title={emptyTitle} icon="calendar" />;
-  return (
-    <ul className="list">
-      {absences.slice(0, LIST_LIMIT).map((a) => (
-        <li key={a.id} className="list__item">
-          <Avatar name={a.person_display_name} small />
-          <div className="list__main">
-            <span className="list__title">{a.person_display_name}</span>
-            <div className="list__meta">
-              {formatDayMonthPt(a.start_date)} – {formatDayMonthPt(a.end_date)}
-            </div>
-          </div>
-          <Badge tone={ABSENCE_TYPE_TONES[a.type]}>{ABSENCE_TYPE_LABELS[a.type]}</Badge>
-        </li>
-      ))}
-    </ul>
-  );
-}
-
-function WeekChart({ days, today }: { days: WeekDaySummary[]; today: string }) {
-  if (days.length === 0) return <EmptyState compact title="Sem dados para esta semana." />;
-  const max = Math.max(1, ...days.map((d) => Math.max(d.tasks_due_count, d.tasks_completed_count)));
-  const scale = (n: number) => `${Math.max(3, Math.round((n / max) * 100))}%`;
-  return (
-    <>
-      <div className="week-chart" role="list" aria-label="Resumo da semana por dia">
-        {days.map((d) => {
-          const isToday = d.date === today;
-          const summary =
-            `${weekdayShortPt(d.date)} ${formatDayMonthPt(d.date)}: ${d.tasks_due_count} com prazo, ` +
-            `${d.tasks_completed_count} concluídas, ${d.people_absent_count} ausentes`;
-          return (
-            <div key={d.date} role="listitem" className={`week-day ${isToday ? "week-day--today" : ""}`} aria-label={summary}>
-              <div className="week-day__bars" aria-hidden="true">
-                <div
-                  className={`week-bar ${d.tasks_due_count ? "week-bar--due" : "week-bar--empty"}`}
-                  style={{ height: scale(d.tasks_due_count) }}
-                  title={`${d.tasks_due_count} com prazo`}
-                />
-                <div
-                  className={`week-bar ${d.tasks_completed_count ? "week-bar--done" : "week-bar--empty"}`}
-                  style={{ height: scale(d.tasks_completed_count) }}
-                  title={`${d.tasks_completed_count} concluídas`}
-                />
+                {dayHolidays.map((holiday) => (
+                  <div key={holiday.id} className="home-week__holiday">
+                    <Icon name="flag" size={11} /> {holiday.name}
+                  </div>
+                ))}
+                {dayEvents.length === 0 && dayHolidays.length === 0 && <div className="home-week__empty">—</div>}
+                {dayEvents.map((event) => {
+                  const people = eventPeople(event);
+                  return (
+                    <Link
+                      key={`${day}-${event.id}`}
+                      to={event.project_id && !event.project_context_hidden ? `/projects/${event.project_id}` : "/planning"}
+                      className="home-week__event"
+                      style={{ borderLeftColor: event.category_color ?? "var(--brand)" }}
+                      title={[event.title, event.project_name, people.join(", ")].filter(Boolean).join(" · ")}
+                    >
+                      <span className="home-week__time">{day === lisbonDay(event.starts_at) ? timeOf(event.starts_at) : "cont."}</span>
+                      <span className="home-week__event-title">{event.title}</span>
+                      {event.project_name && !event.project_context_hidden && <span className="home-week__event-meta">{event.project_name}</span>}
+                      {people.length > 0 && <span className="home-week__event-meta">{people.join(", ")}</span>}
+                    </Link>
+                  );
+                })}
               </div>
-              <span className="week-day__label" aria-hidden="true">
-                {isToday ? "hoje" : weekdayShortPt(d.date)}
-              </span>
-              <span className="week-day__date" aria-hidden="true">
-                {formatDayMonthPt(d.date)}
-              </span>
-              <span className="week-day__absent" aria-hidden="true">
-                {d.people_absent_count > 0 ? `${d.people_absent_count} ausente${d.people_absent_count > 1 ? "s" : ""}` : ""}
-              </span>
-            </div>
-          );
-        })}
-      </div>
-      <div className="legend" style={{ marginTop: 12 }}>
-        <span>
-          <span className="legend__swatch" style={{ background: "var(--brand)" }} />
-          Tarefas com prazo (abertas)
-        </span>
-        <span>
-          <span className="legend__swatch" style={{ background: "var(--success)" }} />
-          Tarefas concluídas
-        </span>
-        <span style={{ color: "var(--violet)" }}>Pessoas ausentes</span>
-      </div>
-    </>
+            );
+          })}
+        </div>
+      )}
+    </Card>
   );
 }
 
-interface StatDef {
-  label: string;
-  value: number;
-  icon: IconName;
-  tone: Tone;
-  to: string;
-  alert?: boolean;
+function lisbonDay(isoDateTime: string): string {
+  return todayIsoLisbon(new Date(isoDateTime));
 }
 
-function buildStats(s: DashboardSummary): StatDef[] {
-  const stats: StatDef[] = [
-    { label: "Projetos ativos", value: s.active_projects_count, icon: "folder", tone: "brand", to: "/projects?estado=todos" },
-    {
-      label: "A começar nos próximos 30 dias",
-      value: s.projects_starting_next_30_days.length,
-      icon: "flag",
-      tone: "info",
-      to: "/projects?estado=todos",
-    },
-    { label: "Tarefas atrasadas", value: s.overdue_tasks.length, icon: "clock", tone: "danger", to: "/tasks?atrasadas=1", alert: true },
-    { label: "Tarefas desta semana", value: s.tasks_due_this_week.length, icon: "calendar", tone: "brand", to: "/tasks" },
-    { label: "Tarefas urgentes", value: s.urgent_tasks.length, icon: "flame", tone: "danger", to: "/tasks?prioridade=urgent", alert: true },
-    {
-      label: "Visitas técnicas pendentes",
-      value: s.pending_technical_visits.length,
-      icon: "mapPin",
-      tone: "violet",
-      to: "/tasks",
-    },
-    {
-      label: "Comissionamentos pendentes",
-      value: s.pending_commissioning.length,
-      icon: "checkCircle",
-      tone: "success",
-      to: "/tasks",
-    },
-    { label: "Projetos sem PM", value: s.projects_without_pm.length, icon: "userOff", tone: "warning", to: "/projects?estado=todos", alert: true },
-    {
-      label: "Projetos com dados incompletos",
-      value: s.projects_missing_data.length,
-      icon: "info",
-      tone: "warning",
-      to: "/projects?estado=todos",
-    },
-    {
-      label: "Fotografias por colocar",
-      value: s.projects_photos_pending.length,
-      icon: "camera",
-      tone: "warning",
-      to: "/projects?estado=todos",
-      alert: true,
-    },
-  ];
-  if ((s.pending_absences_count ?? 0) > 0) {
-    stats.push({
-      label: "Férias por aprovar",
-      value: s.pending_absences_count ?? 0,
-      icon: "calendar",
-      tone: "warning",
-      to: "/vacations?status=pendente",
-      alert: true,
-    });
-  }
-  return stats;
-}
+// --- Página -------------------------------------------------------------------
 
 export default function Home() {
   const { me, can } = useSession();
+  const canSeePerformance = can("performance.view_all") || can("performance.view_own");
+  const canSeeCalendar = can("calendar.view");
+  const canManageGoals = can("performance.manage_goals");
+  const today = todayIsoLisbon();
+  const year = Number(today.slice(0, 4));
+  const weekStart = mondayOf(today);
+
   const [summary, setSummary] = useState<DashboardSummary | null>(null);
-  const [works, setWorks] = useState<DashboardWorks | null>(null);
-  const [mapData, setMapData] = useState<MapData | null>(null);
   const [error, setError] = useState<string | null>(null);
+  const [works, setWorks] = useState<DashboardWorks | null>(null);
   const [worksError, setWorksError] = useState<string | null>(null);
-  const [mapError, setMapError] = useState<string | null>(null);
-  const mapAllowed = can("map.view");
+  const [performance, setPerformance] = useState<PerformanceSummary | null>(null);
+  const [performanceError, setPerformanceError] = useState<string | null>(null);
+  const [statusData, setStatusData] = useState<GoalChartData | null>(null);
+  const [statusError, setStatusError] = useState<string | null>(null);
+  const [pipeline, setPipeline] = useState<GoalChartData | null>(null);
+  const [pipelineError, setPipelineError] = useState<string | null>(null);
+  const [events, setEvents] = useState<CalendarEvent[] | null>(null);
+  const [eventsError, setEventsError] = useState<string | null>(null);
+  const [holidays, setHolidays] = useState<Holiday[]>([]);
 
   const load = useCallback(() => {
     setError(null);
     setSummary(null);
     setWorks(null);
     setWorksError(null);
-    setMapData(null);
-    setMapError(null);
+    setPerformance(null);
+    setPerformanceError(null);
+    setStatusData(null);
+    setStatusError(null);
+    setPipeline(null);
+    setPipelineError(null);
+    setEvents(null);
+    setEventsError(null);
     getDashboardSummary()
       .then(setSummary)
       .catch((e) => setError(errorMessage(e, "Não foi possível contactar o servidor.")));
     getDashboardWorks()
       .then(setWorks)
       .catch((e) => setWorksError(errorMessage(e, "Não foi possível carregar as obras.")));
-    if (mapAllowed) {
-      getMapData()
-        .then(setMapData)
-        .catch((e) => setMapError(errorMessage(e, "Não foi possível carregar o mapa.")));
+    if (canSeePerformance) {
+      getPerformanceSummary({ year, period_type: "year" })
+        .then(setPerformance)
+        .catch((e) => setPerformanceError(errorMessage(e, "Não foi possível carregar as metas do ano.")));
+      previewGoalChart({
+        chart_type: "bar",
+        metric: "projects",
+        group_by: "lifecycle_status",
+        filters: { lifecycle_statuses: [], construction_years: [year], installer_ids: [], pm_person_ids: [], active: "all" },
+      })
+        .then(setStatusData)
+        .catch((e) => setStatusError(errorMessage(e, "Não foi possível carregar os projetos por estado.")));
+      previewGoalChart({
+        chart_type: "bar",
+        metric: "kwp",
+        group_by: "lifecycle_status",
+        filters: { lifecycle_statuses: ["construcao", "preparacao"], construction_years: [], installer_ids: [], pm_person_ids: [], active: "active" },
+      })
+        .then(setPipeline)
+        .catch((e) => setPipelineError(errorMessage(e, "Não foi possível carregar os kWp em curso.")));
     }
-  }, [mapAllowed]);
+    if (canSeeCalendar) {
+      listCalendarEvents({
+        starts_from: lisbonWallClockToIso(`${weekStart}T00:00`),
+        starts_to: lisbonWallClockToIso(`${addDaysIso(weekStart, 7)}T00:00`),
+      })
+        .then(setEvents)
+        .catch((e) => setEventsError(errorMessage(e, "Não foi possível carregar o planeamento da semana.")));
+      listHolidays(weekStart, addDaysIso(weekStart, 6))
+        .then(setHolidays)
+        .catch(() => setHolidays([]));
+    }
+  }, [canSeeCalendar, canSeePerformance, weekStart, year]);
 
   useEffect(load, [load]);
+
+  const upcoming = useMemo(() => {
+    const limit = addDaysIso(today, UPCOMING_DAYS);
+    return (works?.preparation ?? []).filter((project) => project.expected_start_date !== null && project.expected_start_date <= limit);
+  }, [today, works]);
 
   const firstName = me?.display_name?.split(" ")[0];
   const title = firstName ? `${greeting()}, ${firstName}` : "Painel de operações";
@@ -353,21 +553,12 @@ export default function Home() {
     return (
       <>
         <PageHeader title={title} subtitle="A carregar os indicadores…" />
-        <StatsSkeleton />
-        <div className="grid grid--3 section-gap">
-          {[0, 1, 2].map((i) => (
-            <div key={i} className="card">
-              <LoadingState />
-            </div>
-          ))}
+        <div className="card">
+          <LoadingState rows={4} />
         </div>
       </>
     );
   }
-
-  const today = todayIsoLisbon();
-  const scopeLabel =
-    summary.scope === "all" ? "Visão de toda a operação" : summary.scope === "own" ? "Os seus projetos e tarefas" : "";
 
   if (summary.scope === "none") {
     return (
@@ -375,11 +566,7 @@ export default function Home() {
         <PageHeader title={title} />
         {(summary.pending_absences_count ?? 0) > 0 && (
           <div className="grid grid--stats section-gap" aria-label="Pedidos pendentes">
-            {buildStats(summary)
-              .filter((stat) => stat.label === "Férias por aprovar")
-              .map((stat) => (
-                <StatCard key={stat.label} {...stat} />
-              ))}
+            <StatCard label="Férias por aprovar" value={summary.pending_absences_count ?? 0} icon="calendar" tone="warning" to="/vacations?status=pendente" alert />
           </div>
         )}
         <div className="card">
@@ -393,13 +580,18 @@ export default function Home() {
     );
   }
 
+  const yearly = performance?.yearly.find((entry) => entry.year === year);
+  const kwpGoal = performance ? pickYearGoal(performance.goals, ["kwp", "power_installed"]) : null;
+  const installationsGoal = performance ? pickYearGoal(performance.goals, ["installations", "projects_completed"]) : null;
+
   return (
-    <>
+    <div className="home-overview">
       <PageHeader
         title={title}
         subtitle={
           <>
-            {scopeLabel} · semana de {formatDatePt(summary.week_start)} a {formatDatePt(summary.week_end)}
+            {summary.scope === "own" ? "Os seus projetos" : "Visão geral da operação"} · {year} · semana de {formatDatePt(weekStart)} a{" "}
+            {formatDatePt(addDaysIso(weekStart, 6))}
           </>
         }
         actions={
@@ -409,151 +601,85 @@ export default function Home() {
         }
       />
 
-      <section className="home-dashboard__indicators" aria-labelledby="home-dashboard-indicators-title">
-        <h2 className="home-dashboard__indicators-title" id="home-dashboard-indicators-title">
-          Indicadores principais
-        </h2>
-        <div className="home-dashboard__indicator-grid grid grid--stats" aria-label="Indicadores principais">
-          {buildStats(summary).map((stat) => (
-            <StatCard key={stat.label} {...stat} />
-          ))}
+      {(summary.pending_absences_count ?? 0) > 0 && (
+        <div className="home-overview__pending">
+          <StatCard
+            label="Férias por aprovar"
+            value={summary.pending_absences_count ?? 0}
+            icon="calendar"
+            tone="warning"
+            to="/vacations?status=pendente"
+            alert
+          />
         </div>
-      </section>
-
-      {summary.projects_photos_pending.length > 0 && (
-        <Alert
-          tone="warning"
-          title={`Fotografias por colocar na Drive em ${summary.projects_photos_pending.length} projeto${
-            summary.projects_photos_pending.length > 1 ? "s" : ""
-          }`}
-        >
-          Visita técnica ou comissionamento concluídos sem a tarefa “Colocar fotos na Drive” fechada:{" "}
-          {summary.projects_photos_pending.slice(0, 4).map((p, i) => (
-            <span key={p.id}>
-              {i > 0 && ", "}
-              <Link to={`/projects/${p.id}`}>{p.name}</Link>
-            </span>
-          ))}
-          {summary.projects_photos_pending.length > 4 && ` e mais ${summary.projects_photos_pending.length - 4}`}.
-        </Alert>
       )}
 
-      <div className="home-dashboard__work-overview">
-        <DashboardWorksPanel
-          works={works}
-          mapAllowed={mapAllowed}
-          mapData={mapData}
-          mapError={mapError}
-          worksError={worksError}
-        />
-      </div>
-
-      <div className="grid grid--main-side section-gap">
-        <Card title="Resumo da semana" icon="activity">
-          <WeekChart days={summary.week_overview} today={today} />
-        </Card>
-        <Card title="Tarefas urgentes" icon="flame" tone="danger" flush>
-          <TaskList
-            tasks={summary.urgent_tasks}
-            emptyTitle="Sem tarefas urgentes em aberto."
-            moreTo="/tasks?prioridade=urgent"
-            today={today}
-          />
-        </Card>
-      </div>
-
-      <div className="grid grid--3 section-gap">
-        <Card title="Tarefas atrasadas" icon="clock" tone="danger" flush>
-          <TaskList
-            tasks={summary.overdue_tasks}
-            emptyTitle="Sem tarefas atrasadas."
-            moreTo="/tasks?atrasadas=1"
-            today={today}
-            showPriority
-          />
-        </Card>
-        <Card title="Tarefas desta semana" icon="calendar" flush>
-          <TaskList tasks={summary.tasks_due_this_week} emptyTitle="Nada com prazo esta semana." moreTo="/tasks" today={today} />
-        </Card>
-        <Card title="A começar nos próximos 30 dias" icon="flag" tone="info" flush>
-          <ProjectList
-            projects={summary.projects_starting_next_30_days}
-            emptyTitle="Nenhum projeto a começar nos próximos 30 dias."
-            showStart
-          />
-        </Card>
-      </div>
-
-      <div className="grid grid--2 section-gap">
-        <Card title="Visitas técnicas pendentes" icon="mapPin" tone="violet" flush>
-          <TaskList
-            tasks={summary.pending_technical_visits}
-            emptyTitle="Sem visitas técnicas pendentes."
-            moreTo="/tasks"
-            today={today}
-          />
-        </Card>
-        <Card title="Comissionamentos pendentes" icon="checkCircle" tone="success" flush>
-          <TaskList
-            tasks={summary.pending_commissioning}
-            emptyTitle="Sem comissionamentos pendentes."
-            moreTo="/tasks"
-            today={today}
-          />
-        </Card>
-      </div>
-
-      <div className="grid grid--2 section-gap">
-        <Card title="Projetos sem PM" icon="userOff" tone="warning" flush>
-          <ProjectList projects={summary.projects_without_pm} emptyTitle="Todos os projetos ativos têm PM atribuído." />
-        </Card>
-        <Card title="Projetos com dados incompletos" icon="info" tone="warning" flush>
-          <ProjectList
-            projects={summary.projects_missing_data}
-            emptyTitle="Nenhum projeto com email, contacto ou coordenadas em falta."
-            showMissing
-          />
-        </Card>
-      </div>
-
-      <div className="grid grid--3 section-gap">
-        <Card title="Férias e ausências atuais" icon="plane" tone="violet" flush>
-          <AbsenceList absences={summary.current_absences} emptyTitle="Ninguém ausente neste momento." />
-        </Card>
-        <Card title="Próximas férias (30 dias)" icon="calendar" tone="violet" flush>
-          <AbsenceList absences={summary.upcoming_absences} emptyTitle="Sem férias marcadas nos próximos 30 dias." />
-        </Card>
-        <Card title="Aniversários próximos" icon="gift" tone="warning" flush>
-          {summary.upcoming_birthdays.length === 0 ? (
-            <EmptyState compact icon="gift" title="Sem aniversários nos próximos 30 dias." />
+      {canSeePerformance && (
+        <section className="home-overview__kpis" aria-label={`Indicadores de ${year}`}>
+          {performanceError ? (
+            <Alert tone="danger">{performanceError}</Alert>
+          ) : !performance ? (
+            <>
+              <div className="card"><LoadingState rows={2} /></div>
+              <div className="card"><LoadingState rows={2} /></div>
+            </>
           ) : (
-            <ul className="list">
-              {summary.upcoming_birthdays.slice(0, LIST_LIMIT).map((b) => (
-                <li key={b.person_id} className="list__item">
-                  <Avatar name={b.person_display_name} small />
-                  <div className="list__main">
-                    <span className="list__title">{b.person_display_name}</span>
-                    <div className="list__meta">{formatDayMonthPt(b.birth_date)}</div>
-                  </div>
-                  <Badge tone={b.days_until === 0 ? "warning" : "neutral"}>
-                    {b.days_until === 0 ? "🎉 hoje" : daysUntilLabel(b.days_until)}
-                  </Badge>
-                </li>
-              ))}
-            </ul>
+            <>
+              <KpiCard
+                title={`kWp construídos em ${year}`}
+                unit="kWp"
+                decimals={1}
+                realized={kwpGoal ? toNumber(kwpGoal.realized) : toNumber(yearly?.kwp)}
+                goal={kwpGoal}
+                canManageGoals={canManageGoals}
+              />
+              <KpiCard
+                title={`Instalações construídas em ${year}`}
+                unit="instalações"
+                decimals={0}
+                realized={installationsGoal ? toNumber(installationsGoal.realized) : toNumber(yearly?.installations)}
+                goal={installationsGoal}
+                canManageGoals={canManageGoals}
+              />
+            </>
+          )}
+          <PipelineCard data={pipeline} error={pipelineError} />
+          <StatusBreakdown year={year} data={statusData} error={statusError} />
+        </section>
+      )}
+
+      <div className="grid grid--2 section-gap">
+        <Card title={`Obras a decorrer${works ? ` (${works.construction.length})` : ""}`} icon="activity" tone="brand" flush>
+          {worksError ? (
+            <Alert tone="danger">{worksError}</Alert>
+          ) : !works ? (
+            <LoadingState rows={3} />
+          ) : (
+            <WorkList projects={works.construction} emptyTitle="Nenhuma obra a decorrer." today={today} />
+          )}
+        </Card>
+        <Card title={`A começar nas próximas 2 semanas${works ? ` (${upcoming.length})` : ""}`} icon="flag" tone="info" flush>
+          {worksError ? (
+            <Alert tone="danger">{worksError}</Alert>
+          ) : !works ? (
+            <LoadingState rows={3} />
+          ) : (
+            <WorkList projects={upcoming} emptyTitle="Nenhuma obra prevista para as próximas 2 semanas." today={today} showStart />
           )}
         </Card>
       </div>
 
+      {canSeeCalendar && (
+        <div className="section-gap">
+          <WeekAgenda weekStart={weekStart} today={today} events={events} holidays={holidays} error={eventsError} />
+        </div>
+      )}
+
       <p className="small muted section-gap">
-        Atualizado às{" "}
-        {new Date(summary.generated_at).toLocaleTimeString("pt-PT", {
-          timeZone: "Europe/Lisbon",
-          hour: "2-digit",
-          minute: "2-digit",
-        })}{" "}
-        · todos os indicadores são calculados pelo servidor.
+        Construída = comissionamento concluído no ano. Metas anuais definidas em{" "}
+        <Link to="/performance">Metas e indicadores</Link>. Projetos do ano por ano de construção (fim de obra ou, sem
+        este, início).
       </p>
-    </>
+    </div>
   );
 }

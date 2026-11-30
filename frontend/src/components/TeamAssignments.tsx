@@ -14,7 +14,7 @@ import {
 } from "../api/client";
 import { formatDatePt } from "../utils/dates";
 import Icon from "./Icon";
-import { Alert, Badge, EmptyState, Modal } from "./ui";
+import { Alert, Badge, Modal } from "./ui";
 
 function emptyForm(project: Project): TeamAssignmentInput {
   return {
@@ -34,7 +34,8 @@ function assignmentTeamLabel(assignment: TeamAssignment, installers: Installer[]
   return "Equipa não identificada";
 }
 
-export default function TeamAssignments({ project }: { project: Project }) {
+// Lista (só leitura) das equipas afectadas à obra; escolhem-se em «Editar plano».
+export default function TeamAssignments({ project, reloadToken = 0 }: { project: Project; reloadToken?: number }) {
   const [assignments, setAssignments] = useState<TeamAssignment[] | null>(null);
   const [installers, setInstallers] = useState<Installer[]>([]);
   const [error, setError] = useState<string | null>(null);
@@ -58,7 +59,7 @@ export default function TeamAssignments({ project }: { project: Project }) {
     return () => {
       cancelled = true;
     };
-  }, [project.id, reloadKey]);
+  }, [project.id, reloadKey, reloadToken]);
 
   const installer = installers.find((candidate) => candidate.id === project.installer_id);
   const activeTeams = useMemo(
@@ -88,12 +89,8 @@ export default function TeamAssignments({ project }: { project: Project }) {
   return (
     <section className="team-assignments" aria-labelledby="team-assignments-title">
       <div className="team-assignments__head">
-        <h3 id="team-assignments-title">Equipas</h3>
-        {project.can_plan_work && project.installer_id && (
-          <button type="button" className="btn btn--sm" onClick={() => setEditing("new")}>
-            <Icon name="plus" size={14} /> Adicionar equipa
-          </button>
-        )}
+        <h3 id="team-assignments-title" className="team-assignments__label">Equipas</h3>
+
       </div>
       {error && (
         <Alert
@@ -110,11 +107,17 @@ export default function TeamAssignments({ project }: { project: Project }) {
       )}
       {!error && assignments === null && <p className="small muted">A carregar afectações…</p>}
       {!error && assignments && assignments.length === 0 && (
-        <EmptyState
-          compact
-          title="Nenhuma equipa afectada a esta obra."
-          text={project.installer_name ? "Adicione uma ou mais equipas e defina a janela de cada uma." : "A obra ainda não tem instalador."}
-        />
+        project.installer_team_name ? (
+          // Equipa principal antiga (sem afectação com datas próprias).
+          <p className="team-assignments__legacy">
+            <strong>{project.installer_team_name}</strong>
+            {project.installer_team_leader_name && <span className="muted"> · chefe {project.installer_team_leader_name}</span>}
+          </p>
+        ) : (
+          <p className="small muted team-assignments__empty">
+            {project.installer_name ? "Sem equipa atribuída." : "A obra ainda não tem instalador."}
+          </p>
+        )
       )}
       {!error && assignments && assignments.length > 0 && (
         <ul className="team-assignments__list">
@@ -128,9 +131,11 @@ export default function TeamAssignments({ project }: { project: Project }) {
                     {assignment.team_leader_phone ? ` · ${assignment.team_leader_phone}` : ""}
                   </span>
                 )}
-                <div className="small muted">
-                  {formatDatePt(assignment.start_date)} a {formatDatePt(assignment.end_date)}
-                </div>
+                {(assignment.start_date !== project.work_start_date || assignment.end_date !== project.work_end_date) && (
+                  <div className="small muted">
+                    Só de {formatDatePt(assignment.start_date)} a {formatDatePt(assignment.end_date)}
+                  </div>
+                )}
                 {assignment.note && <div className="small">{assignment.note}</div>}
                 {assignment.warning && (
                   <div className="small team-assignments__warning">
@@ -138,20 +143,9 @@ export default function TeamAssignments({ project }: { project: Project }) {
                   </div>
                 )}
               </div>
-              {project.can_plan_work && (
+              {assignment.warning && (
                 <div className="team-assignments__actions">
-                  {assignment.warning && <Badge tone="warning">Fora da janela da obra</Badge>}
-                  <button type="button" className="btn btn--ghost btn--sm" onClick={() => setEditing(assignment)} disabled={deletingId !== null}>
-                    Editar
-                  </button>
-                  <button
-                    type="button"
-                    className="btn btn--ghost btn--sm danger-text"
-                    onClick={() => void remove(assignment)}
-                    disabled={deletingId !== null}
-                  >
-                    {deletingId === assignment.id ? "A remover…" : "Remover"}
-                  </button>
+                  <Badge tone="warning">Fora da janela da obra</Badge>
                 </div>
               )}
             </li>
@@ -192,28 +186,22 @@ function AssignmentModal({
 }) {
   const initial = assignment ? null : emptyForm(project);
   const [teamId, setTeamId] = useState(assignment?.team_id ?? initial?.team_id ?? "");
-  const [startDate, setStartDate] = useState(assignment?.start_date ?? initial?.start_date ?? "");
-  const [endDate, setEndDate] = useState(assignment?.end_date ?? initial?.end_date ?? "");
   const [note, setNote] = useState(assignment?.note ?? initial?.note ?? "");
   const [error, setError] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
 
   async function submit(event: FormEvent) {
     event.preventDefault();
-    if (!teamId || !startDate || !endDate) {
-      setError("Escolha a equipa e preencha as duas datas.");
-      return;
-    }
-    if (endDate < startDate) {
-      setError("O fim da afectação não pode ser anterior ao início.");
+    if (!teamId) {
+      setError("Escolha a equipa.");
       return;
     }
     setError(null);
     setSaving(true);
     try {
       const saved = assignment
-        ? await updateTeamAssignment(project.id, assignment.id, { team_id: teamId, start_date: startDate, end_date: endDate, note } satisfies TeamAssignmentUpdate)
-        : await createTeamAssignment(project.id, { team_id: teamId, start_date: startDate, end_date: endDate, note } satisfies TeamAssignmentInput);
+        ? await updateTeamAssignment(project.id, assignment.id, { team_id: teamId, note } satisfies TeamAssignmentUpdate)
+        : await createTeamAssignment(project.id, { team_id: teamId, note } satisfies TeamAssignmentInput);
       onSaved(saved, !assignment);
     } catch (reason) {
       setError(errorMessage(reason));
@@ -229,7 +217,7 @@ function AssignmentModal({
       footer={
         <>
           <button type="button" className="btn btn--ghost" onClick={onClose} disabled={saving}>Cancelar</button>
-          <button type="submit" form="team-assignment-form" className="btn" disabled={saving || teams.length === 0}>
+          <button type="submit" form="team-assignment-form" className="btn" disabled={saving || teams.length === 0 || (!assignment && (!project.work_start_date || !project.work_end_date))}>
             {saving ? "A guardar…" : "Guardar"}
           </button>
         </>
@@ -249,16 +237,10 @@ function AssignmentModal({
           </select>
           {teams.length === 0 && <span className="small muted">O instalador não tem equipas activas disponíveis.</span>}
         </div>
-        <div className="grid grid--2">
-          <div className="field">
-            <label htmlFor="assignment-start">Início</label>
-            <input id="assignment-start" className="input" type="date" value={startDate} onChange={(event) => setStartDate(event.target.value)} required />
-          </div>
-          <div className="field">
-            <label htmlFor="assignment-end">Fim</label>
-            <input id="assignment-end" className="input" type="date" value={endDate} min={startDate || undefined} onChange={(event) => setEndDate(event.target.value)} required />
-          </div>
-        </div>
+        {/* As datas vêm do plano de obra (Editar plano); a equipa acompanha-as. */}
+        {!project.work_start_date || !project.work_end_date ? (
+          <Alert tone="warning">Defina primeiro as datas da obra em «Editar plano».</Alert>
+        ) : null}
         <div className="field">
           <label htmlFor="assignment-note">Nota <span className="muted">(opcional)</span></label>
           <textarea id="assignment-note" className="input" rows={3} maxLength={4000} value={note} onChange={(event) => setNote(event.target.value)} />

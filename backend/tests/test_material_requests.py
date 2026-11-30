@@ -101,7 +101,7 @@ def test_pm_creates_a_draft_on_their_own_project(api_client, project, supplier, 
     assert body["lines"][0]["unit"] == "m"
     assert body["total"] is None  # sem preços não há total (nunca um parcial)
     # PM só cria: pode cancelar o seu rascunho, não o pode enviar (envio é aprovação humana)
-    assert body["allowed_actions"] == ["cancel"]
+    assert body["allowed_actions"] == ["send", "cancel"]  # os PMs tratam o pedido até ao fim
     assert [h["action"] for h in body["history"]] == ["create"]
 
 
@@ -247,26 +247,33 @@ def test_cancelling_a_sent_request_needs_a_reason(api_client, project, supplier)
 # --- Permissões ---
 
 
-def test_pm_cannot_send_approve_or_adjudicate(api_client, project, supplier):
+def test_pm_handles_the_whole_request_on_their_project(api_client, project, other_project, supplier):
+    """Decisão de negócio (28/11/2026): o PM envia, regista o orçamento, aprova
+    e adjudica. O âmbito continua a ser o dos projetos que o PM vê."""
     body = _create(api_client, project, supplier=supplier, email=PM).json()
-    assert _act(api_client, body["id"], "send", email=PM).status_code == 403  # nem o seu próprio rascunho
-    quoted = _to_quote(api_client, project, supplier)
-    assert _act(api_client, quoted["id"], "approve", email=PM).status_code == 403
-    assert _act(api_client, quoted["id"], "approve").status_code == 200  # o Chefe aprova...
-    assert _act(api_client, quoted["id"], "adjudicate", email=PM).status_code == 403  # ...o PM não adjudica
+    assert _act(api_client, body["id"], "send", email=PM).status_code == 200
+    quoted = _act(api_client, body["id"], "record_quote", email=PM, prices=_prices(body, "10.10", "4.33"))
+    assert quoted.status_code == 200, quoted.text
+    assert _act(api_client, body["id"], "approve", email=PM).status_code == 200
+    done = _act(api_client, body["id"], "adjudicate", email=PM)
+    assert done.status_code == 200
+    assert done.json()["status"] == "adjudicado"
+
+    others = _create(api_client, other_project, supplier=supplier).json()  # projeto que o PM não vê
+    assert _act(api_client, others["id"], "send", email=PM).status_code in (403, 404)
 
 
-def test_pm_can_cancel_only_their_own_draft_never_a_sent_request(api_client, project, supplier):
+def test_pm_can_cancel_requests_on_their_project(api_client, project, supplier):
     mine = _create(api_client, project, supplier=supplier, email=PM).json()
     assert _act(api_client, mine["id"], "cancel", email=PM).status_code == 200
 
     sent = _create(api_client, project, supplier=supplier, email=PM).json()
-    _act(api_client, sent["id"], "send")  # o Chefe envia
-    assert _act(api_client, sent["id"], "cancel", email=PM, note="quero cancelar").status_code == 403
+    _act(api_client, sent["id"], "send")
+    assert _act(api_client, sent["id"], "cancel", email=PM, note="já não é preciso").status_code == 200
 
-    # rascunho de OUTRA pessoa (criado pelo Chefe) também não
+    # Um perfil sem permissões de pedidos continua sem poder cancelar.
     chefes = _create(api_client, project, supplier=supplier).json()
-    assert _act(api_client, chefes["id"], "cancel", email=PM).status_code == 403
+    assert _act(api_client, chefes["id"], "cancel", email=COMERCIAL).status_code in (403, 404)
 
 
 def test_approve_permission_does_not_imply_adjudicate(db_session, api_client, project, supplier):
@@ -351,10 +358,12 @@ def test_status_can_never_be_set_by_editing(api_client, project, supplier):
     assert api_client.get(f"/api/material-requests/{body['id']}", headers=_h(CHEFE)).json()["status"] == "rascunho"
 
 
-def test_pm_cannot_edit_a_draft_created_by_someone_else(api_client, project, supplier):
+def test_pm_can_edit_a_draft_on_their_project_created_by_someone_else(api_client, project, supplier):
     body = _create(api_client, project, supplier=supplier).json()  # criado pelo Chefe
     resp = api_client.patch(f"/api/material-requests/{body['id']}", json={"notes": "x"}, headers=_h(PM))
-    assert resp.status_code == 403
+    assert resp.status_code == 200, resp.text
+    resp = api_client.patch(f"/api/material-requests/{body['id']}", json={"notes": "x"}, headers=_h(COMERCIAL))
+    assert resp.status_code in (403, 404)
 
 
 # --- Rascunho de email ---
@@ -390,7 +399,7 @@ def test_history_is_append_only_and_failed_attempts_leave_no_trace(db_session, a
     body = _create(api_client, project, supplier=supplier).json()
     before = db_session.query(MaterialRequestHistory).filter_by(request_id=uuid.UUID(body["id"])).count()
     assert _act(api_client, body["id"], "approve").status_code == 400  # transição inválida
-    assert _act(api_client, body["id"], "send", email=PM).status_code == 403  # sem permissão
+    assert _act(api_client, body["id"], "send", email=COMERCIAL).status_code in (403, 404)  # sem permissão
     assert db_session.query(MaterialRequestHistory).filter_by(request_id=uuid.UUID(body["id"])).count() == before
     assert not hasattr(MaterialRequestHistory, "updated_at")  # sem updated_at, como as outras auditorias
 

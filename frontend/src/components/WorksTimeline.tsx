@@ -129,7 +129,24 @@ export default function WorksTimeline({
   onOpenProject?: (projectId: string, event: ReactMouseEvent<HTMLAnchorElement>) => void;
 }) {
   const dimensions = DENSITY_SIZES[density];
-  const dayPx = dimensions.dayPx[zoom];
+  // A largura de cada dia nunca fica abaixo da escala/densidade escolhida, mas
+  // estica para o período ocupar toda a largura disponível (ecrãs grandes).
+  const scrollRef = useRef<HTMLDivElement>(null);
+  const [availableWidth, setAvailableWidth] = useState(0);
+  useEffect(() => {
+    const element = scrollRef.current;
+    if (!element) return undefined;
+    const measure = () => setAvailableWidth(element.clientWidth);
+    measure();
+    if (typeof ResizeObserver === "undefined") {
+      window.addEventListener("resize", measure);
+      return () => window.removeEventListener("resize", measure);
+    }
+    const observer = new ResizeObserver(measure);
+    observer.observe(element);
+    return () => observer.disconnect();
+  }, []);
+  const dayPx = Math.max(dimensions.dayPx[zoom], availableWidth > 0 ? availableWidth / totalDays(win) : 0);
   const rows = buildRows(works, installers, showIdle, selectedInstallerIds);
   const rowHeight = (row: TimelineRow) => row.kind === "header"
     ? dimensions.headerRowHeight
@@ -157,9 +174,9 @@ export default function WorksTimeline({
     return () => window.removeEventListener("keydown", onKey);
   }, [drag]);
 
-  // Afectações têm datas próprias e só podem ser alteradas no cartão de
-  // equipas, via PATCH /team-assignments. O drag legado usa /work-plan.
-  const editable = (work: WorkItem) => Boolean(onPlanChange) && !work.assignment_id && work.can_plan_work === true;
+  // Obras com e sem afectação de equipa podem ser arrastadas: a página decide
+  // se grava a afectação (PATCH /team-assignments) ou o plano (/work-plan).
+  const editable = (work: WorkItem) => Boolean(onPlanChange) && work.can_plan_work === true;
 
   function onPointerDown(e: ReactPointerEvent<HTMLElement>, work: WorkItem, row: TimelineRow) {
     if (!editable(work) || e.button !== 0) return;
@@ -198,7 +215,7 @@ export default function WorksTimeline({
     setDrag(null);
     if (!finished.moved) return;
     suppressClick.current = true; // o clique que o navegador gera a seguir não abre o projeto
-    const dates = shiftDates(work.work_start_date, work.work_end_date, finished.mode, finished.days);
+    const dates = shiftDates(workStartDate(work), workEndDate(work), finished.mode, finished.days);
     const changes = buildPlanChange(work, dates, finished.targetRow);
     if (changes) onPlanChange?.(work, changes);
   }
@@ -222,7 +239,7 @@ export default function WorksTimeline({
         ))}
       </div>
 
-      <div className="works__scroll">
+      <div className="works__scroll" ref={scrollRef}>
         <div className="works__canvas" style={{ width, height: axisHeight + bodyHeight }}>
           <div className={`works__axis ${zoom === "month_days" ? "works__axis--days" : ""}`} style={{ height: axisHeight }} aria-hidden="true">
             {months.map((m) => (

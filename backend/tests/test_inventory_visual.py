@@ -228,7 +228,7 @@ def test_category_image_permissions(api_client):
 
 
 def test_category_summary_is_owner_scoped(api_client):
-    item = _create_item(api_client, sku="SUMMARY-OWNER", category="Cabos DC", min_stock="7", name="Cabo owner")
+    item = _create_item(api_client, sku="SUMMARY-OWNER", category="Baterias", min_stock="7", name="Cabo owner")
     verde_location = api_client.post(
         "/api/inventory/locations",
         json={"code": "VERDE-CENTRAL", "name": "Central Verde", "location_type": "central", "owner": "verde_milenar"},
@@ -245,8 +245,8 @@ def test_category_summary_is_owner_scoped(api_client):
     solcor = api_client.get("/api/inventory/categories/summary?owner=solcor", headers=VIEWER)
     verde = api_client.get("/api/inventory/categories/summary?owner=verde_milenar", headers=VIEWER)
     assert solcor.status_code == verde.status_code == 200
-    cabos_solcor = next(row for row in solcor.json() if row["category"] == "Cabos DC")
-    cabos_verde = next(row for row in verde.json() if row["category"] == "Cabos DC")
+    cabos_solcor = next(row for row in solcor.json() if row["category"] == "Baterias")
+    cabos_verde = next(row for row in verde.json() if row["category"] == "Baterias")
     assert cabos_solcor["item_count"] == cabos_verde["item_count"] == 1
     assert cabos_solcor["stock_by_unit"] == [{"unit": "un", "total_stock": "5.000"}]
     assert cabos_verde["stock_by_unit"] == [{"unit": "un", "total_stock": "11.000"}]
@@ -261,7 +261,7 @@ def test_category_summary_keeps_mixed_units_separate_and_owner_scoped(api_client
         items.append(_create_item(
             api_client,
             sku=sku,
-            category="Cabos DC",
+            category="Inversores",
             unit=unit,
             min_stock="5",
         ))
@@ -295,8 +295,8 @@ def test_category_summary_keeps_mixed_units_separate_and_owner_scoped(api_client
     verde_rows = api_client.get(
         "/api/inventory/categories/summary?owner=verde_milenar", headers=VIEWER
     ).json()
-    solcor = next(row for row in solcor_rows if row["category"] == "Cabos DC")
-    verde = next(row for row in verde_rows if row["category"] == "Cabos DC")
+    solcor = next(row for row in solcor_rows if row["category"] == "Inversores")
+    verde = next(row for row in verde_rows if row["category"] == "Inversores")
 
     assert solcor["item_count"] == verde["item_count"] == 2
     assert solcor["stock_by_unit"] == [

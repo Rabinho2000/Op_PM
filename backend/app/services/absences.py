@@ -14,11 +14,12 @@ from sqlalchemy.orm import Query, Session
 
 from app.models.absence import (
     ABSENCE_TYPES,
+    APPROVAL_TYPES,
+    TYPE_ANIVERSARIO,
     STATUS_APROVADA,
     STATUS_CANCELADA,
     STATUS_PENDENTE,
     STATUS_REJEITADA,
-    TYPE_FERIAS,
     Absence,
 )
 from app.models.people import Person
@@ -84,14 +85,20 @@ def _now_utc() -> dt.datetime:
 def create_absence(db: Session, *, changes: AbsenceCreate, ctx: AuthContext) -> Absence:
     if not can_create_absence_for(ctx, changes.person_id):
         raise PermissionDenied(f"{Perm.ABSENCE_MANAGE_ALL}|{Perm.ABSENCE_MANAGE_OWN}")
-    if db.get(Person, changes.person_id) is None:
+    person = db.get(Person, changes.person_id)
+    if person is None:
         raise ValueError("Pessoa não encontrada.")
     if changes.type not in ABSENCE_TYPES:
         raise ValueError(f"Tipo de ausência inválido: {changes.type!r}")
     if changes.end_date < changes.start_date:
         raise ValueError("A data final não pode ser anterior à data inicial.")
+    if changes.type == TYPE_ANIVERSARIO:
+        # Import local: vacation_balances importa o modelo de ausências.
+        from app.services.vacation_balances import validate_birthday_absence
 
-    auto_approved = changes.type != TYPE_FERIAS or can_approve_absence(ctx)
+        validate_birthday_absence(db, person=person, start=changes.start_date, end=changes.end_date)
+
+    auto_approved = changes.type not in APPROVAL_TYPES or can_approve_absence(ctx)
     decided_at = _now_utc() if auto_approved else None
     absence = Absence(
         person_id=changes.person_id,

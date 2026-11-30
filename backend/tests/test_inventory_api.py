@@ -228,6 +228,8 @@ def test_reserve_more_than_available_returns_400(db_session, api_client):
 
 def test_create_and_view_material_requirement(db_session, api_client):
     item = _make_item(db_session)
+    item.category = "Painéis"  # só material a enviar (grupos fixos) entra na lista do projeto
+    db_session.commit()
     project = _own_project(db_session)
 
     resp_create = api_client.post(

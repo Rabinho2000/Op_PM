@@ -268,3 +268,35 @@ def test_pm_cannot_update_goal(api_client):
         headers=_headers("pm.um.sintetico@example.invalid"),
     )
     assert resp_update.status_code == 403
+
+
+def test_kwp_cumulative_builds_running_total_through_the_year(db_session, api_client):
+    db = db_session
+    names = ["Instalação Sintética de Demonstração", "Instalação Sintética Incompleta"]
+    projects = [db.query(Project).filter(Project.name == name).one() for name in names]
+    for project, power, completed in zip(projects, (10.5, 4.5), ("2033-03-10T10:00:00+00:00", "2033-06-02T10:00:00+00:00")):
+        project.power_kwp = power
+        db.add(
+            Task(
+                project_id=project.id,
+                title="Comissionamento sintético",
+                task_type=TASK_TYPE_COMISSIONAMENTO,
+                status=STATUS_DONE,
+                completed_at=dt.datetime.fromisoformat(completed),
+            )
+        )
+    db.commit()
+    api_client.post(
+        "/api/performance/goals",
+        json={"period_type": "year", "year": 2033, "metric": "kwp", "target_value": "300"},
+        headers=_headers("chefe.sintetico@example.invalid"),
+    )
+
+    response = api_client.get("/api/performance/kwp-cumulative?year=2033", headers=_headers("chefe.sintetico@example.invalid"))
+    assert response.status_code == 200, response.text
+    body = response.json()
+    assert [(p["date"], float(p["cumulative_kwp"]), p["cumulative_installations"]) for p in body["points"]] == [
+        ("2033-03-10", 10.5, 1),
+        ("2033-06-02", 15.0, 2),
+    ]
+    assert float(body["target_kwp"]) == 300

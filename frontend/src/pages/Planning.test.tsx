@@ -9,7 +9,7 @@ import type {
 } from "../api/client";
 import { makeMe, makeProject } from "../test/fixtures";
 import { renderWithProviders } from "../test/render";
-import { lisbonWallClockToIso, todayIsoLisbon } from "../utils/dates";
+import { addDaysIso, lisbonWallClockToIso, todayIsoLisbon } from "../utils/dates";
 import { personHue } from "../utils/personColor";
 import Planning, { eventAssignees } from "./Planning";
 import type { Perm } from "../generated/permissions";
@@ -27,6 +27,9 @@ const api = vi.hoisted(() => ({
   listProjects: vi.fn(),
   listPeople: vi.fn(),
   listTasks: vi.fn(),
+  listHolidays: vi.fn(),
+  getHealth: vi.fn(),
+  syncCalendarEvent: vi.fn(),
 }));
 
 vi.mock("../api/client", async () => {
@@ -103,6 +106,8 @@ beforeEach(() => {
   vi.setSystemTime(FIXED_NOW);
   Object.values(api).forEach((fn) => fn.mockReset());
   api.listCalendarEvents.mockResolvedValue([event()]);
+  api.listHolidays.mockResolvedValue([]);
+  api.getHealth.mockResolvedValue({ status: "ok", app_env: "local", database_dialect: "sqlite", integrations: {} });
   api.listProcessCalendarEvents.mockResolvedValue([]);
   api.listPlanningEventCategories.mockResolvedValue(CATEGORIES);
   api.getPlanningPreferences.mockResolvedValue({ view: "month", hide_weekends: false });
@@ -127,11 +132,86 @@ afterEach(() => {
 
 const permissions: Perm[] = ["calendar.view", "calendar.manage", "project.view_all", "task.view_all"];
 
+// Data e hora (24h) são dois campos: data + lista de horas.
+function setDateTime(container: HTMLElement, dateLabel: string, timeLabel: string, value: string) {
+  fireEvent.change(within(container).getByLabelText(dateLabel), { target: { value: value.slice(0, 10) } });
+  fireEvent.change(within(container).getByLabelText(timeLabel), { target: { value: value.slice(11, 16) } });
+}
+
 function renderPlanning() {
   return renderWithProviders(<Planning />, { me: makeMe({ permissions }) });
 }
 
 describe("Planeamento", () => {
+  it("mostra o estado do envio para o Outlook e permite tentar de novo após um erro", async () => {
+    api.getHealth.mockResolvedValue({ status: "ok", app_env: "local", database_dialect: "sqlite", integrations: { calendar_sync: true } });
+    api.listCalendarEvents.mockResolvedValue([event({ graph_sync_status: "error", graph_sync_error: "Graph indisponível" })]);
+    api.syncCalendarEvent.mockResolvedValue(event({ graph_sync_status: "synced", graph_sync_error: null }));
+    renderPlanning();
+
+    expect(await screen.findByText(/enviadas automaticamente para o calendário Outlook/)).toBeInTheDocument();
+    fireEvent.click(await screen.findByRole("button", { name: /^Visita técnica sintética/ }));
+    const dialog = await screen.findByRole("dialog");
+    expect(within(dialog).getByText("Não foi possível enviar")).toBeInTheDocument();
+    expect(within(dialog).getByText("Graph indisponível")).toBeInTheDocument();
+    fireEvent.click(within(dialog).getByRole("button", { name: "Tentar novamente" }));
+    await waitFor(() => expect(api.syncCalendarEvent).toHaveBeenCalledWith("evt-1"));
+    expect(await within(dialog).findByText("Enviado para o calendário dos responsáveis")).toBeInTheDocument();
+  });
+
+  it("arrasta um evento para outro dia mantendo a hora e a duração", async () => {
+    api.updateCalendarEvent.mockResolvedValue(event());
+    renderPlanning();
+    const chip = await screen.findByRole("button", { name: /^Visita técnica sintética/ });
+    expect(chip).toHaveAttribute("draggable", "true");
+
+    const target = addDaysIso(TODAY, 2);
+    const cell = screen.getByRole("button", { name: `Novo evento em ${target}` }).closest("[data-testid='planning-day']")!;
+    const dataTransfer = { setData: vi.fn(), effectAllowed: "", dropEffect: "" };
+    fireEvent.dragStart(chip, { dataTransfer });
+    fireEvent.dragOver(cell, { dataTransfer });
+    fireEvent.drop(cell, { dataTransfer });
+
+    await waitFor(() =>
+      expect(api.updateCalendarEvent).toHaveBeenCalledWith("evt-1", {
+        starts_at: lisbonWallClockToIso(`${target}T09:00`),
+        ends_at: lisbonWallClockToIso(`${target}T10:00`),
+      })
+    );
+  });
+
+  it("não deixa arrastar eventos do Processo nem sem permissão", async () => {
+    api.listCalendarEvents.mockResolvedValue([event({ can_manage: false })]);
+    renderPlanning();
+    const chip = await screen.findByRole("button", { name: /^Visita técnica sintética/ });
+    expect(chip).toHaveAttribute("draggable", "false");
+  });
+
+  it("mostra todos os eventos de um dia na vista mensal, sem esconder nenhum", async () => {
+    api.listCalendarEvents.mockResolvedValue(
+      Array.from({ length: 6 }, (_, index) => event({ id: `evt-${index}`, title: `Tarefa sintética ${index + 1}` }))
+    );
+    renderPlanning();
+
+    for (let index = 1; index <= 6; index += 1) {
+      expect(await screen.findByText(`Tarefa sintética ${index}`)).toBeInTheDocument();
+    }
+    expect(screen.queryByText(/\+\d+ mais/)).not.toBeInTheDocument();
+  });
+
+  it("mostra automaticamente os feriados do período, mesmo sem eventos", async () => {
+    api.listCalendarEvents.mockResolvedValue([]);
+    api.listHolidays.mockResolvedValue([
+      { id: "h-1", date: "2026-10-05", name: "Implantação da República", scope: "nacional", is_active: true },
+    ]);
+    renderPlanning();
+
+    expect(await screen.findByText("Implantação da República")).toBeInTheDocument();
+    expect(screen.queryByText("Sem eventos neste período com estes filtros.")).not.toBeInTheDocument();
+    const [from, to] = api.listHolidays.mock.calls[0];
+    expect(from <= "2026-10-01" && to >= "2026-10-31").toBe(true);
+  });
+
   it("restaura a vista e o período a partir da preferência mensal do servidor", async () => {
     renderPlanning();
 
@@ -306,8 +386,8 @@ describe("Planeamento", () => {
 
     fireEvent.change(within(dialog).getByLabelText("Título *"), { target: { value: "Reunião com equipa" } });
     fireEvent.change(within(dialog).getByLabelText("Categoria"), { target: { value: "meeting" } });
-    fireEvent.change(within(dialog).getByLabelText("Início *"), { target: { value: `${TODAY}T14:00` } });
-    fireEvent.change(within(dialog).getByLabelText("Fim *"), { target: { value: `${TODAY}T15:00` } });
+    setDateTime(dialog, "Início *", "Hora de início", `${TODAY}T14:00`);
+    setDateTime(dialog, "Fim *", "Hora de fim", `${TODAY}T15:00`);
     fireEvent.click(within(dialog).getByLabelText("PM Sintético Um"));
     fireEvent.click(within(dialog).getByLabelText("Pessoa Dois"));
     fireEvent.change(within(dialog).getByLabelText("Etapa do Processo"), { target: { value: "stage-1" } });
@@ -427,8 +507,8 @@ describe("Planeamento", () => {
     fireEvent.click(screen.getByRole("button", { name: /^novo evento$/i }));
     const dialog = await screen.findByRole("dialog");
     fireEvent.change(within(dialog).getByLabelText("Título *"), { target: { value: "Conflito sintético" } });
-    fireEvent.change(within(dialog).getByLabelText("Início *"), { target: { value: `${TODAY}T09:30` } });
-    fireEvent.change(within(dialog).getByLabelText("Fim *"), { target: { value: `${TODAY}T10:30` } });
+    setDateTime(dialog, "Início *", "Hora de início", `${TODAY}T09:30`);
+    setDateTime(dialog, "Fim *", "Hora de fim", `${TODAY}T10:30`);
     fireEvent.click(within(dialog).getByLabelText("Pessoa Dois"));
 
     expect(within(dialog).getByText(/Sobreposição de horário/)).toBeInTheDocument();
@@ -533,8 +613,8 @@ describe("Planeamento", () => {
     fireEvent.click(screen.getByRole("button", { name: /^novo evento$/i }));
     const dialog = await screen.findByRole("dialog");
     fireEvent.change(within(dialog).getByLabelText("Título *"), { target: { value: "Evento interno" } });
-    fireEvent.change(within(dialog).getByLabelText("Início *"), { target: { value: `${TODAY}T14:00` } });
-    fireEvent.change(within(dialog).getByLabelText("Fim *"), { target: { value: `${TODAY}T15:00` } });
+    setDateTime(dialog, "Início *", "Hora de início", `${TODAY}T14:00`);
+    setDateTime(dialog, "Fim *", "Hora de fim", `${TODAY}T15:00`);
     api.createCalendarEvent.mockResolvedValue(event({ id: "evt-projectless", project_id: null, project_name: null, project_url: null }));
     fireEvent.click(within(dialog).getByRole("button", { name: /^guardar$/i }));
     await waitFor(() => expect(api.createCalendarEvent).toHaveBeenCalledWith(expect.objectContaining({ project_id: null })));
@@ -551,8 +631,8 @@ describe("Planeamento", () => {
       fireEvent.click(screen.getByRole("button", { name: /^novo evento$/i }));
       const dialog = await screen.findByRole("dialog");
       fireEvent.change(within(dialog).getByLabelText("Título *"), { target: { value: "Evento com offset" } });
-      fireEvent.change(within(dialog).getByLabelText("Início *"), { target: { value: `${day}T09:00` } });
-      fireEvent.change(within(dialog).getByLabelText("Fim *"), { target: { value: `${day}T10:30` } });
+      setDateTime(dialog, "Início *", "Hora de início", `${day}T09:00`);
+      setDateTime(dialog, "Fim *", "Hora de fim", `${day}T10:30`);
       api.createCalendarEvent.mockResolvedValue(event({ id: `evt-${day}` }));
       fireEvent.click(within(dialog).getByRole("button", { name: /^guardar$/i }));
       await waitFor(() =>
@@ -585,8 +665,8 @@ describe("Planeamento", () => {
     const expectedEndsAt = lisbonWallClockToIso(newEndsAt);
     expect(expectedStartsAt).toMatch(/Z$/);
     expect(expectedEndsAt).toMatch(/Z$/);
-    fireEvent.change(within(editDialog).getByLabelText("Início *"), { target: { value: newStartsAt } });
-    fireEvent.change(within(editDialog).getByLabelText("Fim *"), { target: { value: newEndsAt } });
+    setDateTime(editDialog, "Início *", "Hora de início", newStartsAt);
+    setDateTime(editDialog, "Fim *", "Hora de fim", newEndsAt);
 
     api.updateCalendarEvent.mockResolvedValue(event({
       id: "evt-reschedule",
@@ -760,5 +840,52 @@ describe("Planeamento", () => {
     const eventChip = screen.getByRole("button", { name: /Visita técnica sintética/ });
     expect(addEvent).toHaveClass("planning-day-add");
     expect(eventChip).toHaveClass("planning-event-chip");
+  });
+
+  it("resumo semanal conta os eventos de cada tipo por semana e abre a semana filtrada", async () => {
+    api.listCalendarEvents.mockResolvedValue([
+      event({ id: "evt-a" }),
+      event({
+        id: "evt-multi",
+        title: "Visita de dois dias",
+        starts_at: lisbonWallClockToIso("2026-10-16T09:00"),
+        ends_at: lisbonWallClockToIso("2026-10-20T12:00"),
+      }),
+      event({
+        id: "evt-meet",
+        title: "Reunião sintética",
+        category: "meeting",
+        category_label: "Reunião",
+        starts_at: lisbonWallClockToIso("2026-10-06T10:00"),
+        ends_at: lisbonWallClockToIso("2026-10-06T11:00"),
+      }),
+      event({ id: "evt-cancel", status: "cancelado", category: "work", category_label: "Obra" }),
+    ]);
+    renderPlanning();
+    await screen.findAllByRole("button", { name: /Visita técnica sintética/ });
+    fireEvent.change(screen.getByLabelText("Vista"), { target: { value: "summary" } });
+
+    const table = await screen.findByRole("table", { name: "Número de eventos por tipo e por semana" });
+    expect(within(table).getAllByRole("columnheader").map((cell) => cell.textContent)).toEqual([
+      "Tipo",
+      "Semana 4028/09 – 04/10",
+      "Semana 4105/10 – 11/10",
+      "Semana 4212/10 – 18/10",
+      "Semana 4319/10 – 25/10",
+      "Semana 4426/10 – 01/11",
+      "Total",
+    ]);
+    const visits = within(table).getByRole("row", { name: /Visita técnica/ });
+    expect(within(visits).getAllByRole("cell").map((cell) => cell.textContent)).toEqual(["–", "–", "2", "1", "–", "3"]);
+    const meetings = within(table).getByRole("row", { name: /Reunião/ });
+    expect(within(meetings).getAllByRole("cell").map((cell) => cell.textContent)).toEqual(["–", "1", "–", "–", "–", "1"]);
+    // Cancelados não contam com o filtro por omissão («Sem cancelados»).
+    expect(within(table).queryByRole("row", { name: /Obra/ })).toBeNull();
+    const total = within(table).getByRole("row", { name: /^Total/ });
+    expect(within(total).getAllByRole("cell").map((cell) => cell.textContent)).toEqual(["0", "1", "2", "1", "0", "4"]);
+
+    fireEvent.click(within(visits).getByRole("button", { name: /2 Visita técnica na semana 42/ }));
+    expect(screen.getByLabelText("Vista")).toHaveValue("week");
+    expect(screen.getByLabelText("Categoria")).toHaveValue("technical_visit");
   });
 });

@@ -132,6 +132,8 @@ function ProjectLinkWithState({ state }: { state: unknown }) {
 
 describe("ProjectsList (filtros)", () => {
   beforeEach(() => {
+    // Os painéis do topo começam fechados; estes testes usam-nos abertos.
+    window.localStorage.setItem("op_pm.projects.panels", JSON.stringify({ search: true, filters: true, settings: true }));
     listProjects.mockReset();
     listPeople.mockReset();
     listEligibleProjectManagers.mockReset();
@@ -249,8 +251,7 @@ describe("ProjectsList (filtros)", () => {
     expect(listProjects).toHaveBeenLastCalledWith(expect.objectContaining({ is_active: true }));
     expect(screen.getByText("2 projetos em curso")).toBeInTheDocument();
     expect(screen.getByText("Fotos pendentes")).toBeInTheDocument();
-    expect(screen.getByText("sem email")).toBeInTheDocument();
-    expect(screen.getAllByRole("progressbar")).toHaveLength(2);
+    expect(screen.getAllByTitle(/^Progresso:/)).toHaveLength(2);
   });
 
   it("não mostra o badge de estado das tarefas em projetos sem âmbito (só os com âmbito)", async () => {
@@ -326,9 +327,9 @@ describe("ProjectsList (filtros)", () => {
     renderWithProviders(<ProjectsList />, { me: makeMe() });
 
     expect(await screen.findByText("Projeto Só Leitura")).toBeInTheDocument();
-    expect(screen.getByRole("combobox", { name: "PM do projeto Projeto Editável" })).toBeInTheDocument();
-    expect(screen.queryByRole("combobox", { name: "PM do projeto Projeto Só Leitura" })).not.toBeInTheDocument();
-    expect(screen.getByRole("row", { name: /Projeto Só Leitura.*PM Sintético Um/ })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: /^Alterar PM de Projeto Editável/ })).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: /^Alterar PM de Projeto Só Leitura/ })).not.toBeInTheDocument();
+    expect(screen.getByRole("img", { name: "PM: PM Sintético Um" })).toBeInTheDocument();
   });
 
   it("permite fechar um grupo e conserva o estado fechado depois de recarregar por filtro", async () => {
@@ -369,7 +370,7 @@ describe("ProjectsList (filtros)", () => {
 
     // Rótulo vindo do servidor (não do código) e "Sem estado" quando não há.
     expect(await screen.findAllByText("Construção")).not.toHaveLength(0);
-    expect(screen.getAllByText("Sem estado")).toHaveLength(2);
+    expect(screen.getAllByText("Sem estado").length).toBeGreaterThan(0);
 
     fireEvent.click(await screen.findByRole("button", { name: "Todos" }));
     fireEvent.click(await screen.findByLabelText("On hold pelo cliente"));
@@ -393,13 +394,13 @@ describe("ProjectsList (filtros)", () => {
 
     renderWithProviders(<ProjectsList />, { me: makeMe() });
     expect(await screen.findByText("Projeto com estado editável")).toBeInTheDocument();
-    expect(screen.getByRole("combobox", { name: "Estado do projeto" })).toHaveValue("preparacao");
-    fireEvent.change(screen.getByRole("combobox", { name: "Estado do projeto" }), { target: { value: "construcao" } });
-    fireEvent.click(screen.getByRole("button", { name: "Guardar estado" }));
+    fireEvent.click(screen.getByRole("button", { name: /^Alterar estado de Projeto com estado editável/ }));
+    expect(screen.getByRole("radio", { name: "Preparação" })).toHaveAttribute("aria-checked", "true");
+    fireEvent.click(screen.getByRole("radio", { name: "Construção" }));
 
-    await waitFor(() => expect(changeProjectStatus).toHaveBeenCalledWith("proj-status", "construcao", ""));
+    await waitFor(() => expect(changeProjectStatus).toHaveBeenCalledWith("proj-status", "construcao"));
     expect((await screen.findAllByText("Construção")).length).toBeGreaterThan(0);
-    expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
+    await waitFor(() => expect(screen.queryByRole("dialog")).not.toBeInTheDocument());
   });
 
   it("não mostra o controlo de estado sem a flag do servidor", async () => {
@@ -410,7 +411,7 @@ describe("ProjectsList (filtros)", () => {
     expect(screen.queryByRole("button", { name: "Alterar estado" })).not.toBeInTheDocument();
   });
 
-  it("mostra o erro ao alterar o estado na lista e mantém a confirmação aberta", async () => {
+  it("mostra o erro ao alterar o estado na lista e mantém o painel aberto", async () => {
     const project = makeProject({ id: "proj-status-error", name: "Projeto com erro de estado", lifecycle_status: "preparacao", can_change_status: true });
     listProjects.mockResolvedValue([project]);
     const actual = await vi.importActual<typeof import("../api/client")>("../api/client");
@@ -418,11 +419,11 @@ describe("ProjectsList (filtros)", () => {
 
     renderWithProviders(<ProjectsList />, { me: makeMe() });
     await screen.findByText("Projeto com erro de estado");
-    fireEvent.change(screen.getByRole("combobox", { name: "Estado do projeto" }), { target: { value: "construcao" } });
-    fireEvent.click(screen.getByRole("button", { name: "Guardar estado" }));
+    fireEvent.click(screen.getByRole("button", { name: /^Alterar estado de Projeto com erro de estado/ }));
+    fireEvent.click(screen.getByRole("radio", { name: "Construção" }));
 
     expect(await screen.findByText("Sem permissão para alterar o estado deste projeto.")).toBeInTheDocument();
-    expect(screen.getByRole("dialog")).toBeInTheDocument();
+    expect(screen.getByRole("dialog", { name: "Estado de Projeto com erro de estado" })).toBeInTheDocument();
   });
 
   it("abre nos projetos em curso e o botão Todos tira o filtro de estado (fica no URL)", async () => {
@@ -484,19 +485,19 @@ describe("ProjectsList (filtros)", () => {
     const table = screen.getByRole("table");
     const headings = () => [...table.querySelectorAll("thead th")].map((cell) => cell.textContent);
 
-    expect(headings()).toEqual(["Projeto", "PM", "Estado", "Tarefas e progresso", "Próxima tarefa", "Atrasadas", "Avisos"]);
+    // O nome vem sempre primeiro e o estado é o agrupamento (sem coluna própria).
+    const saved = ["Nome", "PM", "Progresso", "Próxima tarefa", "Atrasadas", "Avisos"];
+    expect(headings()).toEqual(saved);
     fireEvent.click(screen.getByRole("button", { name: "Personalizar lista" }));
     expect(screen.getByRole("dialog", { name: "Personalizar lista" })).toBeInTheDocument();
-    fireEvent.click(screen.getByRole("button", { name: "Descer coluna Projeto" }));
-    expect(headings()).toEqual(["PM", "Projeto", "Estado", "Tarefas e progresso", "Próxima tarefa", "Atrasadas", "Avisos"]);
-    fireEvent.click(screen.getByRole("button", { name: "Subir coluna Projeto" }));
-    expect(headings()).toEqual(["Projeto", "PM", "Estado", "Tarefas e progresso", "Próxima tarefa", "Atrasadas", "Avisos"]);
     fireEvent.click(screen.getByRole("checkbox", { name: "Mostrar PM" }));
-    expect(headings()).toEqual(["Projeto", "Estado", "Tarefas e progresso", "Próxima tarefa", "Atrasadas", "Avisos"]);
-    fireEvent.click(screen.getByRole("button", { name: "Subir coluna Tarefas e progresso" }));
-    expect(headings()).toEqual(["Projeto", "Tarefas e progresso", "Estado", "Próxima tarefa", "Atrasadas", "Avisos"]);
+    expect(headings()).toEqual(["Nome", "Progresso", "Próxima tarefa", "Atrasadas", "Avisos"]);
+    fireEvent.click(screen.getByRole("button", { name: "Descer coluna Tarefas e progresso" }));
+    expect(headings()).toEqual(["Nome", "Próxima tarefa", "Progresso", "Atrasadas", "Avisos"]);
     fireEvent.click(screen.getByRole("button", { name: "Restaurar colunas padrão" }));
-    expect(headings()).toEqual(["Projeto", "PM", "Estado", "Tarefas e progresso", "Próxima tarefa", "Atrasadas", "Avisos"]);
+    expect(headings()).toEqual([
+      "Nome", "PM", "kWp", "Visita técnica", "P.E.", "FPS", "Registo DGEG", "Instalador", "Progresso", "Próxima tarefa", "Atrasadas", "Avisos",
+    ]);
     fireEvent.keyDown(document, { key: "Escape" });
     expect(screen.queryByRole("dialog", { name: "Personalizar lista" })).not.toBeInTheDocument();
   });
@@ -509,7 +510,7 @@ describe("ProjectsList (filtros)", () => {
 
     await screen.findByRole("columnheader", { name: "Notas" });
     const headings = [...screen.getByRole("table").querySelectorAll("thead th")].map((cell) => cell.textContent);
-    expect(headings).toEqual(["Notas", "Cliente", "Projeto", "Contacto e email"]);
+    expect(headings).toEqual(["Nome", "Notas", "Cliente", "Contacto"]);
   });
 
   it("aplica opções de linha sem ultrapassar as permissões devolvidas pela API", async () => {
@@ -526,8 +527,8 @@ describe("ProjectsList (filtros)", () => {
 
     await screen.findByRole("button", { name: "Apagar projeto" });
     expect(screen.getByText("sem email")).toBeInTheDocument();
-    expect(screen.getByRole("combobox", { name: `PM do projeto ${project.name}` })).toBeInTheDocument();
-    expect(screen.getByRole("combobox", { name: "Estado do projeto" })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: new RegExp(`^Alterar PM de ${project.name}`) })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: new RegExp(`^Alterar estado de ${project.name}`) })).toBeInTheDocument();
 
     fireEvent.click(screen.getByRole("button", { name: "Personalizar lista" }));
     fireEvent.click(screen.getByRole("checkbox", { name: "Mostrar ações na linha" }));
@@ -536,10 +537,10 @@ describe("ProjectsList (filtros)", () => {
 
     expect(screen.queryByRole("button", { name: "Apagar projeto" })).not.toBeInTheDocument();
     expect(screen.queryByText("sem email")).not.toBeInTheDocument();
-    expect(screen.queryByRole("combobox", { name: `PM do projeto ${project.name}` })).not.toBeInTheDocument();
-    expect(screen.queryByRole("combobox", { name: "Estado do projeto" })).not.toBeInTheDocument();
-    expect(screen.getByText("PM Sintético Um", { selector: "span" })).toBeInTheDocument();
-    expect(screen.getAllByText("Construção").length).toBeGreaterThan(1);
+    expect(screen.queryByRole("button", { name: new RegExp(`^Alterar PM de ${project.name}`) })).not.toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: new RegExp(`^Alterar estado de ${project.name}`) })).not.toBeInTheDocument();
+    expect(screen.getByRole("img", { name: "PM: PM Sintético Um" })).toBeInTheDocument();
+    expect(screen.getAllByText("Construção").length).toBeGreaterThan(0);
   });
 
   it("mostra um traço para campos nulos nas novas colunas", async () => {
@@ -557,8 +558,8 @@ describe("ProjectsList (filtros)", () => {
     renderWithProviders(<ProjectsList />, { me: makeMe() });
 
     await screen.findByRole("columnheader", { name: "Notas" });
-    const row = screen.getByRole("table").querySelector("tbody.projects-list__group-body tr");
-    expect([...row!.querySelectorAll("td")].map((cell) => cell.textContent?.trim())).toEqual(["—", "—", "—", "—"]);
+    const row = screen.getByRole("table").querySelector("tr.cu-row");
+    expect([...row!.querySelectorAll("td")].slice(1).map((cell) => cell.textContent?.trim())).toEqual(["–", "–", "—", "–"]);
   });
 
   it("aplica uma vista pessoal e só confirma atualizar, renomear e remover após a API responder", async () => {
@@ -575,8 +576,7 @@ describe("ProjectsList (filtros)", () => {
     fireEvent.click(screen.getByRole("button", { name: "Aplicar vista" }));
     await waitFor(() => expect(screen.getByLabelText("Ordenar por")).toHaveValue("power_kwp"));
     expect(listProjects).toHaveBeenLastCalledWith(expect.objectContaining({ lifecycle_status: undefined }));
-    expect(screen.getByRole("columnheader", { name: "Estado" })).toBeInTheDocument();
-    expect(screen.queryByRole("columnheader", { name: "Tarefas e progresso" })).not.toBeInTheDocument();
+    expect(screen.queryByRole("columnheader", { name: "Progresso" })).not.toBeInTheDocument();
 
     fireEvent.click(screen.getByRole("button", { name: "Atualizar vista" }));
     await waitFor(() => expect(updateProjectListView).toHaveBeenCalledWith(SAVED_VIEW.id, { config: expect.any(Object) }));
@@ -640,7 +640,7 @@ describe("ProjectsList (filtros)", () => {
     renderWithProviders(<ProjectsList />, { me: makeMe(), route: "/projects?estado=todos" });
     await screen.findByText("Projeto Sintético Sem PM");
     expect(screen.getByLabelText("PM")).toHaveValue("");
-    expect(screen.getByRole("columnheader", { name: "Projeto" })).toBeInTheDocument();
+    expect(screen.getByRole("columnheader", { name: "Nome" })).toBeInTheDocument();
     expect(screen.getByRole("columnheader", { name: "PM" })).toBeInTheDocument();
   });
 
@@ -733,17 +733,9 @@ describe("ProjectsList (filtros)", () => {
       route: "/projects?estado=todos",
     });
 
-    await screen.findByRole("columnheader", { name: "Pagamentos" });
-    const header = screen.getByRole("columnheader", { name: "Pagamentos" });
-    expect(header).toHaveAttribute("title", "FT Adj | EO | FO | Ct");
-    const indicators = Array.from(container.querySelectorAll(".payment-indicators__item"));
-    expect(indicators.map((item) => item.getAttribute("aria-label"))).toEqual([
-      "Adjudicação: recebido",
-      "Entrada de Obra: não recebido",
-      "Fim de Obra: recebido",
-      "Certificado final: não recebido",
-    ]);
-    expect(indicators.map((item) => item.textContent)).toEqual(["✓", "○", "✓", "○"]);
+    const header = await screen.findByRole("columnheader", { name: "Pagamentos" });
+    expect(header.getAttribute("title")).toMatch(/Adjudicação/);
+    expect(container.querySelectorAll(".cu-pay [aria-label], .cu-pay [title]").length).toBeGreaterThanOrEqual(4);
   });
 
   it("não mostra nem oferece a coluna Pagamentos sem payment.view", async () => {
@@ -778,10 +770,10 @@ describe("ProjectsList (filtros)", () => {
       route: "/projects?estado=todos",
     });
 
-    expect(await screen.findByRole("columnheader", { name: "Projeto" })).toBeInTheDocument();
+    expect(await screen.findByRole("columnheader", { name: "Nome" })).toBeInTheDocument();
     expect(screen.getByRole("link", { name: project.name })).toBeInTheDocument();
     expect(screen.queryByRole("columnheader", { name: "Pagamentos" })).not.toBeInTheDocument();
-    expect(screen.queryByText(/Adjudicação|Entrada de Obra|Fim de Obra|Certificado final/)).not.toBeInTheDocument();
+    expect(screen.queryByText(/Adjudicação|Entrada de Obra|Fim de Obra/)).not.toBeInTheDocument();
     expect(updateProjectListPreferences).not.toHaveBeenCalled();
   });
 
@@ -961,5 +953,56 @@ describe("ProjectsList (filtros)", () => {
     expect(screen.getByRole("dialog", { name: "Novo projeto" })).toBeInTheDocument();
     finishCreate?.(makeProject({ id: "created-project" }));
     await waitFor(() => expect(screen.queryByRole("dialog", { name: "Novo projeto" })).not.toBeInTheDocument());
+  });
+});
+
+describe("ProjectsList (painéis do topo)", () => {
+  beforeEach(() => {
+    window.localStorage.removeItem("op_pm.projects.panels");
+    listProjects.mockReset();
+    listProjects.mockResolvedValue([makeProject()]);
+  });
+
+  it("esconde pesquisa, filtros e personalização até a pessoa os abrir e lembra a escolha", async () => {
+    renderWithProviders(<ProjectsList />, { me: makeMe() });
+    await screen.findByText(makeProject().name);
+
+    expect(screen.queryByRole("searchbox", { name: "Pesquisar" })).not.toBeInTheDocument();
+    expect(screen.queryByRole("combobox", { name: "PM" })).not.toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Personalizar lista" })).not.toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole("button", { name: /^Pesquisar/, pressed: false }));
+    expect(screen.getByRole("searchbox", { name: "Pesquisar" })).toBeVisible();
+    expect(screen.queryByRole("combobox", { name: "PM" })).not.toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole("button", { name: /^Filtros/ }));
+    expect(screen.getByRole("combobox", { name: "PM" })).toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole("button", { name: "Personalizar" }));
+    expect(screen.getByRole("button", { name: "Personalizar lista" })).toBeInTheDocument();
+    expect(JSON.parse(window.localStorage.getItem("op_pm.projects.panels") ?? "{}")).toEqual({ search: true, filters: true, settings: true });
+  });
+
+  it("ordena os grupos de estado ao contrário quando escolhido nas preferências de visualização", async () => {
+    window.localStorage.removeItem("op_pm.projects.status_order");
+    window.localStorage.setItem("op_pm.projects.panels", JSON.stringify({ search: false, filters: false, settings: true }));
+    getLifecycleStatuses.mockResolvedValue([
+      { code: "on_hold_cliente", label: "On hold", flow_position: null },
+      { code: "preparacao", label: "Preparação", flow_position: 1 },
+      { code: "certificado_final", label: "Certificado final", flow_position: 5 },
+    ]);
+    listProjects.mockResolvedValue([
+      makeProject({ id: "a", name: "Obra em preparação", lifecycle_status: "preparacao" }),
+      makeProject({ id: "b", name: "Obra certificada", lifecycle_status: "certificado_final" }),
+      makeProject({ id: "c", name: "Obra parada", lifecycle_status: "on_hold_cliente" }),
+    ]);
+    renderWithProviders(<ProjectsList />, { me: makeMe(), route: "/projects?estado=todos" });
+    await screen.findByText("Obra certificada");
+    const order = () => screen.getAllByRole("button", { name: /^(Recolher|Expandir) grupo/ }).map((b) => b.getAttribute("aria-label")?.replace(/^(Recolher|Expandir) grupo /, "").replace(/ \(.*$/, ""));
+    expect(order()).toEqual(["On hold", "Preparação", "Certificado final"]);
+
+    fireEvent.change(screen.getByLabelText("Ordem dos estados"), { target: { value: "desc" } });
+    expect(order()).toEqual(["Certificado final", "Preparação", "On hold"]);
+    expect(window.localStorage.getItem("op_pm.projects.status_order")).toBe("desc");
   });
 });

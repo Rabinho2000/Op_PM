@@ -1,4 +1,4 @@
-import { fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { readFileSync } from "node:fs";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { ApiError } from "../api/client";
@@ -28,7 +28,7 @@ describe("ProjectPrimaryPhoto", () => {
       <ProjectPrimaryPhoto projectId="proj-1" hasPhoto canEdit={false} />,
     );
     const hero = await screen.findByRole("region", { name: "Cabeçalho do projeto" });
-    expect(hero).toHaveStyle({ backgroundImage: 'url("blob:photo-1")' });
+    expect(within(hero).getByRole("img", { name: "Fotografia principal do projeto" })).toHaveAttribute("src", "blob:photo-1");
     expect(screen.queryByRole("button", { name: "Substituir fotografia" })).not.toBeInTheDocument();
     expect(screen.queryByRole("button", { name: "Remover fotografia" })).not.toBeInTheDocument();
 
@@ -56,7 +56,7 @@ describe("ProjectPrimaryPhoto", () => {
     await waitFor(() => expect(URL.revokeObjectURL).toHaveBeenCalledWith("blob:photo-1"));
   });
 
-  it("renders the photo as a header background and labels an unsaved preview", async () => {
+  it("renders the photo in a side panel (not behind the title) and labels an unsaved preview", async () => {
     render(
       <ProjectPrimaryPhoto projectId="proj-1" hasPhoto canEdit>
         <h1>Projeto Solar</h1>
@@ -189,19 +189,14 @@ describe("ProjectPrimaryPhoto", () => {
     second.unmount();
   });
 
-  it("keeps photo text readable over a white photo and removes the photo from print", () => {
-    const appCss = readFileSync("src/styles/app.css", "utf8");
+  it("keeps the photo in its own right-hand panel, whole and without text over it", () => {
     const detailCss = readFileSync("src/pages/ProjectDetail.css", "utf8");
-    const alpha = [...appCss.matchAll(/--photo-scrim:\s*rgba\(0,\s*0,\s*0,\s*([\d.]+)\)/g)].map((match) => Number(match[1]));
-
-    expect(alpha).toHaveLength(2);
-    expect(Math.min(...alpha), "solid photo scrim over a white photo").toBeGreaterThanOrEqual(0.82);
-    const worstCaseScrimmedWhite = 1 - Math.min(...alpha);
-    expect(1.05 / (worstCaseScrimmedWhite + 0.05), "white photo with white photo text").toBeGreaterThanOrEqual(4.5);
-    expect(appCss).toMatch(/--on-photo:\s*#ffffff/);
-    expect(detailCss).toMatch(/\.project-primary-photo--has-image \.project-primary-photo__overlay\s*\{\s*background:\s*var\(--photo-scrim\);/);
-    expect(detailCss).toMatch(/@media print[\s\S]*\.project-primary-photo--has-image\s*\{[\s\S]*background-image:\s*none\s*!important;/);
-    expect(detailCss).toMatch(/@media print[\s\S]*\.project-primary-photo--has-image \.project-primary-photo__overlay\s*\{\s*background:\s*none;/);
+    // Texto | progresso e ações | fotografia.
+    expect(detailCss).toMatch(/\.project-detail-page \.project-primary-photo\s*\{[^}]*grid-template-columns:\s*minmax\(0, 1fr\) minmax\(180px, 220px\) minmax\(200px, 280px\);/);
+    // Ações da fotografia dentro da imagem, quase invisíveis até passar o cursor.
+    expect(detailCss).toMatch(/\.project-primary-photo__controls\s*\{[^}]*position:\s*absolute;[^}]*opacity:\s*0\.06;/);
+    expect(detailCss).toMatch(/\.project-primary-photo__image\s*\{[^}]*object-fit:\s*contain;/);
+    expect(detailCss).not.toMatch(/background-image/);
   });
 });
 

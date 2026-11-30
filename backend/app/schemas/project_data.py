@@ -102,14 +102,37 @@ class ProjectLicensingDataUpdate(BaseModel):
     comments: str | None = None
 
 
+ConnectionType = Literal["4g", "wifi"]
+
+
 class ProjectCommunicationDataRead(BaseModel):
-    model_config = ConfigDict(from_attributes=True)
+    """Nunca traz a palavra-passe do Wi-Fi: só `has_wifi_password`."""
 
     project_id: uuid.UUID
     communication_status: str | None = None
     whereversim_login: str | None = None
+    connection_type: str | None = None
+    mobile_phone_number: str | None = None
+    mobile_operator: str | None = None
+    wifi_ssid: str | None = None
+    has_wifi_password: bool = False
     notes: str = ""
     updated_at: dt.datetime | None = None
+
+    @classmethod
+    def from_model(cls, data) -> ProjectCommunicationDataRead:
+        return cls(
+            project_id=data.project_id,
+            communication_status=data.communication_status,
+            whereversim_login=data.whereversim_login,
+            connection_type=data.connection_type,
+            mobile_phone_number=data.mobile_phone_number,
+            mobile_operator=data.mobile_operator,
+            wifi_ssid=data.wifi_ssid,
+            has_wifi_password=data.wifi_password_encrypted is not None,
+            notes=data.notes or "",
+            updated_at=data.updated_at,
+        )
 
 
 class ProjectCommunicationDataUpdate(BaseModel):
@@ -117,7 +140,23 @@ class ProjectCommunicationDataUpdate(BaseModel):
 
     communication_status: str | None = None
     whereversim_login: str | None = None
+    connection_type: ConnectionType | None = None
+    mobile_phone_number: str | None = Field(default=None, max_length=64)
+    mobile_operator: str | None = Field(default=None, max_length=128)
+    wifi_ssid: str | None = Field(default=None, max_length=256)
     notes: str | None = None
+
+
+class WifiPasswordUpdate(BaseModel):
+    """`null`/"" remove a palavra-passe."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    password: str | None = Field(default=None, max_length=256)
+
+
+class WifiPasswordReveal(BaseModel):
+    password: str
 
 
 # --- Cartões SIM (0..n por projeto) -----------------------------------------

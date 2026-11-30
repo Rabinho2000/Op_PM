@@ -26,7 +26,11 @@ from app.models.inventory import (
 )
 from app.models.people import Person
 from app.models.project import Project
+from app.models.project_material_group import ProjectMaterialGroupStatus
+from app.services.project_material_groups import GROUP_KEYS, MATERIAL_GROUPS, group_for_category
 from app.schemas.inventory import (
+    ProjectMaterialGroupRead,
+    ProjectMaterialGroupUpdate,
     InventoryCategoryImageRead,
     InventoryItemRead,
     InventoryLocationRead,
@@ -65,6 +69,8 @@ from app.security.permissions import (
     can_reverse_inventory_movement_for_project,
 )
 from app.services.inventory import (
+    delete_material_requirement,
+    install_for_project,
     IdempotencyConflictError,
     InactiveInventoryReferenceError,
     InsufficientReservationError,
@@ -578,6 +584,8 @@ def project_inventory_summary_endpoint(
         data.consumed = status.consumed
         data.missing = status.missing
         data.available_stock_sufficient = status.available_stock_sufficient
+        group = group_for_category(item.category) if item else None
+        data.group_key = group.key if group else None
         requirement_reads.append(data)
 
     reservations = (
@@ -609,7 +617,60 @@ def project_inventory_summary_endpoint(
         requirements=requirement_reads,
         reservations=[_movement_to_read(db, m) for m in reservations],
         on_site=on_site,
+        material_groups=_material_groups(db, project.id),
     )
+
+
+def _material_groups(db: Session, project_id: uuid.UUID) -> list[ProjectMaterialGroupRead]:
+    not_applicable = {
+        row[0]
+        for row in db.query(ProjectMaterialGroupStatus.group_key)
+        .filter(ProjectMaterialGroupStatus.project_id == project_id, ProjectMaterialGroupStatus.not_applicable.is_(True))
+        .all()
+    }
+    return [
+        ProjectMaterialGroupRead(
+            key=g.key, label=g.label, parent=g.parent, categories=list(g.categories), not_applicable=g.key in not_applicable
+        )
+        for g in MATERIAL_GROUPS
+    ]
+
+
+@project_router.put("/groups/{group_key}", response_model=list[ProjectMaterialGroupRead])
+def set_material_group_endpoint(
+    project_id: uuid.UUID,
+    group_key: str,
+    body: ProjectMaterialGroupUpdate,
+    db: Session = Depends(get_db),
+    project: Project = Depends(get_visible_project_or_404),
+    ctx: AuthContext = Depends(get_auth_context),
+) -> list[ProjectMaterialGroupRead]:
+    """Marca (ou desmarca) um grupo do material a enviar como "Não se aplica"."""
+    if not can_manage_material_requirements(ctx, project):
+        raise HTTPException(status_code=403, detail="Sem permissão para gerir necessidades deste projeto.")
+    if group_key not in GROUP_KEYS:
+        raise HTTPException(status_code=404, detail="Grupo de material desconhecido.")
+    if body.not_applicable:
+        for req in db.query(ProjectMaterialRequirement).filter(ProjectMaterialRequirement.project_id == project.id):
+            item = db.get(InventoryItem, req.item_id)
+            group = group_for_category(item.category) if item else None
+            if group is not None and group.key == group_key:
+                raise HTTPException(
+                    status_code=400,
+                    detail="Este grupo tem artigos na lista. Tire-os primeiro para marcar como não se aplica.",
+                )
+    status = (
+        db.query(ProjectMaterialGroupStatus)
+        .filter(ProjectMaterialGroupStatus.project_id == project.id, ProjectMaterialGroupStatus.group_key == group_key)
+        .one_or_none()
+    )
+    if status is None:
+        status = ProjectMaterialGroupStatus(project_id=project.id, group_key=group_key)
+        db.add(status)
+    status.not_applicable = body.not_applicable
+    status.updated_by_person_id = ctx.person_id
+    db.commit()
+    return _material_groups(db, project.id)
 
 
 @project_router.post("/movements/{movement_id}/reverse", response_model=InventoryMovementRead, status_code=201)
@@ -654,6 +715,12 @@ def create_requirement_endpoint(
     item = db.get(InventoryItem, body.item_id)
     if item is None:
         raise HTTPException(status_code=404, detail="Item de inventário não encontrado.")
+    group = group_for_category(item.category)
+    if group is None:
+        raise HTTPException(
+            status_code=400,
+            detail="Este artigo não faz parte do material a enviar para obra (peças elétricas soltas vão no Quadro FV).",
+        )
     try:
         requirement = create_material_requirement(
             db,
@@ -668,9 +735,14 @@ def create_requirement_endpoint(
     status = material_requirement_status(
         db, project_id=project.id, item=item, quantity_required=requirement.quantity_required
     )
+    db.query(ProjectMaterialGroupStatus).filter(
+        ProjectMaterialGroupStatus.project_id == project.id, ProjectMaterialGroupStatus.group_key == group.key
+    ).update({ProjectMaterialGroupStatus.not_applicable: False})
+    db.commit()
     data = ProjectMaterialRequirementRead.model_validate(requirement)
     data.item_name = item.name
     data.item_unit = item.unit
+    data.group_key = group.key
     data.reserved = status.reserved
     data.consumed = status.consumed
     data.missing = status.missing
@@ -710,6 +782,28 @@ def update_requirement_endpoint(
     data.missing = status.missing
     data.available_stock_sufficient = status.available_stock_sufficient
     return data
+
+
+@project_router.delete("/requirements/{requirement_id}", status_code=204)
+def delete_requirement_endpoint(
+    project_id: uuid.UUID,
+    requirement_id: uuid.UUID,
+    db: Session = Depends(get_db),
+    project: Project = Depends(get_visible_project_or_404),
+    ctx: AuthContext = Depends(get_auth_context),
+) -> None:
+    if not can_manage_material_requirements(ctx, project):
+        raise HTTPException(status_code=403, detail="Sem permissão para gerir necessidades deste projeto.")
+    requirement = db.get(ProjectMaterialRequirement, requirement_id)
+    if requirement is None or requirement.project_id != project.id:
+        raise HTTPException(status_code=404, detail="Necessidade de material não encontrada.")
+    item = db.get(InventoryItem, requirement.item_id)
+    if item is None:
+        raise HTTPException(status_code=404, detail="Item de inventário não encontrado.")
+    try:
+        delete_material_requirement(db, requirement=requirement, item=item)
+    except InventoryError as exc:
+        raise HTTPException(status_code=400, detail=str(exc))
 
 
 def _project_operation(
@@ -778,6 +872,25 @@ def consume_endpoint(
         ctx=ctx,
         permission_check=can_consume_inventory_for_project,
         operation=consume_from_project,
+    )
+
+
+@project_router.post("/install", response_model=InventoryMovementRead, status_code=201)
+def install_endpoint(
+    project_id: uuid.UUID,
+    body: ProjectInventoryOperationCreate,
+    db: Session = Depends(get_db),
+    ctx: AuthContext = Depends(get_auth_context),
+) -> InventoryMovementRead:
+    """Reserva o que faltar e regista o consumo (ver `install_for_project`)."""
+    return _project_operation(
+        project_id=project_id,
+        body=body,
+        db=db,
+        ctx=ctx,
+        permission_check=lambda c, p: can_allocate_inventory_for_project(c, p)
+        and can_consume_inventory_for_project(c, p),
+        operation=install_for_project,
     )
 
 

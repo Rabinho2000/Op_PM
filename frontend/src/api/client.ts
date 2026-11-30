@@ -172,9 +172,9 @@ async function request<T>(path: string, init?: RequestInit): Promise<T> {
 
 // Upload multipart — nunca define Content-Type manualmente, o browser
 // tem de gerar o boundary do multipart/form-data sozinho.
-async function requestUpload<T>(path: string, formData: FormData): Promise<T> {
+async function requestUpload<T>(path: string, formData: FormData, method: "POST" | "PUT" = "POST"): Promise<T> {
   const headers = await authHeaders();
-  const res = await fetch(`${API_BASE_URL}${path}`, { method: "POST", body: formData, headers });
+  const res = await fetch(`${API_BASE_URL}${path}`, { method, body: formData, headers });
   return handleResponse<T>(res);
 }
 
@@ -188,6 +188,7 @@ export const apiPost = <T>(path: string, body?: unknown) =>
 export const apiDelete = <T>(path: string, body?: unknown) =>
   request<T>(path, { method: "DELETE", ...(body !== undefined ? { body: JSON.stringify(body) } : {}) });
 export const apiUpload = <T>(path: string, formData: FormData) => requestUpload<T>(path, formData);
+export const apiPutUpload = <T>(path: string, formData: FormData) => requestUpload<T>(path, formData, "PUT");
 
 export { ApiError };
 
@@ -348,6 +349,11 @@ export interface Project {
   can_reveal_sim_secrets: boolean;
   can_edit_surplus_contracts: boolean;
   payments?: ProjectPayments | null;
+  // Fatura emitida por marco (mesma visibilidade de `payments`); recebido implica emitida.
+  payment_invoices?: ProjectPayments | null;
+  // Caixas de etapas-chave: true/false = etapa do processo feita ou não; null = sem etapa correspondente.
+  process_checkpoints?: Partial<Record<ProcessCheckpointKey, boolean | null>> | null;
+  can_update_process?: boolean;
   can_edit_payments?: boolean;
 }
 
@@ -357,6 +363,9 @@ export type ProjectPayments = Record<PaymentMilestoneCode, boolean>;
 export interface ProjectPaymentMilestone {
   milestone: PaymentMilestoneCode;
   label: string;
+  invoiced: boolean;
+  invoiced_at: string | null;
+  invoiced_by: string | null;
   received: boolean;
   marked_at: string | null;
   marked_by: string | null;
@@ -446,6 +455,12 @@ export const getProjectPayments = (id: string) =>
   apiGet<ProjectPaymentMilestone[]>(`/api/projects/${id}/payments`);
 export const updateProjectPayment = (id: string, milestone: PaymentMilestoneCode, received: boolean) =>
   apiPut<ProjectPaymentMilestone>(`/api/projects/${id}/payments/${milestone}`, { received });
+// Marcar `received` marca também `invoiced`; desmarcar `invoiced` desmarca também `received` (servidor).
+export const setProjectPaymentState = (
+  id: string,
+  milestone: PaymentMilestoneCode,
+  change: { invoiced?: boolean; received?: boolean },
+) => apiPut<ProjectPaymentMilestone>(`/api/projects/${id}/payments/${milestone}`, change);
 export async function getProjectPhotoBlob(id: string): Promise<Blob> {
   const res = await fetch(`${API_BASE_URL}/api/projects/${id}/photo`, { headers: await authHeaders() });
   if (!res.ok) {
@@ -459,6 +474,23 @@ export const uploadProjectPhoto = (id: string, file: File) => {
   formData.append("file", file);
   return requestUpload<{ has_project_photo: boolean; content_type: string }>(`/api/projects/${id}/photo`, formData);
 };
+// Fotografia de perfil da própria pessoa (null quando ainda não tem).
+export async function getMyPhotoBlob(): Promise<Blob | null> {
+  const res = await fetch(`${API_BASE_URL}/api/me/photo`, { headers: await authHeaders() });
+  if (res.status === 404) return null;
+  if (!res.ok) {
+    await handleResponse<void>(res);
+    throw new Error("Não foi possível carregar a fotografia de perfil.");
+  }
+  return res.blob();
+}
+export const uploadMyPhoto = (photo: Blob, source: "upload" | "microsoft") => {
+  const formData = new FormData();
+  formData.append("file", photo, "perfil");
+  formData.append("source", source);
+  return apiPutUpload<{ content_type: string; source: string }>("/api/me/photo", formData);
+};
+export const deleteMyPhoto = () => apiDelete<void>("/api/me/photo");
 export const deleteProjectPhoto = (id: string) => apiDelete<void>(`/api/projects/${id}/photo`);
 export const deleteProject = (id: string, reason: string) =>
   apiDelete<void>(`/api/projects/${id}`, { reason });
@@ -493,6 +525,47 @@ export interface WorkPlanInput {
 }
 
 export const listInstallers = () => apiGet<Installer[]>("/api/installers");
+
+// --- Trabalhadores das empresas instaladoras (installer.manage) ---
+export interface WorkerTraining {
+  id: string;
+  name: string;
+  provider: string;
+  completed_on: string | null;
+  expires_on: string | null;
+  notes: string;
+}
+export interface InstallerWorker {
+  id: string;
+  installer_id: string;
+  team_id: string | null;
+  full_name: string;
+  job_title: string;
+  phone: string | null;
+  email: string | null;
+  citizen_card_number: string | null;
+  citizen_card_expiry: string | null;
+  nif: string | null;
+  birth_date: string | null;
+  social_security_number: string | null;
+  notes: string;
+  is_active: boolean;
+  trainings: WorkerTraining[];
+}
+export type InstallerWorkerInput = Omit<InstallerWorker, "id" | "installer_id" | "trainings">;
+export type WorkerTrainingInput = Omit<WorkerTraining, "id">;
+export const listInstallerWorkers = (installerId: string) =>
+  apiGet<InstallerWorker[]>(`/api/installers/${installerId}/workers`);
+export const createInstallerWorker = (installerId: string, body: InstallerWorkerInput) =>
+  apiPost<InstallerWorker>(`/api/installers/${installerId}/workers`, body);
+export const updateInstallerWorker = (installerId: string, workerId: string, body: InstallerWorkerInput) =>
+  apiPut<InstallerWorker>(`/api/installers/${installerId}/workers/${workerId}`, body);
+export const deleteInstallerWorker = (installerId: string, workerId: string) =>
+  apiDelete<void>(`/api/installers/${installerId}/workers/${workerId}`);
+export const addWorkerTraining = (installerId: string, workerId: string, body: WorkerTrainingInput) =>
+  apiPost<InstallerWorker>(`/api/installers/${installerId}/workers/${workerId}/trainings`, body);
+export const deleteWorkerTraining = (installerId: string, workerId: string, trainingId: string) =>
+  apiDelete<InstallerWorker>(`/api/installers/${installerId}/workers/${workerId}/trainings/${trainingId}`);
 
 // Canal mínimo de consulta para instaladores colaboradores. Nunca substitui os
 // endpoints de staff: o servidor aplica o âmbito da membership em cada pedido.
@@ -586,8 +659,8 @@ export interface TeamAssignment {
 
 export interface TeamAssignmentInput {
   team_id: string;
-  start_date: string;
-  end_date: string;
+  start_date?: string;
+  end_date?: string;
   note?: string;
 }
 
@@ -596,6 +669,8 @@ export interface TeamAssignmentUpdate {
   start_date?: string;
   end_date?: string;
   note?: string;
+  // Calendário de obras: ajusta também o início/fim de obra do projeto.
+  sync_project_window?: boolean;
 }
 
 export const listTeamAssignments = (projectId: string) =>
@@ -692,6 +767,15 @@ export interface ProcessRead {
 export const getProjectProcess = (projectId: string) => apiGet<ProcessRead>(`/api/projects/${projectId}/process`);
 export const setProcessSubtaskDone = (projectId: string, subtaskId: string, done: boolean) =>
   apiPatch<ProcessRead>(`/api/projects/${projectId}/process/subtasks/${subtaskId}`, { done });
+export type ProcessCheckpointKey = "visita_tecnica" | "projeto_eletrotecnico" | "fps" | "dgeg";
+export interface ProcessCheckpoint {
+  key: ProcessCheckpointKey;
+  label: string;
+  stage_id: string | null;
+  stage_code: string | null;
+  stage_title: string | null;
+}
+export const listProcessCheckpoints = () => apiGet<ProcessCheckpoint[]>("/api/process/checkpoints");
 export const setProcessStageSubtasksDone = (projectId: string, stageId: string, done: boolean) =>
   apiPatch<ProcessRead>(`/api/projects/${projectId}/process/stages/${stageId}/subtasks`, { done });
 export const setProcessContactDone = (projectId: string, stageId: string, done: boolean) =>
@@ -1120,14 +1204,48 @@ export const updateTask = (id: string, payload: TaskUpdatePayload) => apiPatch<T
 
 // --- /api/absences ---
 
-export type AbsenceType = "ferias" | "baixa_medica" | "outro";
+export type AbsenceType = "ferias" | "baixa_medica" | "outro" | "aniversario";
 export type AbsenceStatus = "pendente" | "aprovada" | "rejeitada" | "cancelada";
 
 export const ABSENCE_TYPE_LABELS: Record<AbsenceType, string> = {
   ferias: "Férias",
   baixa_medica: "Baixa médica",
   outro: "Outro",
+  aniversario: "Dia de aniversário",
 };
+
+// --- Saldo anual de férias e aniversários (/api/vacations) ---
+export interface VacationBalance {
+  person_id: string;
+  display_name: string;
+  year: number;
+  entitled_days: number;
+  birthday_days: number;
+  carried_over_days: number;
+  carried_over_is_manual: boolean;
+  used_days: number;
+  pending_days: number;
+  birthday_day_used: boolean;
+  remaining_days: number;
+  note: string;
+  birthday_month: number | null;
+  birthday_day: number | null;
+}
+export interface CollaboratorBirthday {
+  person_id: string;
+  display_name: string;
+  month: number;
+  day: number;
+}
+export const listVacationBalances = (year: number) => apiGet<VacationBalance[]>(`/api/vacations/balances?year=${year}`);
+export const updateVacationBalance = (
+  personId: string,
+  year: number,
+  body: { entitled_days: number; carried_over_days: number | null; note: string },
+) => apiPut<VacationBalance>(`/api/vacations/balances/${personId}/${year}`, body);
+export const listCollaboratorBirthdays = () => apiGet<CollaboratorBirthday[]>("/api/vacations/birthdays");
+export const setPersonBirthDate = (personId: string, birthDate: string | null) =>
+  apiPut<CollaboratorBirthday | null>(`/api/vacations/people/${personId}/birth-date`, { birth_date: birthDate });
 
 export interface Absence {
   id: string;
@@ -1154,6 +1272,9 @@ export interface Absence {
   overlapping_projects_count: number;
   can_approve: boolean;
   can_reject: boolean;
+  // Só para quem aprova, em pedidos pendentes que descontam do saldo.
+  balance_remaining_days?: number | null;
+  balance_after_approval_days?: number | null;
   can_cancel: boolean;
 }
 
@@ -1297,7 +1418,13 @@ export interface DashboardSummary {
 export interface DashboardWorkProject {
   id: string;
   name: string;
+  power_kwp?: number | null;
   expected_start_date: string | null;
+  expected_end_date?: string | null;
+  // Dias úteis (sem fins de semana nem feriados), calculados no servidor.
+  work_days_planned?: number | null;
+  work_days_elapsed?: number | null;
+  schedule_status?: "on_track" | "attention" | "late" | null;
   pm_display_name: string | null;
   installer_display_name: string | null;
   team_display_name: string | null;
@@ -1750,6 +1877,17 @@ export interface ProjectMaterialRequirement {
   consumed: string;
   missing: string;
   available_stock_sufficient: boolean;
+  // Grupo do material a enviar; null = peça solta, fora da lista de envio.
+  group_key?: string | null;
+}
+
+// Material a enviar para obra: grupos fixos (Painéis, Estrutura, Lastro, …).
+export interface ProjectMaterialGroup {
+  key: string;
+  label: string;
+  parent: string | null;
+  categories: string[];
+  not_applicable: boolean;
 }
 
 export interface ProjectOnSite {
@@ -1764,7 +1902,11 @@ export interface ProjectInventorySummary {
   requirements: ProjectMaterialRequirement[];
   reservations: InventoryMovement[];
   on_site: ProjectOnSite[];
+  material_groups?: ProjectMaterialGroup[];
 }
+
+export const setMaterialGroupNotApplicable = (projectId: string, groupKey: string, notApplicable: boolean) =>
+  apiPut<ProjectMaterialGroup[]>(`/api/projects/${projectId}/inventory/groups/${groupKey}`, { not_applicable: notApplicable });
 
 export const getProjectInventory = (projectId: string, owner: InventoryOwner = "solcor") =>
   apiGet<ProjectInventorySummary>(`/api/projects/${projectId}/inventory?owner=${owner}`);
@@ -1802,7 +1944,7 @@ export interface ProjectInventoryOperationCreate {
 
 function projectInventoryOperation(
   projectId: string,
-  action: "reserve" | "consume" | "release" | "return" | "deliver" | "collect",
+  action: "reserve" | "consume" | "release" | "return" | "deliver" | "collect" | "install",
   payload: ProjectInventoryOperationCreate,
 ) {
   return apiPost<InventoryMovement>(`/api/projects/${projectId}/inventory/${action}`, {
@@ -1811,6 +1953,11 @@ function projectInventoryOperation(
   });
 }
 
+// "Marcar como instalado": o servidor reserva o que faltar e regista o consumo.
+export const installProjectMaterial = (projectId: string, payload: ProjectInventoryOperationCreate) =>
+  projectInventoryOperation(projectId, "install", payload);
+export const deleteMaterialRequirement = (projectId: string, requirementId: string) =>
+  apiDelete<void>(`/api/projects/${projectId}/inventory/requirements/${requirementId}`);
 export const reserveProjectMaterial = (projectId: string, payload: ProjectInventoryOperationCreate) =>
   projectInventoryOperation(projectId, "reserve", payload);
 export const consumeProjectMaterial = (projectId: string, payload: ProjectInventoryOperationCreate) =>
@@ -1956,6 +2103,23 @@ function performanceFiltersToParams(filters: PerformanceFilters): string {
   return params.toString();
 }
 
+export interface CumulativeBuiltPoint {
+  date: string;
+  kwp: string;
+  installations: number;
+  cumulative_kwp: string;
+  cumulative_installations: number;
+}
+
+export interface CumulativeBuilt {
+  year: number;
+  points: CumulativeBuiltPoint[];
+  target_kwp: string | null;
+  target_installations?: string | null;
+}
+
+export const getCumulativeBuilt = (year: number) => apiGet<CumulativeBuilt>(`/api/performance/kwp-cumulative?year=${year}`);
+
 export function getPerformanceSummary(filters: PerformanceFilters = {}): Promise<PerformanceSummary> {
   const qs = performanceFiltersToParams(filters);
   return apiGet<PerformanceSummary>(`/api/performance/summary${qs ? `?${qs}` : ""}`);
@@ -2098,10 +2262,19 @@ export interface ProjectLicensingData {
   updated_at: string | null;
 }
 
+// Como o sistema comunica com a cloud. A palavra-passe do Wi-Fi nunca vem na
+// leitura (só `has_wifi_password`): ver com `revealWifiPassword`.
+export type ConnectionType = "4g" | "wifi";
+
 export interface ProjectCommunicationData {
   project_id: string;
   communication_status: string | null;
   whereversim_login: string | null;
+  connection_type: ConnectionType | null;
+  mobile_phone_number: string | null;
+  mobile_operator: string | null;
+  wifi_ssid: string | null;
+  has_wifi_password: boolean;
   notes: string;
   updated_at: string | null;
 }
@@ -2227,6 +2400,10 @@ export const getProjectCommunicationData = (projectId: string) =>
   apiGet<ProjectCommunicationData>(`/api/projects/${projectId}/communication-data`);
 export const updateProjectCommunicationData = (projectId: string, changes: Partial<ProjectCommunicationData>) =>
   apiPatch<ProjectCommunicationData>(`/api/projects/${projectId}/communication-data`, changes);
+export const setWifiPassword = (projectId: string, password: string | null) =>
+  apiPut<ProjectCommunicationData>(`/api/projects/${projectId}/communication-data/wifi-password`, { password });
+export const revealWifiPassword = (projectId: string) =>
+  apiPost<{ password: string }>(`/api/projects/${projectId}/communication-data/wifi-password/reveal`);
 
 // --- Ficha de segurança da obra ---
 export type SafetySheetRoofType =
@@ -2668,7 +2845,7 @@ export const convertIssueToTask = (projectId: string, issueId: string, title: st
 
 // --- Planeamento (calendário) ---
 
-export type PlanningView = "month" | "week" | "list";
+export type PlanningView = "month" | "week" | "list" | "summary";
 
 export interface CalendarEventCategory {
   code: string;
@@ -2689,6 +2866,9 @@ export interface CalendarEvent {
   ends_at: string;
   status: string;
   graph_event_id: string | null;
+  // Sincronização com o Outlook: pending | synced | error | cancelled (null se desligada).
+  graph_sync_status?: "pending" | "synced" | "error" | "cancelled" | null;
+  graph_sync_error?: string | null;
   created_at: string;
   project_name: string | null;
   project_url?: string | null;
@@ -2824,6 +3004,8 @@ export const updateCalendarEvent = (
   scope: CalendarEventMutationScope = "occurrence",
 ) => apiPatch<CalendarEvent>(`/api/planning/events/${id}?scope=${scope}`, changes);
 
+export const syncCalendarEvent = (id: string) => apiPost<CalendarEvent>(`/api/planning/events/${id}/sync`, {});
+
 export const cancelCalendarEvent = (
   id: string,
   scope: CalendarEventMutationScope = "occurrence",
@@ -2938,4 +3120,163 @@ export const listClientReports = (filters: ClientReportListFilters = {}) => {
   if (filters.pm_person_id) params.set("pm_person_id", filters.pm_person_id);
   const query = params.toString();
   return apiGet<ClientReportListItem[]>(`/api/client-reports${query ? `?${query}` : ""}`);
+};
+
+
+// --- Visualizações configuráveis das metas (/api/performance/charts) ---
+export type GoalChartType = "bar" | "line" | "scatter" | "pie";
+export type GoalChartMetric = "projects" | "kwp";
+export type GoalChartGroup = "lifecycle_status" | "construction_year" | "installer" | "pm";
+export interface GoalChartFilters {
+  lifecycle_statuses: string[];
+  construction_years: number[];
+  installer_ids: string[];
+  pm_person_ids: string[];
+  active: "active" | "all";
+  // Só por ano de construção: total acumulado desde o primeiro ano até ao atual.
+  cumulative?: boolean;
+}
+export interface GoalChartConfig {
+  chart_type: GoalChartType;
+  metric: GoalChartMetric;
+  group_by: GoalChartGroup;
+  filters: GoalChartFilters;
+}
+export interface GoalChart extends GoalChartConfig {
+  id: string;
+  title: string;
+  sort_order: number;
+  updated_at: string;
+}
+export interface GoalChartPoint {
+  key: string;
+  label: string;
+  value: number;
+  count: number;
+}
+export interface GoalChartData {
+  points: GoalChartPoint[];
+  available_years: number[];
+  project_count: number;
+}
+// Painel de Metas editável (disposição partilhada; editar só Chefe/Administrador).
+export type DashboardWidgetKind =
+  | "kwp_cumulative"
+  | "goals_list"
+  | "goals_progress"
+  | "goals_comparison"
+  | "portfolio"
+  | "yearly"
+  | "weekly_tasks"
+  | "goal_chart";
+export interface DashboardWidget {
+  id: string;
+  kind: DashboardWidgetKind;
+  width: 1 | 2 | 3 | 4;
+  height: "s" | "m" | "l";
+  /** Altura livre (esticar/encolher); substitui `height`. */
+  height_px?: number | null;
+  chart_id?: string | null;
+  settings?: Record<string, string | number | boolean>;
+}
+export const getPerformanceDashboard = () => apiGet<{ widgets: DashboardWidget[] | null }>("/api/performance/dashboard");
+export const savePerformanceDashboard = (widgets: DashboardWidget[]) =>
+  apiPut<{ widgets: DashboardWidget[] | null }>("/api/performance/dashboard", { widgets });
+export const resetPerformanceDashboard = () => apiDelete<{ widgets: null }>("/api/performance/dashboard");
+
+export const listGoalCharts = () => apiGet<GoalChart[]>("/api/performance/charts");
+export const getGoalChartData = (id: string) => apiGet<GoalChartData>(`/api/performance/charts/${id}/data`);
+export const previewGoalChart = (config: GoalChartConfig) => apiPost<GoalChartData>("/api/performance/charts/preview", config);
+export const createGoalChart = (body: GoalChartConfig & { title: string }) => apiPost<GoalChart>("/api/performance/charts", body);
+export const updateGoalChart = (id: string, body: GoalChartConfig & { title: string }) =>
+  apiPut<GoalChart>(`/api/performance/charts/${id}`, body);
+export const deleteGoalChart = (id: string) => apiDelete<void>(`/api/performance/charts/${id}`);
+
+// --- Credenciais das aplicações da empresa (página "Credenciais") ----------
+// A lista nunca traz a password (só `has_password`); ver é um pedido próprio
+// que fica registado no histórico.
+
+export interface AppCredential {
+  id: string;
+  name: string;
+  url: string | null;
+  username: string | null;
+  email: string | null;
+  notes: string | null;
+  has_password: boolean;
+  updated_at: string | null;
+  updated_by_name: string | null;
+}
+
+export interface AppCredentialInput {
+  name?: string;
+  url?: string | null;
+  username?: string | null;
+  email?: string | null;
+  notes?: string | null;
+  // Ausente = manter; "" ou null = remover.
+  password?: string | null;
+}
+
+export interface AppCredentialHistoryEntry {
+  action: "created" | "updated" | "password_changed" | "password_removed" | "revealed" | "deleted";
+  detail: string | null;
+  person_name: string | null;
+  created_at: string;
+}
+
+export const listAppCredentials = () => apiGet<AppCredential[]>("/api/app-credentials");
+export const createAppCredential = (body: AppCredentialInput) => apiPost<AppCredential>("/api/app-credentials", body);
+export const updateAppCredential = (id: string, body: AppCredentialInput) =>
+  apiPatch<AppCredential>(`/api/app-credentials/${id}`, body);
+export const deleteAppCredential = (id: string) => apiDelete<void>(`/api/app-credentials/${id}`);
+export const revealAppCredential = (id: string) =>
+  apiPost<{ id: string; password: string }>(`/api/app-credentials/${id}/reveal`);
+export const getAppCredentialHistory = (id: string) =>
+  apiGet<AppCredentialHistoryEntry[]>(`/api/app-credentials/${id}/history`);
+
+// --- Relatório de atividade (semanal/mensal) ---------------------------------
+
+export interface ActivityTrip {
+  date: string;
+  start: string;
+  end: string;
+  title: string;
+  category: string;
+  project: string | null;
+  place: string | null;
+  hours: number;
+  km: number | null;
+}
+
+export interface ActivityPersonReport {
+  person_id: string;
+  name: string;
+  activity: {
+    counts: Partial<Record<"projetos" | "dados_projeto" | "tarefas" | "planeamento" | "material", number>>;
+    active_days: number;
+  };
+  projects_by_status: { status: string; label: string; count: number }[];
+  works_starting: { project_id: string; project: string; date: string }[];
+  works_finishing: { project_id: string; project: string; date: string }[];
+  status_changes: { project_id: string; project: string; from: string; to: string; date: string }[];
+  tasks_done: { title: string; project: string; date: string }[];
+  tasks_overdue: number;
+  trips: ActivityTrip[];
+  trips_total: { count: number; hours: number; km: number | null; km_partial: boolean };
+}
+
+export interface ActivityReport {
+  period: { kind: "week" | "month"; start: string; end: string; label: string };
+  km_configured: boolean;
+  can_view_all: boolean;
+  available_people: { person_id: string; name: string }[];
+  people: ActivityPersonReport[];
+}
+
+export const getActivityReport = (params: { period: "week" | "month"; date?: string; personId?: string | null }) => {
+  const query = new URLSearchParams({ period: params.period });
+  if (params.date) query.set("date", params.date);
+  if (params.personId) query.set("person_id", params.personId);
+  return apiGet<ActivityReport>(`/api/reports/activity?${query.toString()}`);
 };

@@ -17,6 +17,7 @@ const {
   listPeople,
   getLifecycleStatuses,
   updateProjectWorkPlan,
+  updateTeamAssignment,
   getWorksPreferences,
   updateWorksPreferences,
   listSavedWorksViews,
@@ -26,6 +27,7 @@ const {
   deleteSavedWorksView,
 } = vi.hoisted(() => ({
   updateProjectWorkPlan: vi.fn(),
+  updateTeamAssignment: vi.fn(),
   getWorksCalendar: vi.fn(),
   listInstallers: vi.fn(),
   listPeople: vi.fn(),
@@ -48,6 +50,7 @@ vi.mock("../api/client", async () => {
     listPeople,
     getLifecycleStatuses,
     updateProjectWorkPlan,
+    updateTeamAssignment,
     getWorksPreferences,
     updateWorksPreferences,
     listSavedWorksViews,
@@ -378,6 +381,8 @@ describe("Works (calendário de obras)", () => {
   });
 
   beforeEach(() => {
+    // Os painéis de filtros e vista começam fechados; estes testes usam-nos abertos.
+    window.localStorage.setItem("op_pm.works.panels", JSON.stringify({ filters: true, view: true }));
     localStorage.removeItem("op:works-density:u-chefe");
     [
       getWorksCalendar,
@@ -1229,7 +1234,7 @@ describe("Works (calendário de obras)", () => {
       expect(screen.queryByRole("button", { name: "Anular" })).toBeNull();
     });
 
-    it("mostra uma barra por afectação sem enviar a edição legada da obra", async () => {
+    it("mostra uma barra por afectação e arrastá-la muda as datas do plano de obra", async () => {
       const today = todayIsoLisbon();
       getWorksCalendar.mockResolvedValue(
         calendar([
@@ -1257,12 +1262,41 @@ describe("Works (calendário de obras)", () => {
       const bars = await screen.findAllByRole("link", { name: /Obra com duas equipas/ });
       expect(bars).toHaveLength(2);
       expect(new Set(bars.map((bar) => bar.getAttribute("data-entry-key")))).toEqual(new Set(["assignment-a", "assignment-b"]));
-      expect(bars[0]).not.toHaveClass("works__bar--draggable");
+      const barA = bars.find((bar) => bar.getAttribute("data-entry-key") === "assignment-a")!;
+      expect(barA).toHaveClass("works__bar--draggable");
 
-      fireEvent.pointerDown(bars[0], { button: 0, clientX: 100, clientY: 0, pointerId: 1 });
-      fireEvent.pointerMove(bars[0], { clientX: 130, clientY: 0, pointerId: 1 });
-      fireEvent.pointerUp(bars[0], { clientX: 130, clientY: 0, pointerId: 1 });
-      expect(updateProjectWorkPlan).not.toHaveBeenCalled();
+      updateProjectWorkPlan.mockResolvedValue({});
+      fireEvent.pointerDown(barA, { button: 0, clientX: 100, clientY: 0, pointerId: 1 });
+      fireEvent.pointerMove(barA, { clientX: 100 + 12, clientY: 0, pointerId: 1 });
+      fireEvent.pointerUp(barA, { clientX: 100 + 12, clientY: 0, pointerId: 1 });
+
+      // As datas mudam no plano de obra; as equipas acompanham-nas no servidor.
+      await waitFor(() =>
+        expect(updateProjectWorkPlan).toHaveBeenCalledWith("same-project", {
+          work_start_date: addDays(today, 2),
+          work_end_date: addDays(today, 3),
+        })
+      );
+      expect(updateTeamAssignment).not.toHaveBeenCalled();
     });
+  });
+
+  it("esconde filtros e opções de vista até a pessoa os abrir e mostra os filtros ativos", async () => {
+    window.localStorage.removeItem("op_pm.works.panels");
+    renderWithProviders(<Works />, { me: manager(), route: "/works?pm=p-pm", path: "/works" });
+    await screen.findByText("Obra Alfa");
+
+    expect(screen.queryByRole("combobox", { name: "PM" })).not.toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Fixar vista" })).not.toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Hoje" })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: /^Filtros/ })).toHaveTextContent("1");
+
+    fireEvent.click(screen.getByRole("button", { name: /^Filtros/ }));
+    expect(screen.getByRole("combobox", { name: "PM" })).toHaveValue("p-pm");
+    expect(screen.queryByRole("button", { name: "Fixar vista" })).not.toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole("button", { name: "Vista" }));
+    expect(screen.getByRole("button", { name: "Fixar vista" })).toBeInTheDocument();
+    expect(JSON.parse(window.localStorage.getItem("op_pm.works.panels") ?? "{}")).toEqual({ filters: true, view: true });
   });
 });

@@ -32,30 +32,43 @@ describe("LifecycleStatusControl", () => {
     expect(screen.queryByRole("combobox", { name: "Estado do projeto" })).not.toBeInTheDocument();
   });
 
-  it("offers statuses immediately in a native dropdown and preselects the chosen state in the audit dialog", () => {
+  it("abre um painel com os estados ao carregar no rótulo e grava logo a escolha", async () => {
+    const project = makeProject({ lifecycle_status: "preparacao", can_change_status: true });
+    const changed = { ...project, lifecycle_status: "construcao" };
+    changeProjectStatus.mockResolvedValue({ project: changed, warning: null });
+    const onChanged = vi.fn();
+    renderWithProviders(<LifecycleStatusControl project={project} statuses={STATUSES} onChanged={onChanged} />);
+
+    expect(screen.queryByRole("combobox")).not.toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: "Estado do projeto: Preparação. Alterar estado" }));
+    expect(screen.getByRole("radio", { name: "Preparação" })).toHaveAttribute("aria-checked", "true");
+    fireEvent.click(screen.getByRole("radio", { name: "Construção" }));
+
+    await waitFor(() => expect(onChanged).toHaveBeenCalledWith(changed));
+    expect(changeProjectStatus).toHaveBeenCalledWith(project.id, "construcao", "");
+    expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
+  });
+
+  it("escolher o estado atual só fecha o painel", () => {
     const project = makeProject({ lifecycle_status: "preparacao", can_change_status: true });
     renderWithProviders(<LifecycleStatusControl project={project} statuses={STATUSES} onChanged={vi.fn()} />);
 
-    const select = screen.getByRole("combobox", { name: "Estado do projeto" });
-    expect(select).toHaveValue("preparacao");
-    fireEvent.change(select, { target: { value: "construcao" } });
+    fireEvent.click(screen.getByRole("button", { name: /Alterar estado/ }));
+    fireEvent.click(screen.getByRole("radio", { name: "Preparação" }));
 
-    expect(screen.getByRole("dialog")).toBeInTheDocument();
-    expect(screen.getByLabelText("Novo estado *")).toHaveValue("construcao");
+    expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
+    expect(changeProjectStatus).not.toHaveBeenCalled();
   });
 
-  it("shows an honest placeholder for an unknown current state and disables an empty catalog", () => {
+  it("indica um estado atual desconhecido e desativa sem catálogo", () => {
     const project = makeProject({ lifecycle_status: "legacy_state", can_change_status: true });
     const { rerender } = renderWithProviders(<LifecycleStatusControl project={project} statuses={STATUSES} onChanged={vi.fn()} />);
 
-    expect(screen.getByRole("combobox", { name: "Estado do projeto" })).toHaveValue("legacy_state");
-    expect(screen.getByRole("option", { name: "Estado atual: legacy_state (desconhecido)" })).toBeDisabled();
+    fireEvent.click(screen.getByRole("button", { name: /Alterar estado/ }));
+    expect(screen.getByText("Estado atual desconhecido: legacy_state")).toBeInTheDocument();
 
     rerender(<LifecycleStatusControl project={{ ...project, lifecycle_status: null }} statuses={[]} onChanged={vi.fn()} />);
-    const select = screen.getByRole("combobox", { name: "Estado do projeto" });
-    expect(select).toBeDisabled();
-    expect(select).toHaveValue("");
-    expect(screen.getByRole("option", { name: "— estado atual: sem estado —" })).toBeDisabled();
+    expect(screen.getByRole("button", { name: "Estado do projeto: Sem estado. Alterar estado" })).toBeDisabled();
   });
 
   it("altera o estado com nota e avisa quando salta estados", async () => {
@@ -65,7 +78,9 @@ describe("LifecycleStatusControl", () => {
     const onChanged = vi.fn();
     renderWithProviders(<LifecycleStatusControl project={project} statuses={STATUSES} onChanged={onChanged} />);
 
-    fireEvent.change(screen.getByRole("combobox", { name: "Estado do projeto" }), { target: { value: "entregue_cliente" } });
+    fireEvent.click(screen.getByRole("button", { name: /Alterar estado/ }));
+    fireEvent.click(screen.getByRole("button", { name: "Alterar com nota…" }));
+    fireEvent.change(screen.getByLabelText("Novo estado *"), { target: { value: "entregue_cliente" } });
     fireEvent.change(screen.getByLabelText("Nota (opcional)"), { target: { value: "  Entrega antecipada. " } });
     fireEvent.click(screen.getByRole("button", { name: "Guardar estado" }));
 
@@ -75,28 +90,18 @@ describe("LifecycleStatusControl", () => {
     expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
   });
 
-  it("não envia sem escolher um estado diferente do atual", () => {
-    const project = makeProject({ lifecycle_status: "preparacao", can_change_status: true });
-    renderWithProviders(<LifecycleStatusControl project={project} statuses={STATUSES} onChanged={vi.fn()} />);
-
-    fireEvent.change(screen.getByRole("combobox", { name: "Estado do projeto" }), { target: { value: "preparacao" } });
-
-    expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
-    expect(changeProjectStatus).not.toHaveBeenCalled();
-  });
-
-  it("mostra o erro do servidor e mantém o diálogo aberto", async () => {
+  it("mostra o erro do servidor e mantém o painel aberto", async () => {
     const project = makeProject({ lifecycle_status: "preparacao", can_change_status: true });
     const onChanged = vi.fn();
-    renderWithProviders(<LifecycleStatusControl project={project} statuses={STATUSES} onChanged={onChanged} />);
-
-    fireEvent.change(screen.getByRole("combobox", { name: "Estado do projeto" }), { target: { value: "construcao" } });
     const { ApiError } = await vi.importActual<typeof import("../api/client")>("../api/client");
     changeProjectStatus.mockRejectedValue(new ApiError(403, "Sem permissão para alterar o estado deste projeto."));
-    fireEvent.click(screen.getByRole("button", { name: "Guardar estado" }));
+    renderWithProviders(<LifecycleStatusControl project={project} statuses={STATUSES} onChanged={onChanged} />);
+
+    fireEvent.click(screen.getByRole("button", { name: /Alterar estado/ }));
+    fireEvent.click(screen.getByRole("radio", { name: "Construção" }));
 
     expect(await screen.findByText("Sem permissão para alterar o estado deste projeto.")).toBeInTheDocument();
     expect(onChanged).not.toHaveBeenCalled();
-    expect(screen.getByRole("dialog")).toBeInTheDocument();
+    expect(screen.getByRole("dialog", { name: "Alterar estado do projeto" })).toBeInTheDocument();
   });
 });

@@ -9,7 +9,8 @@
 - `financial`: leitor de CSV exportado do Financial (`CsvFinancialAdapter`),
   ainda não ligado à aplicação.
 
-Não há fábrica nem seleção por flag: `CLICKUP_ENABLED`, `FINANCIAL_ENABLED` e
-`CLAUDE_ENABLED` são recusadas por `app.config.Settings` enquanto não existir
-a implementação real correspondente.
+Não há fábrica nem seleção por flag: `CLICKUP_ENABLED` e `FINANCIAL_ENABLED`
+são recusadas por `app.config.Settings` enquanto não existir a implementação
+real correspondente. O assistente Claude (`CLAUDE_ENABLED`) está em
+`app.services.assistant`.
 """

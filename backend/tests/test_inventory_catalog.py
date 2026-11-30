@@ -341,7 +341,18 @@ def test_inventory_categories_are_canonical_and_null_is_allowed(api_client):
         "Consumíveis",
         "Outros",
     ]
-    assert categories.json() == expected
+    names = categories.json()
+    assert names[: len(expected)] == expected
+    # Com a base criada pelas migrações (CI) aparecem também as categorias dos
+    # grupos de material a enviar para obra (migração e6b8c0d2f4a7).
+    assert set(names[len(expected):]) <= {
+        "Lastro",
+        "Quadros de backup (Gateway)",
+        "Carregadores VE",
+        "Quadros FV",
+        "Contadores de produção",
+        "Linha de vida",
+    }
 
     created = api_client.post(
         "/api/inventory/items",

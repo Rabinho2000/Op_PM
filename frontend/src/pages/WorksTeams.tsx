@@ -15,6 +15,7 @@ import { LifecycleBadge, useLifecycleStatuses } from "../components/LifecycleSta
 import { useToast } from "../components/Toast";
 import { Card, EmptyState, ErrorState, LoadingState, PageHeader } from "../components/ui";
 import { formatDatePt, todayIsoLisbon } from "../utils/dates";
+import { useSession } from "../session/SessionContext";
 
 const ISO_DATE = /^\d{4}-\d{2}-\d{2}$/;
 const PERIODS = [
@@ -107,6 +108,7 @@ function InstallerTeams({ installer, statuses }: { installer: TeamLocationInstal
 }
 
 export default function WorksTeams() {
+  const { can } = useSession();
   const [params, setParams] = useSearchParams();
   const today = todayIsoLisbon();
   const dateParam = params.get("date");
@@ -173,7 +175,16 @@ export default function WorksTeams() {
       <PageHeader
         title="Equipas"
         subtitle="Onde está cada equipa e quais estão livres para a próxima obra."
-        actions={<Link className="btn btn--ghost" to="/works"><Icon name="calendar" size={16} /> Calendário</Link>}
+        actions={
+          <>
+            {can("installer.manage") && (
+              <Link className="btn btn--ghost" to="/installers">
+                <Icon name="hardHat" size={16} /> Trabalhadores e formações
+              </Link>
+            )}
+            <Link className="btn btn--ghost" to="/works"><Icon name="calendar" size={16} /> Calendário</Link>
+          </>
+        }
       />
       <div className="toolbar" role="search" aria-label="Filtros da vista de equipas">
         <div className="field">

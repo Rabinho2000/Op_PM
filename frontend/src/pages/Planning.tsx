@@ -2,7 +2,7 @@
 // opcionais a tarefas e itens do Processo.
 // O servidor é a fonte de verdade para visibilidade, permissões, categorias e
 // responsáveis; esta página só compõe a vista e envia referências válidas.
-import { CSSProperties, FormEvent, useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { CSSProperties, DragEvent as ReactDragEvent, FormEvent, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Link } from "react-router-dom";
 import {
   ApiError,
@@ -11,12 +11,16 @@ import {
   cancelCalendarEvent,
   createCalendarEvent,
   getPlanningPreferences,
+  getHealth,
   getPlanningProcessOptions,
+  Holiday,
   listCalendarEvents,
+  listHolidays,
   listPeople,
   listPlanningEventCategories,
   listProjects,
   listTasks,
+  syncCalendarEvent,
   Person,
   PlanningProcessOption,
   Project,
@@ -34,7 +38,7 @@ import { personHue } from "../utils/personColor";
 import { normalizeSearchText } from "../utils/text";
 import "./Planning.css";
 
-type ViewMode = "list" | "week" | "month";
+type ViewMode = "list" | "week" | "month" | "summary";
 type Scope = "all" | "mine" | "pm" | "project" | "responsible" | "team";
 type StatusFilter = "active" | "cancelled" | "all";
 
@@ -160,7 +164,7 @@ export function getPlanningViewRange(view: ViewMode, anchorIso: string): ViewRan
     const days = Array.from({ length: 7 }, (_, index) => addDays(startIso, index));
     return { startIso, endIso: days[6], days };
   }
-  if (view === "month") {
+  if (view === "month" || view === "summary") {
     const monthStart = startOfMonth(anchorIso);
     const gridStart = startOfWeek(monthStart);
     const monthEnd = addDays(monthStart, daysInMonth(anchorIso) - 1);
@@ -515,6 +519,58 @@ interface EventFormState {
   mutation_scope: "occurrence" | "series";
 }
 
+// Data + hora em formato 24h (o campo datetime-local do browser segue o idioma
+// do sistema e pode mostrar AM/PM). Valor no formato `YYYY-MM-DDTHH:MM`.
+const TIME_OPTIONS_24H = Array.from({ length: 96 }, (_, index) => {
+  const hours = String(Math.floor(index / 4)).padStart(2, "0");
+  const minutes = String((index % 4) * 15).padStart(2, "0");
+  return `${hours}:${minutes}`;
+});
+
+function DateTime24Field({
+  id,
+  timeLabel,
+  value,
+  onChange,
+}: {
+  id: string;
+  timeLabel: string;
+  value: string;
+  onChange: (value: string) => void;
+}) {
+  const date = value.slice(0, 10);
+  const time = value.slice(11, 16);
+  const options = time && !TIME_OPTIONS_24H.includes(time) ? [...TIME_OPTIONS_24H, time].sort() : TIME_OPTIONS_24H;
+  return (
+    <div className="planning-datetime">
+      <input
+        id={id}
+        className="input"
+        type="date"
+        value={date}
+        onChange={(change) => {
+          const next = change.target.value;
+          onChange(next ? `${next}T${time || "09:00"}` : "");
+        }}
+      />
+      <select
+        className="select planning-datetime__time"
+        aria-label={timeLabel}
+        value={time}
+        disabled={!date}
+        onChange={(change) => onChange(`${date}T${change.target.value}`)}
+      >
+        {!time && <option value="">--:--</option>}
+        {options.map((option) => (
+          <option key={option} value={option}>
+            {option}
+          </option>
+        ))}
+      </select>
+    </div>
+  );
+}
+
 function initialEventForm(event: CalendarEvent | null, defaultDate: string | null, categories: CalendarEventCategory[]): EventFormState {
   const assignedIds = event
     ? dedupeIds([...(event.assigned_to_person_ids ?? []), event.assigned_to_person_id])
@@ -776,11 +832,11 @@ function EventModal({
         </div>
         <div className="field">
           <label htmlFor="e-starts">Início *</label>
-          <input id="e-starts" className="input" type="datetime-local" value={form.starts_at} onChange={(change) => setForm({ ...form, starts_at: change.target.value })} />
+          <DateTime24Field id="e-starts" timeLabel="Hora de início" value={form.starts_at} onChange={(value) => setForm({ ...form, starts_at: value })} />
         </div>
         <div className="field">
           <label htmlFor="e-ends">Fim *</label>
-          <input id="e-ends" className="input" type="datetime-local" value={form.ends_at} onChange={(change) => setForm({ ...form, ends_at: change.target.value })} />
+          <DateTime24Field id="e-ends" timeLabel="Hora de fim" value={form.ends_at} onChange={(value) => setForm({ ...form, ends_at: value })} />
         </div>
         {!event && (
           <>
@@ -891,12 +947,17 @@ function EventChip({
   people = [],
   onClick,
   as = "button",
+  onDragStart,
+  onDragEnd,
 }: {
   event: CalendarEvent;
   categories: CalendarEventCategory[];
   people?: Person[];
   onClick?: () => void;
   as?: "button" | "span";
+  /** Arrastar para outro dia (só eventos manuais que a pessoa pode gerir). */
+  onDragStart?: (event: CalendarEvent) => void;
+  onDragEnd?: () => void;
 }) {
   const meta = eventCategoryMeta(event, categories);
   const assignees = eventAssignees(event, people);
@@ -919,13 +980,164 @@ function EventChip({
   return (
     <button
       type="button"
-      className="planning-event-chip"
+      className={`planning-event-chip${onDragStart ? " planning-event-chip--draggable" : ""}`}
       style={style}
       onClick={onClick}
+      draggable={Boolean(onDragStart)}
+      title={onDragStart ? "Arraste para outro dia para mudar a data" : undefined}
+      onDragStart={
+        onDragStart
+          ? (dragEvent) => {
+              dragEvent.dataTransfer.effectAllowed = "move";
+              dragEvent.dataTransfer.setData("text/plain", event.id);
+              onDragStart(event);
+            }
+          : undefined
+      }
+      onDragEnd={onDragEnd}
       aria-label={`${event.title}, ${meta.label}, ${event.recurrence_rule === "weekly" ? "série semanal" : "manual"}, responsáveis: ${participants}`}
     >
       {content}
     </button>
+  );
+}
+
+// Resumo semanal: quantos eventos de cada tipo (categoria) há em cada semana
+// do mês. Um evento de vários dias conta uma vez em cada semana que toca.
+function isoWeekNumber(iso: string): number {
+  const date = parseIsoDate(iso);
+  const thursday = new Date(date.getTime());
+  thursday.setUTCDate(date.getUTCDate() + 3 - ((date.getUTCDay() + 6) % 7));
+  const firstThursday = new Date(Date.UTC(thursday.getUTCFullYear(), 0, 4));
+  return 1 + Math.round(((thursday.getTime() - firstThursday.getTime()) / 86_400_000 - 3 + ((firstThursday.getUTCDay() + 6) % 7)) / 7);
+}
+
+function shortDatePt(iso: string): string {
+  return `${iso.slice(8, 10)}/${iso.slice(5, 7)}`;
+}
+
+export interface WeeklySummaryRow {
+  code: string;
+  label: string;
+  color: string;
+  counts: number[];
+  total: number;
+}
+
+export function buildWeeklySummary(
+  events: CalendarEvent[],
+  categories: CalendarEventCategory[],
+  weekStarts: string[],
+  workdaysOnly: boolean
+): { rows: WeeklySummaryRow[]; totals: number[] } {
+  const windows = weekStarts.map((start) => [
+    lisbonWallClockToIso(`${start}T00:00`),
+    lisbonWallClockToIso(`${addDays(start, workdaysOnly ? 5 : 7)}T00:00`),
+  ]);
+  const rows = new Map<string, WeeklySummaryRow>();
+  categories.forEach((category) =>
+    rows.set(category.code, { code: category.code, label: category.label, color: category.color, counts: weekStarts.map(() => 0), total: 0 })
+  );
+  const totals = weekStarts.map(() => 0);
+  for (const event of events) {
+    const code = event.category ?? "";
+    let row = rows.get(code);
+    if (!row) {
+      const meta = eventCategoryMeta(event, categories);
+      row = { code, label: meta.label, color: meta.color, counts: weekStarts.map(() => 0), total: 0 };
+      rows.set(code, row);
+    }
+    windows.forEach(([start, end], index) => {
+      if (eventsOverlap(event.starts_at, event.ends_at, start, end)) {
+        row!.counts[index] += 1;
+        row!.total += 1;
+        totals[index] += 1;
+      }
+    });
+  }
+  return { rows: [...rows.values()].filter((row) => row.total > 0), totals };
+}
+
+function WeeklySummary({
+  events,
+  categories,
+  weekStarts,
+  workdaysOnly,
+  currentWeek,
+  onOpenWeek,
+}: {
+  events: CalendarEvent[];
+  categories: CalendarEventCategory[];
+  weekStarts: string[];
+  workdaysOnly: boolean;
+  currentWeek: string;
+  onOpenWeek: (weekStart: string, category: string) => void;
+}) {
+  const { rows, totals } = useMemo(
+    () => buildWeeklySummary(events, categories, weekStarts, workdaysOnly),
+    [events, categories, weekStarts, workdaysOnly]
+  );
+  if (rows.length === 0) return <EmptyState compact icon="calendar" title="Sem eventos neste período com estes filtros." />;
+  return (
+    <div className="planning-summary">
+      <table className="table planning-summary__table">
+        <caption className="sr-only">Número de eventos por tipo e por semana</caption>
+        <thead>
+          <tr>
+            <th scope="col">Tipo</th>
+            {weekStarts.map((start) => (
+              <th key={start} scope="col" className={`planning-summary__week${start === currentWeek ? " is-current" : ""}`}>
+                <span className="planning-summary__week-number">Semana {isoWeekNumber(start)}</span>
+                <span className="planning-summary__week-dates">
+                  {shortDatePt(start)} – {shortDatePt(addDays(start, workdaysOnly ? 4 : 6))}
+                </span>
+              </th>
+            ))}
+            <th scope="col" className="planning-summary__total">Total</th>
+          </tr>
+        </thead>
+        <tbody>
+          {rows.map((row) => (
+            <tr key={row.code}>
+              <th scope="row">
+                <span className="planning-summary__type">
+                  <span className="planning-category-legend__swatch" style={{ backgroundColor: row.color }} aria-hidden="true" />
+                  {row.label}
+                </span>
+              </th>
+              {row.counts.map((count, index) => (
+                <td key={weekStarts[index]} className={`planning-summary__cell${weekStarts[index] === currentWeek ? " is-current" : ""}`}>
+                  {count > 0 ? (
+                    <button
+                      type="button"
+                      className="planning-summary__count"
+                      onClick={() => onOpenWeek(weekStarts[index], row.code)}
+                      aria-label={`${count} ${row.label} na semana ${isoWeekNumber(weekStarts[index])} — ver no calendário`}
+                    >
+                      {count}
+                    </button>
+                  ) : (
+                    <span className="planning-summary__zero" aria-label="0">–</span>
+                  )}
+                </td>
+              ))}
+              <td className="planning-summary__total">{row.total}</td>
+            </tr>
+          ))}
+        </tbody>
+        <tfoot>
+          <tr>
+            <th scope="row">Total</th>
+            {totals.map((total, index) => (
+              <td key={weekStarts[index]} className={`planning-summary__cell${weekStarts[index] === currentWeek ? " is-current" : ""}`}>
+                {total}
+              </td>
+            ))}
+            <td className="planning-summary__total">{totals.reduce((sum, value) => sum + value, 0)}</td>
+          </tr>
+        </tfoot>
+      </table>
+    </div>
   );
 }
 
@@ -943,6 +1155,44 @@ function CategoryLegend({ categories }: { categories: CalendarEventCategory[] })
   );
 }
 
+const OUTLOOK_STATUS: Record<string, { label: string; tone: Tone }> = {
+  synced: { label: "Enviado para o calendário dos responsáveis", tone: "success" },
+  pending: { label: "A enviar…", tone: "info" },
+  error: { label: "Não foi possível enviar", tone: "danger" },
+  cancelled: { label: "Cancelado no Outlook", tone: "neutral" },
+};
+
+// Estado da sincronização com o Outlook dos responsáveis (só com a ligação ativa).
+function OutlookSyncStatus({ event, onSynced }: { event: CalendarEvent; onSynced: (event: CalendarEvent) => void }) {
+  const { notify } = useToast();
+  const [retrying, setRetrying] = useState(false);
+  const status = event.graph_sync_status ? OUTLOOK_STATUS[event.graph_sync_status] : null;
+  if (!status) return null;
+  async function retry() {
+    setRetrying(true);
+    try {
+      const updated = await syncCalendarEvent(event.id);
+      onSynced(updated);
+      notify(updated.graph_sync_status === "error" ? "O Outlook voltou a recusar o envio." : "Enviado para o Outlook.", updated.graph_sync_status === "error" ? "error" : "success");
+    } catch (reason) {
+      notify(errorMessage(reason, "Não foi possível enviar para o Outlook."), "error");
+    } finally {
+      setRetrying(false);
+    }
+  }
+  return (
+    <span className="planning-outlook-status">
+      <Badge tone={status.tone}>{status.label}</Badge>
+      {event.graph_sync_status === "error" && event.graph_sync_error && <span className="small muted">{event.graph_sync_error}</span>}
+      {(event.graph_sync_status === "error" || event.graph_sync_status === "pending") && event.can_manage && (
+        <button type="button" className="btn btn--sm" onClick={() => void retry()} disabled={retrying}>
+          {retrying ? "A enviar…" : "Tentar novamente"}
+        </button>
+      )}
+    </span>
+  );
+}
+
 function EventDetailModal({
   event,
   people,
@@ -951,6 +1201,7 @@ function EventDetailModal({
   onEdit,
   onCancel,
   onCancelSeries,
+  onSynced,
 }: {
   event: CalendarEvent;
   people: Person[];
@@ -959,6 +1210,7 @@ function EventDetailModal({
   onEdit: () => void;
   onCancel: () => void;
   onCancelSeries: () => void;
+  onSynced: (event: CalendarEvent) => void;
 }) {
   const [confirmSeriesCancel, setConfirmSeriesCancel] = useState(false);
   const meta = eventCategoryMeta(event, categories);
@@ -1026,8 +1278,30 @@ function EventDetailModal({
         )}
         <dt>Responsáveis</dt>
         <dd><ParticipantSummary event={event} people={people} /></dd>
+        {event.graph_sync_status && (
+          <>
+            <dt>Outlook</dt>
+            <dd>
+              <OutlookSyncStatus event={event} onSynced={onSynced} />
+            </dd>
+          </>
+        )}
       </dl>
     </Modal>
+  );
+}
+
+function HolidayChips({ holidays }: { holidays: Holiday[] | undefined }) {
+  if (!holidays?.length) return null;
+  return (
+    <>
+      {holidays.map((holiday) => (
+        <span key={holiday.id} className="planning-holiday" title={`Feriado ${holiday.scope}: ${holiday.name}`}>
+          <Icon name="flag" size={11} className="planning-holiday__icon" />
+          <span className="planning-holiday__name">{holiday.name}</span>
+        </span>
+      ))}
+    </>
   );
 }
 
@@ -1060,7 +1334,22 @@ export default function Planning() {
   const [detailEvent, setDetailEvent] = useState<CalendarEvent | null>(null);
   const [editingEvent, setEditingEvent] = useState<CalendarEvent | null>(null);
   const [creatingForDate, setCreatingForDate] = useState<string | null>(null);
+  const [draggingEvent, setDraggingEvent] = useState<CalendarEvent | null>(null);
+  const [outlookSync, setOutlookSync] = useState(false);
+  useEffect(() => {
+    let cancelled = false;
+    getHealth()
+      .then((health) => !cancelled && setOutlookSync(health.integrations?.calendar_sync === true))
+      .catch(() => undefined);
+    return () => {
+      cancelled = true;
+    };
+  }, []);
+  const [dropDay, setDropDay] = useState<string | null>(null);
   const loadSequence = useRef(0);
+  // Feriados ativos (os mesmos da página Férias e aniversários) aparecem
+  // automaticamente em todas as vistas, independentemente dos filtros.
+  const [holidays, setHolidays] = useState<Holiday[]>([]);
 
   const range = useMemo(() => getPlanningViewRange(view, anchorIso), [view, anchorIso]);
   const orderedProjects = useMemo(() => sortProjectsNaturally(projects), [projects]);
@@ -1130,6 +1419,22 @@ export default function Planning() {
     loadEvents();
   }, [loadEvents]);
 
+  useEffect(() => {
+    let cancelled = false;
+    listHolidays(range.startIso, range.endIso)
+      .then((result) => !cancelled && setHolidays(result))
+      .catch(() => !cancelled && setHolidays([]));
+    return () => {
+      cancelled = true;
+    };
+  }, [range.startIso, range.endIso]);
+
+  const holidaysByDay = useMemo(() => {
+    const map = new Map<string, Holiday[]>();
+    for (const holiday of holidays) if (holiday.is_active) map.set(holiday.date, [...(map.get(holiday.date) ?? []), holiday]);
+    return map;
+  }, [holidays]);
+
   const filteredEvents = useMemo(() => {
     if (!events) return [];
     return events.filter((event) => {
@@ -1152,10 +1457,63 @@ export default function Planning() {
     }
     return map;
   }, [filteredEvents, range.days]);
+  const summaryWeeks = useMemo(() => range.days.filter((_, index) => index % 7 === 0), [range.days]);
   const hasVisibleEvents = useMemo(
-    () => visibleDays.some((day) => (eventsByDay.get(day) ?? []).length > 0),
-    [eventsByDay, visibleDays]
+    () => visibleDays.some((day) => (eventsByDay.get(day) ?? []).length > 0 || holidaysByDay.has(day)),
+    [eventsByDay, holidaysByDay, visibleDays]
   );
+
+  // Arrastar um evento para outro dia: mantém a hora e a duração, muda só a data.
+  const canDragEvent = (event: CalendarEvent) => event.source !== "process" && event.can_manage && event.status !== "cancelado";
+
+  async function moveEventToDay(event: CalendarEvent, day: string) {
+    const startDay = lisbonDateOf(event.starts_at);
+    const shift = Math.round((parseIsoDate(day).getTime() - parseIsoDate(startDay).getTime()) / 86_400_000);
+    if (shift === 0) return;
+    const shiftValue = (iso: string) => {
+      const local = toDatetimeLocalValue(iso);
+      return lisbonWallClockToIso(`${addDays(local.slice(0, 10), shift)}T${local.slice(11, 16)}`);
+    };
+    const previous = { starts_at: event.starts_at, ends_at: event.ends_at };
+    try {
+      await updateCalendarEvent(event.id, { starts_at: shiftValue(event.starts_at), ends_at: shiftValue(event.ends_at) });
+      loadEvents();
+      notify(`«${event.title}» passou para ${formatDayHeaderPt(day)}.`, "success", {
+        label: "Anular",
+        onClick: () => {
+          updateCalendarEvent(event.id, previous)
+            .then(() => notify("Alteração anulada."))
+            .catch((reason) => notify(errorMessage(reason, "Não foi possível anular."), "error"))
+            .finally(loadEvents);
+        },
+      });
+    } catch (reason) {
+      notify(errorMessage(reason, "Não foi possível mudar o evento de dia."), "error");
+      loadEvents();
+    }
+  }
+
+  const dropTargetProps = (day: string) => ({
+    onDragOver: (dragEvent: ReactDragEvent) => {
+      if (!draggingEvent) return;
+      dragEvent.preventDefault();
+      dragEvent.dataTransfer.dropEffect = "move";
+      if (dropDay !== day) setDropDay(day);
+    },
+    onDragLeave: () => setDropDay((current) => (current === day ? null : current)),
+    onDrop: (dragEvent: ReactDragEvent) => {
+      dragEvent.preventDefault();
+      const moving = draggingEvent;
+      setDraggingEvent(null);
+      setDropDay(null);
+      if (moving) void moveEventToDay(moving, day);
+    },
+  });
+
+  const chipDragProps = (event: CalendarEvent) =>
+    canDragEvent(event)
+      ? { onDragStart: setDraggingEvent, onDragEnd: () => { setDraggingEvent(null); setDropDay(null); } }
+      : {};
 
   async function handleSavePreference() {
     setSavingPreference(true);
@@ -1198,11 +1556,11 @@ export default function Planning() {
 
   function navigate(delta: number) {
     if (view === "week") setAnchorIso(addDays(anchorIso, delta * 7));
-    else if (view === "month") setAnchorIso(addMonths(anchorIso, delta));
+    else if (view === "month" || view === "summary") setAnchorIso(addMonths(anchorIso, delta));
     else setAnchorIso(addDays(anchorIso, delta * 14));
   }
 
-  const rangeTitle = view === "month" ? formatMonthTitlePt(anchorIso) : `${formatDayHeaderPt(range.startIso)} – ${formatDayHeaderPt(range.endIso)}`;
+  const rangeTitle = view === "summary" ? `Resumo semanal · ${formatMonthTitlePt(anchorIso)}` : view === "month" ? formatMonthTitlePt(anchorIso) : `${formatDayHeaderPt(range.startIso)} – ${formatDayHeaderPt(range.endIso)}`;
 
   if (error) {
     return (
@@ -1217,7 +1575,7 @@ export default function Planning() {
     <div className="planning-page">
       <PageHeader
         title="Planeamento"
-        subtitle="Calendário local de marcações manuais — sem sincronização externa."
+        subtitle={outlookSync ? "Marcações enviadas automaticamente para o calendário Outlook dos responsáveis." : "Calendário local de marcações manuais — sem sincronização externa."}
         actions={<button type="button" className="btn btn--primary btn--sm" onClick={() => setCreatingForDate(anchorIso)}><Icon name="plus" size={14} /> Novo evento</button>}
       />
 
@@ -1238,6 +1596,7 @@ export default function Planning() {
             <option value="week">Semana</option>
             <option value="month">Mês</option>
             <option value="list">Lista</option>
+            <option value="summary">Resumo semanal</option>
           </select>
         </div>
         <div className="field">
@@ -1265,31 +1624,44 @@ export default function Planning() {
       <CategoryLegend categories={categories} />
 
       <Card title={rangeTitle} icon="calendar" flush>
-        {events === null ? <LoadingState rows={6} /> : !hasVisibleEvents ? <EmptyState compact icon="calendar" title="Sem eventos neste período com estes filtros." /> : view === "list" ? (
+        {events === null ? <LoadingState rows={6} /> : view === "summary" ? (
+          <WeeklySummary
+            events={filteredEvents}
+            categories={categories}
+            weekStarts={summaryWeeks}
+            workdaysOnly={hideWeekends}
+            currentWeek={startOfWeek(todayIsoLisbon())}
+            onOpenWeek={(weekStart, category) => {
+              setView("week");
+              setAnchorIso(weekStart);
+              setCategoryFilter(category);
+            }}
+          />
+        ) : !hasVisibleEvents ? <EmptyState compact icon="calendar" title="Sem eventos neste período com estes filtros." /> : view === "list" ? (
           <ul className="list planning-list">
-            {visibleDays.filter((day) => (eventsByDay.get(day) ?? []).length > 0).map((day) => (
+            {visibleDays.filter((day) => (eventsByDay.get(day) ?? []).length > 0 || holidaysByDay.has(day)).map((day) => (
               <li key={day} className="list__item planning-list__day" data-testid="planning-day">
                 <div className="list__title">{formatDayHeaderPt(day)}</div>
-                <div className="planning-list__events">{(eventsByDay.get(day) ?? []).map((event) => <button key={event.id} type="button" className="planning-list__event" onClick={() => setDetailEvent(event)} onKeyDown={(keyboardEvent) => { if (keyboardEvent.key === "Enter") { keyboardEvent.preventDefault(); setDetailEvent(event); } }}><EventChip event={event} categories={categories} people={people} as="span" /><span className="planning-list__meta">{event.project_context_hidden ? "Projeto fora do seu âmbito" : event.project_name ?? "sem projeto"} · {eventCategoryMeta(event, categories).label} · <ParticipantSummary event={event} people={people} /></span></button>)}</div>
+                <div className="planning-list__events"><HolidayChips holidays={holidaysByDay.get(day)} />{(eventsByDay.get(day) ?? []).map((event) => <button key={event.id} type="button" className="planning-list__event" onClick={() => setDetailEvent(event)} onKeyDown={(keyboardEvent) => { if (keyboardEvent.key === "Enter") { keyboardEvent.preventDefault(); setDetailEvent(event); } }}><EventChip event={event} categories={categories} people={people} as="span" /><span className="planning-list__meta">{event.project_context_hidden ? "Projeto fora do seu âmbito" : event.project_name ?? "sem projeto"} · {eventCategoryMeta(event, categories).label} · <ParticipantSummary event={event} people={people} /></span></button>)}</div>
               </li>
             ))}
           </ul>
         ) : view === "week" ? (
           <div className="planning-calendar-grid planning-calendar-grid--week" style={{ gridTemplateColumns: `repeat(${Math.max(visibleDays.length, 1)}, minmax(0, 1fr))` }}>
-            {visibleDays.map((day) => <div key={day} className="planning-calendar-day" data-testid="planning-day"><div className="planning-calendar-day__header"><span>{formatDayHeaderPt(day)}</span><button type="button" className="planning-day-add" aria-label={`Novo evento em ${day}`} onClick={() => setCreatingForDate(day)}><Icon name="plus" size={12} /></button></div><div className="planning-calendar-day__events">{(eventsByDay.get(day) ?? []).map((event) => <EventChip key={event.id} event={event} categories={categories} people={people} onClick={() => setDetailEvent(event)} />)}</div></div>)}
+            {visibleDays.map((day) => <div key={day} className={`planning-calendar-day${holidaysByDay.has(day) ? " planning-calendar-day--holiday" : ""}${dropDay === day ? " planning-calendar-day--drop" : ""}`} data-testid="planning-day" {...dropTargetProps(day)}><div className="planning-calendar-day__header"><span>{formatDayHeaderPt(day)}</span><button type="button" className="planning-day-add" aria-label={`Novo evento em ${day}`} onClick={() => setCreatingForDate(day)}><Icon name="plus" size={12} /></button></div><div className="planning-calendar-day__events"><HolidayChips holidays={holidaysByDay.get(day)} />{(eventsByDay.get(day) ?? []).map((event) => <EventChip key={event.id} event={event} categories={categories} people={people} onClick={() => setDetailEvent(event)} {...chipDragProps(event)} />)}</div></div>)}
           </div>
         ) : (
           <div className="planning-calendar-grid planning-calendar-grid--month" style={{ gridTemplateColumns: `repeat(${hideWeekends ? 5 : 7}, minmax(0, 1fr))` }}>
             {visibleDays.map((day) => {
               const dayEvents = eventsByDay.get(day) ?? [];
               const inMonth = day.slice(0, 7) === anchorIso.slice(0, 7);
-              return <div key={day} className={`planning-calendar-day planning-calendar-day--month${inMonth ? "" : " planning-calendar-day--muted"}`} data-testid="planning-day"><div className="planning-calendar-day__header"><span>{Number(day.slice(8, 10))}</span><button type="button" className="planning-day-add" aria-label={`Novo evento em ${day}`} onClick={() => setCreatingForDate(day)}><Icon name="plus" size={12} /></button></div>{dayEvents.slice(0, 3).map((event) => <EventChip key={event.id} event={event} categories={categories} people={people} onClick={() => setDetailEvent(event)} />)}{dayEvents.length > 3 && <div className="planning-calendar-day__more">+{dayEvents.length - 3} mais</div>}</div>;
+              return <div key={day} className={`planning-calendar-day planning-calendar-day--month${inMonth ? "" : " planning-calendar-day--muted"}${holidaysByDay.has(day) ? " planning-calendar-day--holiday" : ""}${dropDay === day ? " planning-calendar-day--drop" : ""}`} data-testid="planning-day" {...dropTargetProps(day)}><div className="planning-calendar-day__header"><span>{Number(day.slice(8, 10))}</span><button type="button" className="planning-day-add" aria-label={`Novo evento em ${day}`} onClick={() => setCreatingForDate(day)}><Icon name="plus" size={12} /></button></div><HolidayChips holidays={holidaysByDay.get(day)} />{dayEvents.map((event) => <EventChip key={event.id} event={event} categories={categories} people={people} onClick={() => setDetailEvent(event)} {...chipDragProps(event)} />)}</div>;
             })}
           </div>
         )}
       </Card>
 
-      {detailEvent && <EventDetailModal event={detailEvent} people={people} categories={categories} onClose={() => setDetailEvent(null)} onCancel={() => handleCancel(detailEvent)} onCancelSeries={() => handleCancel(detailEvent, "series")} onEdit={() => { setEditingEvent(detailEvent); setDetailEvent(null); }} />}
+      {detailEvent && <EventDetailModal event={detailEvent} people={people} categories={categories} onSynced={(updated) => { setDetailEvent(updated); loadEvents(); }} onClose={() => setDetailEvent(null)} onCancel={() => handleCancel(detailEvent)} onCancelSeries={() => handleCancel(detailEvent, "series")} onEdit={() => { setEditingEvent(detailEvent); setDetailEvent(null); }} />}
       {(creatingForDate !== null || editingEvent) && <EventModal event={editingEvent} defaultDate={creatingForDate} projects={orderedProjects} people={people} categories={categories} allEvents={events ?? []} projectRequired={projectRequired} onClose={() => { setCreatingForDate(null); setEditingEvent(null); }} onSaved={() => { notify(editingEvent ? "Evento atualizado." : "Evento criado.", "success"); setCreatingForDate(null); setEditingEvent(null); loadEvents(); }} />}
     </div>
   );

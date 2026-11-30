@@ -42,6 +42,7 @@ from app.security.permissions import (
     can_view_project_payments,
     can_plan_project_work,
     can_edit_project_payments,
+    can_update_process,
     is_installer_readonly_scope,
     can_edit_project_credentials,
     can_reveal_project_credential,
@@ -53,7 +54,8 @@ from app.security.project_fields import PM_EDITABLE_PROJECT_FIELDS
 from app.services.installers import PlanError, update_work_plan
 from app.services.process import progress_percent_by_project
 from app.services.project_lifecycle import LIFECYCLE_FLOW, LIFECYCLE_STATUS_CODES, LIFECYCLE_STATUSES
-from app.services.project_payments import payment_summaries_by_project
+from app.services.process_checkpoints import checkpoint_states_by_project
+from app.services.project_payments import PaymentSummary, empty_payment_summary, payment_summaries_by_project
 from app.services.projects import (
     DuplicateProjectName,
     change_lifecycle_status,
@@ -116,7 +118,7 @@ _FOREIGN_PM_READABLE_FIELDS = frozenset({
     "can_manage_tasks", "can_view_project_scope", "can_change_status", "can_plan_work",
     "can_edit_project_photo", "can_delete", "can_restore", "can_edit_credentials",
     "can_reveal_credentials", "can_edit_sim_cards", "can_reveal_sim_secrets",
-    "can_edit_surplus_contracts", "can_edit_payments",
+    "can_edit_surplus_contracts", "can_edit_payments", "can_update_process",
 })
 _REQUIRED_FIELD_BLANKS: dict[str, object] = {"notes": "", "work_dates_estimated": False}
 
@@ -143,7 +145,8 @@ def _to_read(
     project: Project,
     ctx: AuthContext,
     process_percents: dict[uuid.UUID, int] | None | object = _COMPUTE,
-    payment_summaries: dict[uuid.UUID, dict[str, bool]] | None | object = _PAYMENTS_COMPUTE,
+    payment_summaries: dict[uuid.UUID, PaymentSummary] | None | object = _PAYMENTS_COMPUTE,
+    checkpoint_states: dict[uuid.UUID, dict[str, bool | None]] | None = None,
     *,
     include_payments: bool = True,
 ) -> ProjectRead:
@@ -188,24 +191,25 @@ def _to_read(
     data.can_reveal_sim_secrets = can_reveal_project_sim_secrets(ctx, project)
     data.can_edit_surplus_contracts = can_edit_project_surplus_contracts(ctx, project)
     data.can_edit_payments = can_edit_project_payments(ctx, project)
+    data.can_update_process = can_update_process(ctx, project)
+    states = checkpoint_states if checkpoint_states is not None else checkpoint_states_by_project(db, [project.id])
+    data.process_checkpoints = states.get(project.id)
     if include_payments and ctx.has_permission(Perm.PAYMENT_VIEW):
         summaries = (
             payment_summaries_by_project(db, ctx=ctx, projects=[project])
             if payment_summaries is _PAYMENTS_COMPUTE
-            else cast(dict[uuid.UUID, dict[str, bool]] | None, payment_summaries)
+            else cast(dict[uuid.UUID, PaymentSummary] | None, payment_summaries)
         )
-        data.payments = (
-            summaries.get(project.id, {
-                "adjudicacao": False,
-                "entrada_obra": False,
-                "fim_obra": False,
-                "certificado_final": False,
-            })
+        payment_summary = (
+            summaries.get(project.id, empty_payment_summary())
             if summaries is not None and can_view_project_payments(ctx, project)
             else None
         )
+        data.payments = dict(payment_summary.received) if payment_summary else None
+        data.payment_invoices = dict(payment_summary.invoiced) if payment_summary else None
     else:
         data.payments = None
+        data.payment_invoices = None
     data.installer_name = project.installer.name if project.installer else None
     data.installer_team_name = project.installer_team.name if project.installer_team else None
     data.installer_team_leader_name = project.installer_team.leader_name if project.installer_team else None
@@ -241,6 +245,7 @@ def _to_read(
         data.can_edit_sim_cards = False
         data.can_reveal_sim_secrets = False
         data.can_edit_surplus_contracts = False
+        data.can_update_process = False
         if project.installer_id not in ctx.active_installer_ids:
             data.installer_id = None
             data.installer_team_id = None
@@ -291,7 +296,8 @@ def list_projects_endpoint(
         if ctx.has_permission(Perm.PAYMENT_VIEW)
         else None
     )
-    result = [_to_read(db, p, ctx, percents, payments) for p in projects]
+    checkpoints = checkpoint_states_by_project(db, [p.id for p in projects])
+    result = [_to_read(db, p, ctx, percents, payments, checkpoints) for p in projects]
     # Estado derivado da checklist e dos estados finais do ciclo de vida
     # (compute_project_task_summary), por isso o filtro aplica-se depois do
     # cálculo — nunca uma segunda regra.
@@ -565,13 +571,19 @@ def create_team_assignment_endpoint(
 ) -> TeamAssignmentRead:
     _require_installer_mutation_scope(ctx)
     project = visible_project_or_404(db, ctx, project_id)
+    start_date = body.start_date or project.work_start_date
+    end_date = body.end_date or project.work_end_date
+    if start_date is None or end_date is None:
+        raise HTTPException(
+            status_code=400, detail="Defina primeiro as datas da obra no plano de obra («Editar plano»)."
+        )
     try:
         result = create_project_assignment(
             db,
             project=project,
             team_id=body.team_id,
-            start_date=body.start_date,
-            end_date=body.end_date,
+            start_date=start_date,
+            end_date=end_date,
             note=body.note,
             ctx=ctx,
         )
@@ -602,8 +614,12 @@ def update_team_assignment_endpoint(
     if assignment is None:
         raise HTTPException(status_code=404, detail="Afectação não encontrada.")
     try:
+        changes = body.model_dump(exclude_unset=True)
+        sync_window = bool(changes.pop("sync_project_window", False))
+        if not changes:
+            raise AssignmentError("Indique pelo menos um campo a alterar.")
         result = update_project_assignment(
-            db, project=project, assignment=assignment, changes=body.model_dump(exclude_unset=True), ctx=ctx
+            db, project=project, assignment=assignment, changes=changes, ctx=ctx, sync_project_window=sync_window
         )
     except AssignmentError as exc:
         raise HTTPException(status_code=400, detail=str(exc))

@@ -20,6 +20,8 @@ import {
 import Icon from "../components/Icon";
 import { useToast } from "../components/Toast";
 import { GoalComparisonBars, GoalDonut, GoalPaceLegend } from "./PerformanceCharts";
+import PerformanceDashboard from "../components/PerformanceDashboard";
+import KwpCumulativeChart from "../components/KwpCumulativeChart";
 import { Alert, Badge, Card, EmptyState, ErrorState, LoadingState, Modal, PageHeader, ProgressBar, Tone } from "../components/ui";
 import { useSession } from "../session/SessionContext";
 import { addDaysIso, formatDatePt, todayIsoLisbon } from "../utils/dates";
@@ -442,161 +444,194 @@ export default function Performance() {
       )}
 
       {!error && (
-        <>
-          <Card title="Metas do período selecionado" icon="flag" flush>
-            {summary === null ? (
-              <LoadingState rows={3} />
-            ) : summary.goals.length === 0 ? (
-              <EmptyState icon="flag" title="Sem metas definidas para este período." />
-            ) : (
-              <ul className="list">
-                {summary.goals.map((g) => (
-                  <li key={g.id} className="list__item" style={{ flexDirection: "column", alignItems: "stretch", gap: 6 }}>
-                    <div style={{ display: "flex", justifyContent: "space-between", gap: 8, flexWrap: "wrap" }}>
-                      <span className="list__title">
-                        {GOAL_METRIC_LABELS[g.metric]}
-                        {g.scope === "pm" && g.pm_display_name && <span className="muted"> · {g.pm_display_name}</span>}
-                        {g.period_type === "quarter" && <span className="muted"> · T{g.quarter}</span>}
-                        {g.period_type === "semester" && <span className="muted"> · S{g.semester}</span>}
-                        {g.period_type === "month" && <span className="muted"> · mês {g.month}</span>}
-                      </span>
-                      <div style={{ display: "flex", gap: 8, alignItems: "center" }}>
-                        <Badge tone={PACE_TONE[g.pace_status]}>{PACE_LABEL[g.pace_status]}</Badge>
-                        {canManageGoals && (
-                          <button type="button" className="btn btn--sm btn--ghost" onClick={() => setEditingGoal(g)}>
-                            <Icon name="wrench" size={14} /> Editar
-                          </button>
-                        )}
+        <PerformanceDashboard
+          canManage={canManageGoals}
+          people={people}
+          renderWidget={({ widget, height }) => {
+            switch (widget.kind) {
+              case "kwp_cumulative":
+                return (
+                  <KwpCumulativeChart
+                    year={year}
+                    metric={widget.settings?.metric === "installations" ? "installations" : "kwp"}
+                    showTarget={widget.settings?.show_target !== false}
+                    height={Math.max(200, height - 90)}
+                  />
+                );
+              case "goals_list":
+                return (
+                  <Card title="Metas do período selecionado" icon="flag" flush>
+                      {summary === null ? (
+                        <LoadingState rows={3} />
+                      ) : summary.goals.length === 0 ? (
+                        <EmptyState icon="flag" title="Sem metas definidas para este período." />
+                      ) : (
+                        <ul className="list">
+                          {summary.goals.map((g) => (
+                            <li key={g.id} className="list__item" style={{ flexDirection: "column", alignItems: "stretch", gap: 6 }}>
+                              <div style={{ display: "flex", justifyContent: "space-between", gap: 8, flexWrap: "wrap" }}>
+                                <span className="list__title">
+                                  {GOAL_METRIC_LABELS[g.metric]}
+                                  {g.scope === "pm" && g.pm_display_name && <span className="muted"> · {g.pm_display_name}</span>}
+                                  {g.period_type === "quarter" && <span className="muted"> · T{g.quarter}</span>}
+                                  {g.period_type === "semester" && <span className="muted"> · S{g.semester}</span>}
+                                  {g.period_type === "month" && <span className="muted"> · mês {g.month}</span>}
+                                </span>
+                                <div style={{ display: "flex", gap: 8, alignItems: "center" }}>
+                                  <Badge tone={PACE_TONE[g.pace_status]}>{PACE_LABEL[g.pace_status]}</Badge>
+                                  {canManageGoals && (
+                                    <button type="button" className="btn btn--sm btn--ghost" onClick={() => setEditingGoal(g)}>
+                                      <Icon name="wrench" size={14} /> Editar
+                                    </button>
+                                  )}
+                                </div>
+                              </div>
+                              <ProgressBar value={g.percent} label={`${GOAL_METRIC_LABELS[g.metric]}: ${g.percent}%`} />
+                              <div className="small muted">
+                                Realizado: {g.realized} de {g.target_value} · Falta: {g.missing} · Projeção ao fim do período: {g.projection}
+                                {g.notes && <> · Notas: {g.notes}</>}
+                              </div>
+                            </li>
+                          ))}
+                        </ul>
+                      )}
+                    </Card>
+                );
+              case "goals_progress":
+                return summary?.goals.length ? (
+                  <Card title="Progresso das metas" icon="activity" flush>
+                      <div className="performance-donut-grid">
+                        {summary.goals.map((goal) => <GoalDonut key={goal.id} goal={goal} />)}
                       </div>
-                    </div>
-                    <ProgressBar value={g.percent} label={`${GOAL_METRIC_LABELS[g.metric]}: ${g.percent}%`} />
-                    <div className="small muted">
-                      Realizado: {g.realized} de {g.target_value} · Falta: {g.missing} · Projeção ao fim do período: {g.projection}
-                      {g.notes && <> · Notas: {g.notes}</>}
-                    </div>
-                  </li>
-                ))}
-              </ul>
-            )}
-          </Card>
-
-          {summary?.goals.length ? (
-            <div className="section-gap performance-chart-grid">
-              <Card title="Progresso das metas" icon="activity" flush>
-                <div className="performance-donut-grid">
-                  {summary.goals.map((goal) => <GoalDonut key={goal.id} goal={goal} />)}
-                </div>
-                <GoalPaceLegend />
-              </Card>
-              <Card title="Realizado, objetivo e ritmo esperado" icon="activity" flush>
-                <GoalComparisonBars goals={summary.goals} />
-              </Card>
-            </div>
-          ) : null}
-
-          <div className="section-gap grid">
-            <Card title="Portefólio por estado" icon="folder" tone="violet" flush>
-              {summary === null ? (
-                <LoadingState rows={3} />
-              ) : (
-                <ul className="list">
-                  <li className="list__item">
-                    <span className="list__title">Em preparação (não iniciado)</span>
-                    <Badge tone="neutral">{summary.portfolio.not_started}</Badge>
-                  </li>
-                  <li className="list__item">
-                    <span className="list__title">Em construção (em curso)</span>
-                    <Badge tone="violet">{summary.portfolio.in_progress}</Badge>
-                  </li>
-                  <li className="list__item">
-                    <span className="list__title">Entregues (concluído)</span>
-                    <Badge tone="success">{summary.portfolio.completed}</Badge>
-                  </li>
-                  <li className="list__item">
-                    <span className="list__title">Certificadas</span>
-                    <Badge tone="success">{summary.portfolio.certified_count}</Badge>
-                  </li>
-                  <li className="list__item">
-                    <span className="list__title">Entregues, pendentes de certificação</span>
-                    <Badge tone="warning">{summary.portfolio.pending_certification_count}</Badge>
-                  </li>
-                </ul>
-              )}
-            </Card>
-
-            <Card title="Instalações e kWp por ano" icon="activity" tone="violet" flush>
-              {summary === null ? (
-                <LoadingState rows={3} />
-              ) : (
-                <div className="table-wrap">
-                  <table className="table">
-                    <caption className="sr-only">Instalações e potência instalada por ano</caption>
-                    <thead>
-                      <tr>
-                        <th scope="col">Ano</th>
-                        <th scope="col">Instalações concluídas</th>
-                        <th scope="col">kWp</th>
-                      </tr>
-                    </thead>
-                    <tbody>
-                      {summary.yearly.map((y) => (
-                        <tr key={y.year}>
-                          <td>{y.year}</td>
-                          <td>{y.installations}</td>
-                          <td>{y.kwp}</td>
-                        </tr>
-                      ))}
-                    </tbody>
-                  </table>
-                </div>
-              )}
-            </Card>
-          </div>
-
-          <Card title="Tarefas concluídas por semana e PM" icon="activity" flush>
-            <form className="toolbar" role="search" aria-label="Intervalo de tarefas concluídas" onSubmit={(event) => { event.preventDefault(); loadWeekly(); }}>
-              <div className="field">
-                <label htmlFor="weekly-from">De</label>
-                <input id="weekly-from" className="input" type="date" value={weeklyFrom} onChange={(event) => setWeeklyFrom(event.target.value)} />
-              </div>
-              <div className="field">
-                <label htmlFor="weekly-to">Até</label>
-                <input id="weekly-to" className="input" type="date" value={weeklyTo} onChange={(event) => setWeeklyTo(event.target.value)} />
-              </div>
-              <button type="submit" className="btn" aria-label="Atualizar tarefas concluídas" disabled={weeklyLoading}>
-                {weeklyLoading ? "A carregar…" : "Atualizar"}
-              </button>
-            </form>
-            {weeklyError && <Alert tone="danger">{weeklyError}</Alert>}
-            {weekly === null && !weeklyError ? (
-              <LoadingState rows={3} />
-            ) : weekly && weekly.every((week) => week.pms.length === 0) ? (
-              <EmptyState compact title="Sem tarefas concluídas no intervalo." />
-            ) : (
-              <div className="table-wrap">
-                <table className="table">
-                  <caption className="sr-only">Tarefas concluídas por semana ISO e PM</caption>
-                  <thead><tr><th>Semana</th><th>PM</th><th>Tarefas</th><th>Subtarefas do processo</th></tr></thead>
-                  <tbody>
-                    {weekly?.flatMap((week) => (week.pms.length ? week.pms : [{ pm_person_id: null, pm_display_name: null, task_count: 0, subtask_count: 0, tasks: [] }]).map((pm) => {
-                      const key = `${week.iso_year}-${week.iso_week}-${pm.pm_person_id ?? "none"}`;
-                      const expanded = expandedWeekly === key;
-                      return [
-                        <tr key={key}>
-                          <td>{week.iso_year}-W{String(week.iso_week).padStart(2, "0")}<span className="cell-sub">{formatDatePt(week.week_start)} – {formatDatePt(week.week_end)}</span></td>
-                          <td>{pm.pm_display_name ?? "Sem PM atribuído"}</td>
-                          <td><button type="button" className="btn btn--sm btn--ghost" aria-label={`Ver tarefas de ${pm.pm_display_name ?? "Sem PM atribuído"}`} aria-expanded={expanded} disabled={!pm.tasks.length} onClick={() => setExpandedWeekly(expanded ? null : key)}>{pm.task_count} {pm.task_count === 1 ? "tarefa" : "tarefas"}</button></td>
-                          <td>{pm.subtask_count}</td>
-                        </tr>,
-                        ...(expanded ? [<tr key={`${key}-details`}><td colSpan={4}><ul className="list">{pm.tasks.map((task) => <li key={task.id} className="list__item"><span><strong>{task.title}</strong><span className="cell-sub">{task.project_name} · {formatDatePt(task.completed_at.slice(0, 10))} · {task.id}</span></span></li>)}</ul></td></tr>] : []),
-                      ];
-                    }))}
-                  </tbody>
-                </table>
-              </div>
-            )}
-          </Card>
-        </>
+                      <GoalPaceLegend />
+                    </Card>
+                ) : (
+                  <Card title="Progresso das metas" icon="activity">
+                    <EmptyState compact icon="flag" title="Sem metas definidas para este período." />
+                  </Card>
+                );
+              case "goals_comparison":
+                return summary?.goals.length ? (
+                  <Card title="Realizado, objetivo e ritmo esperado" icon="activity" flush>
+                      <GoalComparisonBars goals={summary.goals} />
+                    </Card>
+                ) : (
+                  <Card title="Realizado, objetivo e ritmo esperado" icon="activity">
+                    <EmptyState compact icon="flag" title="Sem metas definidas para este período." />
+                  </Card>
+                );
+              case "portfolio":
+                return (
+                  <Card title="Portefólio por estado" icon="folder" tone="violet" flush>
+                      {summary === null ? (
+                        <LoadingState rows={3} />
+                      ) : (
+                        <ul className="list">
+                          <li className="list__item">
+                            <span className="list__title">Em preparação (não iniciado)</span>
+                            <Badge tone="neutral">{summary.portfolio.not_started}</Badge>
+                          </li>
+                          <li className="list__item">
+                            <span className="list__title">Em construção (em curso)</span>
+                            <Badge tone="violet">{summary.portfolio.in_progress}</Badge>
+                          </li>
+                          <li className="list__item">
+                            <span className="list__title">Entregues (concluído)</span>
+                            <Badge tone="success">{summary.portfolio.completed}</Badge>
+                          </li>
+                          <li className="list__item">
+                            <span className="list__title">Certificadas</span>
+                            <Badge tone="success">{summary.portfolio.certified_count}</Badge>
+                          </li>
+                          <li className="list__item">
+                            <span className="list__title">Entregues, pendentes de certificação</span>
+                            <Badge tone="warning">{summary.portfolio.pending_certification_count}</Badge>
+                          </li>
+                        </ul>
+                      )}
+                    </Card>
+                );
+              case "yearly":
+                return (
+                  <Card title="Instalações e kWp por ano" icon="activity" tone="violet" flush>
+                      {summary === null ? (
+                        <LoadingState rows={3} />
+                      ) : (
+                        <div className="table-wrap">
+                          <table className="table">
+                            <caption className="sr-only">Instalações e potência instalada por ano</caption>
+                            <thead>
+                              <tr>
+                                <th scope="col">Ano</th>
+                                <th scope="col">Instalações concluídas</th>
+                                <th scope="col">kWp</th>
+                              </tr>
+                            </thead>
+                            <tbody>
+                              {summary.yearly.map((y) => (
+                                <tr key={y.year}>
+                                  <td>{y.year}</td>
+                                  <td>{y.installations}</td>
+                                  <td>{y.kwp}</td>
+                                </tr>
+                              ))}
+                            </tbody>
+                          </table>
+                        </div>
+                      )}
+                    </Card>
+                );
+              case "weekly_tasks":
+                return (
+                  <Card title="Tarefas concluídas por semana e PM" icon="activity" flush>
+                      <form className="toolbar" role="search" aria-label="Intervalo de tarefas concluídas" onSubmit={(event) => { event.preventDefault(); loadWeekly(); }}>
+                        <div className="field">
+                          <label htmlFor="weekly-from">De</label>
+                          <input id="weekly-from" className="input" type="date" value={weeklyFrom} onChange={(event) => setWeeklyFrom(event.target.value)} />
+                        </div>
+                        <div className="field">
+                          <label htmlFor="weekly-to">Até</label>
+                          <input id="weekly-to" className="input" type="date" value={weeklyTo} onChange={(event) => setWeeklyTo(event.target.value)} />
+                        </div>
+                        <button type="submit" className="btn" aria-label="Atualizar tarefas concluídas" disabled={weeklyLoading}>
+                          {weeklyLoading ? "A carregar…" : "Atualizar"}
+                        </button>
+                      </form>
+                      {weeklyError && <Alert tone="danger">{weeklyError}</Alert>}
+                      {weekly === null && !weeklyError ? (
+                        <LoadingState rows={3} />
+                      ) : weekly && weekly.every((week) => week.pms.length === 0) ? (
+                        <EmptyState compact title="Sem tarefas concluídas no intervalo." />
+                      ) : (
+                        <div className="table-wrap">
+                          <table className="table">
+                            <caption className="sr-only">Tarefas concluídas por semana ISO e PM</caption>
+                            <thead><tr><th>Semana</th><th>PM</th><th>Tarefas</th><th>Subtarefas do processo</th></tr></thead>
+                            <tbody>
+                              {weekly?.flatMap((week) => (week.pms.length ? week.pms : [{ pm_person_id: null, pm_display_name: null, task_count: 0, subtask_count: 0, tasks: [] }]).map((pm) => {
+                                const key = `${week.iso_year}-${week.iso_week}-${pm.pm_person_id ?? "none"}`;
+                                const expanded = expandedWeekly === key;
+                                return [
+                                  <tr key={key}>
+                                    <td>{week.iso_year}-W{String(week.iso_week).padStart(2, "0")}<span className="cell-sub">{formatDatePt(week.week_start)} – {formatDatePt(week.week_end)}</span></td>
+                                    <td>{pm.pm_display_name ?? "Sem PM atribuído"}</td>
+                                    <td><button type="button" className="btn btn--sm btn--ghost" aria-label={`Ver tarefas de ${pm.pm_display_name ?? "Sem PM atribuído"}`} aria-expanded={expanded} disabled={!pm.tasks.length} onClick={() => setExpandedWeekly(expanded ? null : key)}>{pm.task_count} {pm.task_count === 1 ? "tarefa" : "tarefas"}</button></td>
+                                    <td>{pm.subtask_count}</td>
+                                  </tr>,
+                                  ...(expanded ? [<tr key={`${key}-details`}><td colSpan={4}><ul className="list">{pm.tasks.map((task) => <li key={task.id} className="list__item"><span><strong>{task.title}</strong><span className="cell-sub">{task.project_name} · {formatDatePt(task.completed_at.slice(0, 10))} · {task.id}</span></span></li>)}</ul></td></tr>] : []),
+                                ];
+                              }))}
+                            </tbody>
+                          </table>
+                        </div>
+                      )}
+                    </Card>
+                );
+              default:
+                return null;
+            }
+          }}
+        />
       )}
 
       {creating && (

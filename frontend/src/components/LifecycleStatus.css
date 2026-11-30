@@ -1,0 +1,33 @@
+/* Rótulo do estado do projeto clicável (abre o painel de estados). */
+.lifecycle-status__trigger {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 2px 4px 2px 0;
+  border: 1px solid transparent;
+  border-radius: 999px;
+  background: none;
+  color: var(--text-muted);
+  font: inherit;
+  cursor: pointer;
+}
+.lifecycle-status__trigger:hover:not(:disabled),
+.lifecycle-status__trigger[aria-expanded="true"] {
+  border-color: var(--border);
+  background: var(--surface-2, var(--surface));
+}
+.lifecycle-status__trigger:focus-visible {
+  outline: 2px solid var(--brand);
+  outline-offset: 2px;
+}
+.lifecycle-status__trigger:disabled {
+  cursor: default;
+}
+.lifecycle-status__caret {
+  font-size: 0.75em;
+}
+.lifecycle-status__with-note {
+  margin-top: 4px;
+  border-top: 1px solid var(--border);
+  color: var(--text-muted);
+}

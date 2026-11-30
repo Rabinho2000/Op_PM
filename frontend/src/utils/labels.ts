@@ -38,6 +38,7 @@ export const ABSENCE_TYPE_TONES: Record<AbsenceType, Tone> = {
   ferias: "violet",
   baixa_medica: "danger",
   outro: "info",
+  aniversario: "warning",
 };
 
 export const PAYMENT_MILESTONE_ORDER: PaymentMilestoneCode[] = [

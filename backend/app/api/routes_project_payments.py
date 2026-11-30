@@ -56,6 +56,7 @@ def set_project_payment_endpoint(
             project_id=project_id,
             milestone=milestone,
             received=body.received,
+            invoiced=body.invoiced,
         )
     except ProjectPaymentsNotFound as exc:
         raise HTTPException(status_code=404, detail="Projeto não encontrado ou sem permissão para o ver.") from exc

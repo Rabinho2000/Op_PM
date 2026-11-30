@@ -47,11 +47,13 @@ import ProjectDeletionModal from "../components/ProjectDeletionModal";
 import ProjectPrimaryPhoto from "../components/ProjectPrimaryPhoto";
 import ProjectPaymentsCard from "../components/ProjectPaymentsCard";
 import { LifecycleStatusControl, useLifecycleStatuses } from "../components/LifecycleStatus";
-import PmInlineSelect from "../components/PmInlineSelect";
+import { PmPicker, Popover } from "./ProjectsClickupControls";
 import ProjectProcess from "../components/ProjectProcess";
 import ClientReport from "../components/ClientReport";
 import ProjectCableDesigns from "../components/ProjectCableDesigns";
+import ProjectPvLayouts from "../components/ProjectPvLayouts";
 import ProjectLicensingPanel from "../components/ProjectLicensingPanel";
+import ProjectInventoryPanel, { inventoryAttentionCount } from "../components/ProjectInventoryPanel";
 import ProjectSafetySheet from "../components/ProjectSafetySheet";
 import WorkPlanCard from "../components/WorkPlan";
 import TaskFormModal from "../components/TaskForm";
@@ -73,6 +75,7 @@ type TabKey =
   | "resumo"
   | "processo"
   | "cabos"
+  | "layout"
   | "instalacao"
   | "licenciamento"
   | "seguranca"
@@ -421,224 +424,8 @@ const INSTALLATION_FIELDS: DataFieldConfig<ProjectInstallationData>[] = [
   { key: "notes", label: "Notas", multiline: true },
 ];
 
-type InventoryAction = "reserve" | "consume" | "release" | "return" | "deliver" | "collect";
-
-const INVENTORY_ACTION_LABELS: Record<InventoryAction, string> = {
-  reserve: "Reservar",
-  consume: "Consumir",
-  release: "Libertar reserva",
-  return: "Devolver ao stock",
-  deliver: "Entregar no local",
-  collect: "Recolher do local",
-};
-
-function ProjectInventoryOperationModal({
-  projectId,
-  items,
-  owner,
-  onClose,
-  onDone,
-  prefill,
-}: {
-  projectId: string;
-  items: InventoryItem[];
-  owner: InventoryOwner;
-  onClose: () => void;
-  onDone: () => void;
-  prefill?: { action: InventoryAction; allowedActions: InventoryAction[]; item_id: string; quantity: string; reference: string; project_id: string; owner: InventoryOwner };
-}) {
-  const [form, setForm] = useState(() => prefill
-    ? { action: prefill.action, item_id: prefill.item_id, quantity: prefill.quantity, reference: prefill.reference }
-    : { action: "reserve" as InventoryAction, item_id: "", quantity: "", reference: "" });
-  const [error, setError] = useState<string | null>(null);
-  const [saving, setSaving] = useState(false);
-  const [requestKeys] = useState(() => new Map<string, string>());
-  const active = useRef(true);
-  const submitting = useRef(false);
-  useLayoutEffect(() => {
-    active.current = true;
-    return () => { active.current = false; };
-  }, []);
-  useLayoutEffect(() => {
-    if (prefill && (prefill.project_id !== projectId || prefill.owner !== owner)) active.current = false;
-  }, [projectId, owner, prefill]);
-
-  async function handleSubmit(e: FormEvent) {
-    e.preventDefault();
-    if (submitting.current || (prefill && (prefill.project_id !== projectId || prefill.owner !== owner))) return;
-    setError(null);
-    if (!form.item_id || !form.quantity) {
-      setError("Escolha o item e indique a quantidade.");
-      return;
-    }
-    submitting.current = true;
-    setSaving(true);
-    try {
-      const itemId = prefill?.item_id ?? form.item_id;
-      const payloadKey = JSON.stringify([projectId, owner, form.action, itemId, form.quantity, form.reference || ""]);
-      if (prefill && !requestKeys.has(payloadKey)) requestKeys.set(payloadKey, crypto.randomUUID());
-      const payload = { item_id: itemId, quantity: form.quantity, reference: form.reference || undefined, owner,
-        ...(prefill ? { idempotency_key: requestKeys.get(payloadKey) } : {}) };
-      const operation = {
-        reserve: reserveProjectMaterial,
-        consume: consumeProjectMaterial,
-        release: releaseProjectMaterial,
-        return: returnProjectMaterial,
-        deliver: deliverProjectMaterial,
-        collect: collectProjectMaterial,
-      }[form.action];
-      await operation(projectId, payload);
-      if (!active.current || (prefill && (prefill.project_id !== projectId || prefill.owner !== owner))) return;
-      onDone();
-    } catch (err) {
-      if (!active.current) return;
-      setError(errorMessage(err, "Não foi possível registar o movimento."));
-    } finally {
-      submitting.current = false;
-      if (active.current) setSaving(false);
-    }
-  }
-
-  return (
-    <Modal
-      title="Movimento de inventário do projeto"
-      onClose={onClose}
-      footer={
-        <>
-          <button type="button" className="btn" onClick={onClose}>
-            Cancelar
-          </button>
-          <button type="submit" form="project-inventory-form" className="btn btn--primary" disabled={saving}>
-            {saving ? "A guardar…" : "Aplicar"}
-          </button>
-        </>
-      }
-    >
-      {error && <Alert tone="danger">{error}</Alert>}
-      {prefill && <p className="muted">Cria um novo movimento; o original mantém-se no histórico.</p>}
-      <form id="project-inventory-form" className="form-grid" onSubmit={handleSubmit}>
-        <div className="field">
-          <label htmlFor="inv-action">Ação</label>
-          <select
-            id="inv-action"
-            className="select"
-            value={form.action}
-            onChange={(e) => setForm({ ...form, action: e.target.value as InventoryAction })}
-          >
-            {Object.entries(INVENTORY_ACTION_LABELS).filter(([value]) => !prefill || prefill.allowedActions.includes(value as InventoryAction)).map(([value, label]) => (
-              <option key={value} value={value}>
-                {label}
-              </option>
-            ))}
-          </select>
-        </div>
-        <div className="field">
-          <label htmlFor="inv-item">Item *</label>
-          <select id="inv-item" className="select" value={form.item_id} disabled={!!prefill} onChange={(e) => setForm({ ...form, item_id: e.target.value })}>
-            <option value="">— escolha —</option>
-            {items.map((i) => (
-              <option key={i.id} value={i.id}>
-                {i.name} ({i.unit})
-              </option>
-            ))}
-          </select>
-        </div>
-        <div className="field">
-          <label htmlFor="inv-quantity">Quantidade *</label>
-          <input
-            id="inv-quantity"
-            className="input"
-            type="number"
-            step="0.001"
-            min={prefill ? "0.001" : "0"}
-            value={form.quantity}
-            onChange={(e) => setForm({ ...form, quantity: e.target.value })}
-          />
-        </div>
-        <div className="field span-2">
-          <label htmlFor="inv-reference">Referência</label>
-          <input id="inv-reference" className="input" value={form.reference} onChange={(e) => setForm({ ...form, reference: e.target.value })} />
-        </div>
-      </form>
-    </Modal>
-  );
-}
-
-function ReverseMovementModal({
-  movement,
-  onClose,
-  onDone,
-}: {
-  movement: InventoryMovement;
-  onClose: () => void;
-  onDone: (reason: string) => Promise<void>;
-}) {
-  const [reason, setReason] = useState("Anulação manual");
-  const [error, setError] = useState<string | null>(null);
-  const [saving, setSaving] = useState(false);
-
-  async function handleSubmit(e: FormEvent) {
-    e.preventDefault();
-    const normalizedReason = reason.trim();
-    if (!normalizedReason) {
-      setError("Indique o motivo da anulação.");
-      return;
-    }
-    if (normalizedReason.length > 220) {
-      setError("O motivo não pode exceder 220 caracteres.");
-      return;
-    }
-    setSaving(true);
-    setError(null);
-    try {
-      await onDone(normalizedReason);
-    } catch (err) {
-      setError(errorMessage(err, "Não foi possível anular o movimento."));
-    } finally {
-      setSaving(false);
-    }
-  }
-
-  return (
-    <Modal
-      title="Anular movimento"
-      onClose={saving ? () => undefined : onClose}
-      footer={
-        <>
-          <button type="button" className="btn" onClick={onClose} disabled={saving}>
-            Cancelar
-          </button>
-          <button type="submit" form="reverse-movement-form" className="btn btn--primary" disabled={saving}>
-            {saving ? "A anular…" : "Confirmar anulação"}
-          </button>
-        </>
-      }
-    >
-      <p>
-        O movimento de <strong>{movement.item_name ?? "material"}</strong> será mantido no histórico e será criada uma linha
-        compensatória. Esta operação não pode ser desfeita automaticamente.
-      </p>
-      {error && <Alert tone="danger">{error}</Alert>}
-      <form id="reverse-movement-form" className="form-grid" onSubmit={handleSubmit}>
-        <div className="field span-2">
-          <label htmlFor="reverse-movement-reason">Motivo</label>
-          <input
-            id="reverse-movement-reason"
-            className="input"
-            value={reason}
-            maxLength={220}
-            onChange={(e) => setReason(e.target.value)}
-            disabled={saving}
-          />
-          <span className="small muted">Fica registado no histórico (máximo 220 caracteres).</span>
-        </div>
-      </form>
-    </Modal>
-  );
-}
-
 function isProjectTab(value: string | null): value is TabKey {
-  return ["resumo", "processo", "cabos", "instalacao", "licenciamento", "seguranca", "tarefas", "inventario", "historico", "cliente", "relatorio"].includes(value ?? "");
+  return ["resumo", "processo", "cabos", "layout", "instalacao", "licenciamento", "seguranca", "tarefas", "inventario", "historico", "cliente", "relatorio"].includes(value ?? "");
 }
 
 function isSafeRouteSuffix(value: unknown, prefix: "?" | "#"): value is string {
@@ -659,6 +446,48 @@ function projectListReturnPath(state: unknown): string {
     !isSafeRouteSuffix(origin.hash, "#")
   ) return "/projects";
   return `/projects${origin.search}${origin.hash}`;
+}
+
+// Aviso «fotografias por colocar na Drive», compacto: uma etiqueta no cabeçalho
+// que abre um pequeno painel com a explicação e «Marcar como colocadas».
+function PhotosPendingButton({ canMarkDone, busy, onMarkDone }: { canMarkDone: boolean; busy: boolean; onMarkDone: () => void }) {
+  const [anchor, setAnchor] = useState<HTMLButtonElement | null>(null);
+  return (
+    <>
+      <button
+        type="button"
+        className="badge tone-warning project-detail-page__photos-pending"
+        aria-haspopup="dialog"
+        aria-expanded={anchor !== null}
+        onClick={(event) => setAnchor(anchor ? null : event.currentTarget)}
+      >
+        <Icon name="camera" size={12} /> Fotografias por colocar na Drive
+      </button>
+      {anchor && (
+        <Popover anchor={anchor} label="Fotografias por colocar na Drive" onClose={() => setAnchor(null)}>
+          <div className="project-detail-page__photos-popover">
+            <p className="small">
+              A visita técnica ou o comissionamento já foram concluídos. Confirme que as fotografias estão na Drive e conclua a
+              tarefa «Colocar fotos na Drive».
+            </p>
+            {canMarkDone && (
+              <button
+                type="button"
+                className="btn btn--sm btn--primary"
+                disabled={busy}
+                onClick={() => {
+                  onMarkDone();
+                  setAnchor(null);
+                }}
+              >
+                <Icon name="check" size={14} /> Marcar como colocadas
+              </button>
+            )}
+          </div>
+        </Popover>
+      )}
+    </>
+  );
 }
 
 export default function ProjectDetail() {
@@ -687,16 +516,12 @@ export default function ProjectDetail() {
   const [inventoryItems, setInventoryItems] = useState<InventoryItem[]>([]);
   const [inventoryRefresh, setInventoryRefresh] = useState<InventoryRefreshState>({ status: "loading", error: null });
   const [inventoryCatalogRefresh, setInventoryCatalogRefresh] = useState<InventoryRefreshState>({ status: "loading", error: null });
-  const [reversedMovementIds, setReversedMovementIds] = useState<Set<string>>(() => new Set());
   const [error, setError] = useState<string | null>(null);
   const [requestedTab, setTab] = useState<TabKey>("resumo");
   const [editing, setEditing] = useState(false);
   const [deleting, setDeleting] = useState(false);
   const [creatingTask, setCreatingTask] = useState(false);
   const [justDone, setJustDone] = useState<string | null>(null);
-  const [operatingInventory, setOperatingInventory] = useState(false);
-  const [inventoryPrefill, setInventoryPrefill] = useState<{ action: InventoryAction; allowedActions: InventoryAction[]; item_id: string; quantity: string; reference: string; project_id: string; owner: InventoryOwner } | undefined>();
-  const [reversingMovement, setReversingMovement] = useState<InventoryMovement | null>(null);
 
   useEffect(() => {
     const requestedTab = searchParams.get("tab");
@@ -742,13 +567,6 @@ export default function ProjectDetail() {
     can("inventory.deliver_project") ||
     can("inventory.collect_project");
   const canReverseInventory = can("inventory.reverse_project");
-
-  useEffect(() => {
-    if (inventoryPrefill && (inventoryPrefill.project_id !== projectId || inventoryPrefill.owner !== inventoryOwner)) {
-      setInventoryPrefill(undefined);
-      setOperatingInventory(false);
-    }
-  }, [projectId, inventoryOwner, inventoryPrefill]);
 
   const refreshInventoryItems = useCallback(async (): Promise<boolean> => {
     if (!canViewInventory) return true;
@@ -889,9 +707,6 @@ export default function ProjectDetail() {
   }, [inventoryOwner]);
 
   useEffect(() => {
-    setReversedMovementIds(new Set());
-  }, [projectId]);
-  useEffect(() => {
     loadProject();
   }, [loadProject]);
   useEffect(() => {
@@ -921,19 +736,6 @@ export default function ProjectDetail() {
       load();
     } catch (e) {
       notify(errorMessage(e, "Não foi possível atualizar o responsável."), "error");
-    }
-  }
-
-  async function handleReverseMovement(movementId: string, reason: string) {
-    if (!projectId) return;
-    await reverseProjectMovement(projectId, movementId, reason);
-    setReversedMovementIds((current) => new Set(current).add(movementId));
-    setReversingMovement(null);
-    const refreshed = await load();
-    if (refreshed) {
-      notify("Movimento anulado. O registo original foi mantido.", "success");
-    } else {
-      notify("Movimento anulado, mas não foi possível atualizar os dados. Tente novamente.", "error");
     }
   }
 
@@ -978,11 +780,12 @@ export default function ProjectDetail() {
     { key: "resumo", label: "Resumo" },
     ...(hasProjectScope ? [{ key: "processo" as TabKey, label: "Processo" }] : []),
     ...(canViewCableDesigns ? [{ key: "cabos" as TabKey, label: "Cabos" }] : []),
+    ...(hasProjectScope ? [{ key: "layout" as TabKey, label: "Layout FV" }] : []),
     ...(canViewInstallation ? [{ key: "instalacao" as TabKey, label: "Dados da instalação" }] : []),
     ...(canViewLicensing || canViewCommunication ? [{ key: "licenciamento" as TabKey, label: "Licenciamento e comunicações" }] : []),
     ...(hasProjectScope ? [{ key: "seguranca" as TabKey, label: "Segurança" }] : []),
     ...(hasProjectScope ? [{ key: "tarefas" as TabKey, label: "Tarefas", count: tasks?.length }] : []),
-    ...(canViewInventory ? [{ key: "inventario" as TabKey, label: "Inventário", count: inventory?.reservations.length }] : []),
+    ...(canViewInventory ? [{ key: "inventario" as TabKey, label: "Inventário", count: inventoryAttentionCount(inventory) || undefined }] : []),
     ...(hasProjectScope ? [{ key: "historico" as TabKey, label: "Histórico", count: history?.length }] : []),
     ...(hasProjectScope ? [{ key: "cliente" as TabKey, label: "Cliente" }] : []),
     ...(hasProjectScope ? [{ key: "relatorio" as TabKey, label: "Relatório semanal" }] : []),
@@ -1005,14 +808,28 @@ export default function ProjectDetail() {
         onPhotoChanged={(hasPhoto) => setProject((current) => (
           current?.id === project.id ? { ...current, has_project_photo: hasPhoto } : current
         ))}
+        aside={
+          <div className="project-detail-page__actions" aria-label="Progresso e ações do projeto">
+            <div className="small muted project-detail-page__progress-label">Progresso do workflow</div>
+            <ProgressBar value={project.workflow_progress_percent} label="Progresso do workflow" />
+            {canEdit && (
+              <button type="button" className="btn btn--primary btn--block btn--sm project-detail-page__edit" onClick={() => setEditing(true)}>
+                <Icon name="wrench" size={14} /> Editar projeto
+              </button>
+            )}
+            {project.can_delete === true && (
+              <button type="button" className="btn btn--danger btn--block btn--sm project-detail-page__delete" onClick={() => setDeleting(true)}>
+                Apagar projeto
+              </button>
+            )}
+          </div>
+        }
       >
         <div className="hero__main project-detail-page__summary">
           <div className="badges project-detail-page__status">
-            {hasProjectScope && (
-              <Badge tone={PROJECT_STATUS_TONES[project.status]} dot>
-                {PROJECT_STATUS_LABELS[project.status]}
-              </Badge>
-            )}
+            {/* Estado do projeto (Preparação, Construção…), alterável aqui; o estado das
+                tarefas fica nos Dados do projeto. */}
+            <LifecycleStatusControl project={project} statuses={lifecycleStatuses} onChanged={setProject} />
             {!project.is_active && <Badge>Inativo</Badge>}
             {project.overdue_tasks_count > 0 && (
               <Badge tone="danger">
@@ -1021,75 +838,40 @@ export default function ProjectDetail() {
               </Badge>
             )}
             {project.photos_pending_warning && (
-              <Badge tone="warning">
-                <Icon name="camera" size={12} /> Fotografias pendentes
-              </Badge>
+              <PhotosPendingButton
+                canMarkDone={Boolean(
+                  photosTask?.can_edit && TASK_ALLOWED_NEXT_STATUSES[photosTask.status].includes("done") && photosTask.status !== "done",
+                )}
+                busy={photosTask ? busyId === photosTask.id : false}
+                onMarkDone={() => photosTask && changeStatus(photosTask, "done")}
+              />
             )}
           </div>
           <h1 id="project-title">{project.name}</h1>
           <div className="muted small project-detail-page__metadata">
             <span className="project-detail-page__meta project-detail-page__meta--pm">
               <span className="project-detail-page__meta-label">PM</span>
-              <PmInlineSelect project={project} people={people} onChanged={setProject} />
+              <PmPicker project={project} people={people} onChanged={setProject} />
             </span>
             <span className="project-detail-page__meta">Cliente: {project.client_name ?? "por identificar"}</span>
             <span className="project-detail-page__meta">Início: {formatDatePt(project.start_date)}</span>
             {project.power_kwp !== null && <span className="project-detail-page__meta">{project.power_kwp.toLocaleString("pt-PT")} kWp</span>}
           </div>
+          <div className="steps project-detail-page__steps" aria-label="Checklist padrão">
+            {STANDARD_ORDER.map((type) => {
+              const task = byType.get(type);
+              return (
+                <span key={type} className={stepClass(task)}>
+                  <Icon name={task?.status === "done" ? "check" : TASK_TYPE_ICONS[type]} size={12} />
+                  {DEFAULT_TASK_TYPE_LABELS[type]}
+                </span>
+              );
+            })}
+          </div>
         </div>
       </ProjectPrimaryPhoto>
 
-      <section className="project-detail-page__workflow" aria-label="Progresso e ações do projeto">
-        <div className="steps project-detail-page__steps" aria-label="Checklist padrão">
-          {STANDARD_ORDER.map((type) => {
-            const task = byType.get(type);
-            return (
-              <span key={type} className={stepClass(task)}>
-                <Icon name={task?.status === "done" ? "check" : TASK_TYPE_ICONS[type]} size={13} />
-                {DEFAULT_TASK_TYPE_LABELS[type]}
-              </span>
-            );
-          })}
-        </div>
-        <div className="hero__progress project-detail-page__actions">
-          <div className="small muted project-detail-page__progress-label">
-            Progresso do workflow
-          </div>
-          <ProgressBar value={project.workflow_progress_percent} large label="Progresso do workflow" />
-          {canEdit && (
-            <button type="button" className="btn btn--primary btn--block project-detail-page__edit" onClick={() => setEditing(true)}>
-              <Icon name="wrench" size={16} /> Editar projeto
-            </button>
-          )}
-          {project.can_delete === true && (
-            <button type="button" className="btn btn--danger btn--block project-detail-page__delete" onClick={() => setDeleting(true)}>
-              Apagar projeto
-            </button>
-          )}
-        </div>
-      </section>
 
-      {project.photos_pending_warning && (
-        <Alert
-          tone="warning"
-          title="Fotografias por colocar na Drive"
-          action={
-            photosTask?.can_edit && TASK_ALLOWED_NEXT_STATUSES[photosTask.status].includes("done") && photosTask.status !== "done" ? (
-              <button
-                type="button"
-                className="btn btn--sm"
-                disabled={busyId === photosTask.id}
-                onClick={() => changeStatus(photosTask, "done")}
-              >
-                <Icon name="check" size={14} /> Marcar como colocadas
-              </button>
-            ) : undefined
-          }
-        >
-          A visita técnica ou o comissionamento já foram concluídos. Confirme que as fotografias estão na Drive e conclua
-          a tarefa “Colocar fotos na Drive”.
-        </Alert>
-      )}
 
       <div className="tabs project-detail-page__tabs" role="tablist" aria-label="Secções do projeto">
         {tabs.map((t) => (
@@ -1121,17 +903,15 @@ export default function ProjectDetail() {
         {tab === "processo" && <ProjectProcess projectId={project.id} />}
 
         {tab === "cabos" && canViewCableDesigns && <ProjectCableDesigns projectId={project.id} />}
+        {tab === "layout" && hasProjectScope && <ProjectPvLayouts projectId={project.id} />}
 
         {tab === "resumo" && (
-          <div className="grid grid--main-side">
+          <div className="project-summary">
+          <div className="project-summary__top">
             <Card title="Dados do projeto" icon="folder">
               <dl className="kv">
                 <dt>Nome</dt>
                 <dd>{project.name}</dd>
-                <dt>Estado do projeto</dt>
-                <dd>
-                  <LifecycleStatusControl project={project} statuses={lifecycleStatuses} onChanged={setProject} />
-                </dd>
                 {hasProjectScope && (
                   <>
                     <dt>Tarefas</dt>
@@ -1158,14 +938,15 @@ export default function ProjectDetail() {
                 )}
               </dl>
             </Card>
-            <div className="grid">
-              {project.payments != null && (
-                <ProjectPaymentsCard
-                  project={project}
-                  onPaymentsChanged={(payments) => setProject((current) => current ? { ...current, payments } : current)}
-                />
-              )}
-              {hasProjectScope && <WorkPlanCard project={project} onChanged={setProject} />}
+            {hasProjectScope && <WorkPlanCard project={project} onChanged={setProject} />}
+            {project.payments != null && (
+              <ProjectPaymentsCard
+                project={project}
+                onPaymentsChanged={(payments) => setProject((current) => current ? { ...current, payments } : current)}
+              />
+            )}
+          </div>
+          <div className="project-summary__bottom">
               <Card title="Próximo passo" icon="flag" tone="info">
                 {project.next_task_title ? (
                   <>
@@ -1181,12 +962,12 @@ export default function ProjectDetail() {
                     </div>
                   </>
                 ) : (
-                  <EmptyState compact title="Sem tarefas em aberto." />
+                  <p className="small muted" style={{ margin: 0 }}>Sem tarefas em aberto.</p>
                 )}
               </Card>
               <Card title="Dados em falta" icon="info" tone="warning">
                 {project.has_pm && project.has_email && project.has_contact && project.has_coordinates ? (
-                  <EmptyState compact title="Dados completos." />
+                  <p className="small muted" style={{ margin: 0 }}>Dados completos.</p>
                 ) : (
                   <div className="badges">
                     {!project.has_pm && <Badge tone="warning">PM</Badge>}
@@ -1202,7 +983,7 @@ export default function ProjectDetail() {
                   Ver tarefas
                 </button>
               </Card>
-            </div>
+          </div>
           </div>
         )}
 
@@ -1225,6 +1006,7 @@ export default function ProjectDetail() {
         {tab === "licenciamento" && (
           <ProjectLicensingPanel
             projectId={project.id}
+            installerName={project.installer_name ?? null}
             licensing={licensingData}
             communication={communicationData}
             canViewLicensing={canViewLicensing}
@@ -1374,143 +1156,17 @@ export default function ProjectDetail() {
                 {inventory !== null && <div>Os dados apresentados são os últimos conhecidos até o refresh terminar.</div>}
               </Alert>
             )}
-            <div className="grid grid--main-side">
-            <Card
-              title="Necessidades de material"
-              icon="database"
-              actions={
-                canOperateInventory && (
-                  <button
-                    type="button"
-                    className="btn btn--sm"
-                    onClick={() => setOperatingInventory(true)}
-                    disabled={inventoryCatalogRefresh.status !== "ready"}
-                    title={inventoryCatalogRefresh.status === "ready" ? undefined : "Aguarde a atualização do catálogo."}
-                  >
-                    <Icon name="plus" size={14} /> Movimento
-                  </button>
-                )
-              }
-            >
-              {inventory === null ? (
-                inventoryRefresh.status === "loading" ? (
-                  <LoadingState rows={3} />
-                ) : (
-                  <EmptyState compact icon="database" title="Dados de inventário indisponíveis." />
-                )
-              ) : inventory.requirements.length === 0 ? (
-                <EmptyState compact icon="database" title="Sem necessidades de material registadas." />
-              ) : (
-                <table className="table">
-                  <thead>
-                    <tr>
-                      <th>Item</th>
-                      <th>Necessário</th>
-                      <th>Reservado</th>
-                      <th>Consumido</th>
-                      <th>Em falta</th>
-                      <th>Stock</th>
-                    </tr>
-                  </thead>
-                  <tbody>
-                    {inventory.requirements.map((r) => (
-                      <tr key={r.id}>
-                        <td>{r.item_name ?? "—"}</td>
-                        <td>{formatQuantity(r.quantity_required, r.item_unit)} {r.item_unit}</td>
-                        <td>{formatQuantity(r.reserved, r.item_unit)} {r.item_unit}</td>
-                        <td>{formatQuantity(r.consumed, r.item_unit)} {r.item_unit}</td>
-                        <td>{formatQuantity(r.missing, r.item_unit)} {r.item_unit}</td>
-                        <td>
-                          <Badge tone={r.available_stock_sufficient ? "success" : "danger"}>
-                            {r.available_stock_sufficient ? "suficiente" : "insuficiente"}
-                          </Badge>
-                        </td>
-                      </tr>
-                    ))}
-                  </tbody>
-                </table>
-              )}
-            </Card>
-
-            <Card title="Material no local" icon="mapPin">
-              {inventory === null ? (
-                inventoryRefresh.status === "loading" ? (
-                  <LoadingState rows={2} />
-                ) : (
-                  <EmptyState compact icon="mapPin" title="Dados de inventário indisponíveis." />
-                )
-              ) : inventory.on_site.length === 0 ? (
-                <EmptyState compact icon="mapPin" title="Nenhum material entregue e ainda no local." />
-              ) : (
-                <ul className="list">
-                  {inventory.on_site.map((o) => (
-                    <li key={o.item_id} className="list__item">
-                      <div className="list__main">
-                        <span className="list__title">{o.item_name ?? "—"}</span>
-                        <div className="list__meta">Por recolher ou consumir — independente da reserva.</div>
-                      </div>
-                      <Badge tone="warning">{formatQuantity(o.quantity, o.item_unit)} {o.item_unit}</Badge>
-                    </li>
-                  ))}
-                </ul>
-              )}
-            </Card>
-
-            <Card title="Movimentos deste projeto" icon="history">
-              {inventory === null ? (
-                inventoryRefresh.status === "loading" ? (
-                  <LoadingState rows={3} />
-                ) : (
-                  <EmptyState compact icon="history" title="Dados de inventário indisponíveis." />
-                )
-              ) : inventory.reservations.length === 0 ? (
-                <EmptyState compact icon="history" title="Sem movimentos de inventário neste projeto." />
-              ) : (
-                <ul className="list">
-                  {inventory.reservations.map((m) => {
-                    const itemUnit = inventoryCatalog.find((item) => item.id === m.item_id)?.unit;
-                    const hasReversal = inventory.reservations.some((candidate) => candidate.reversal_of_movement_id === m.id);
-                    const canReverse =
-                      canReverseInventory && !reversedMovementIds.has(m.id) && !m.reversal_of_movement_id && !hasReversal;
-                    const shortcutActions: InventoryAction[] = m.reversal_of_movement_id || hasReversal || reversedMovementIds.has(m.id)
-                      ? []
-                      : m.movement_type === "reserva"
-                        ? [ ...(can("inventory.deliver_project") ? ["deliver" as const] : []), ...(can("inventory.consume_project") ? ["consume" as const] : []) ]
-                        : m.movement_type === "entrega" && can("inventory.consume_project") ? ["consume"] : [];
-                    return (
-                      <li key={m.id} className="list__item">
-                        <div className="list__main">
-                          <span className="list__title">
-                            {m.item_name ?? "—"} · {formatQuantity(m.quantity, itemUnit)} {itemUnit ?? ""}
-                          </span>
-                          <div className="list__meta">
-                            {m.reversal_of_movement_id ? "Anulação" : m.movement_type} · {formatDateTimePt(m.created_at)}
-                            {m.reference ? ` · ${m.reference}` : ""}
-                          </div>
-                        </div>
-                        {canReverse && (
-                          <button
-                            type="button"
-                            className="btn btn--sm"
-                            onClick={() => setReversingMovement(m)}
-                            aria-label={`Anular movimento de ${m.item_name ?? "material"}`}
-                          >
-                            Anular
-                          </button>
-                        )}
-                        {shortcutActions.length > 0 && (
-                          <button type="button" className="btn btn--sm" aria-label={`Atualizar movimento de ${m.item_name ?? "material"}`} onClick={() => {
-                            setInventoryPrefill({ action: shortcutActions[0], allowedActions: shortcutActions, item_id: m.item_id, quantity: m.quantity, reference: m.reference ?? "", project_id: project.id, owner: inventoryOwner });
-                            setOperatingInventory(true);
-                          }}>Atualizar</button>
-                        )}
-                      </li>
-                    );
-                  })}
-                </ul>
-              )}
-            </Card>
-          </div>
+            <ProjectInventoryPanel
+              key={`${project.id}:${inventoryOwner}`}
+              projectId={project.id}
+              projectName={project.name}
+              owner={inventoryOwner}
+              summary={inventory}
+              loading={inventoryRefresh.status === "loading"}
+              catalog={inventoryCatalog}
+              catalogReady={inventoryCatalogRefresh.status === "ready"}
+              onChanged={load}
+            />
           </>
         )}
 
@@ -1594,29 +1250,6 @@ export default function ProjectDetail() {
             chooseTab("tarefas");
             load();
           }}
-        />
-      )}
-      {operatingInventory && (!inventoryPrefill || (inventoryPrefill.project_id === projectId && inventoryPrefill.project_id === project.id && inventoryPrefill.owner === inventoryOwner)) && (
-        <ProjectInventoryOperationModal
-          key={`${project.id}:${inventoryOwner}:${inventoryPrefill ? "shortcut" : "normal"}`}
-          projectId={project.id}
-          items={inventoryItems}
-          owner={inventoryOwner}
-          prefill={inventoryPrefill}
-          onClose={() => { setOperatingInventory(false); setInventoryPrefill(undefined); }}
-          onDone={() => {
-            setOperatingInventory(false);
-            setInventoryPrefill(undefined);
-            notify("Movimento de inventário registado.", "success");
-            load();
-          }}
-        />
-      )}
-      {reversingMovement && (
-        <ReverseMovementModal
-          movement={reversingMovement}
-          onClose={() => setReversingMovement(null)}
-          onDone={(reason) => handleReverseMovement(reversingMovement.id, reason)}
         />
       )}
       {deleting && (

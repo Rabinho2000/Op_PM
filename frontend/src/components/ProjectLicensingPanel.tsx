@@ -5,6 +5,7 @@
 import { FormEvent, ReactNode, useCallback, useEffect, useState } from "react";
 import {
   ApiError,
+  ConnectionType,
   createProjectCredential,
   createProjectSimCard,
   createSurplusContract,
@@ -22,6 +23,8 @@ import {
   LicensingState,
   revealProjectCredential,
   revealProjectSimCard,
+  revealWifiPassword,
+  setWifiPassword,
   SimCard,
   SimCardCreate,
   SimCardReveal,
@@ -66,7 +69,6 @@ const LICENSING_STATE_LABELS: Record<LicensingState, string> = {
   certificado_definitivo: "Certificado definitivo",
 };
 const LICENSING_STEPS: { state: Exclude<LicensingState, "sem_registo">; label: string; field: keyof ProjectLicensingData }[] = [
-  { state: "cadastrado", label: "Cadastro", field: "registration_date" },
   { state: "certificacao_pedida", label: "Pedido de certificação", field: "certification_request_date" },
   { state: "inspecionado", label: "Inspeção", field: "inspection_date" },
   { state: "certificado_provisorio", label: "Certificado provisório", field: "provisional_certificate_date" },
@@ -83,6 +85,7 @@ const STATE_TONES: Record<LicensingState, Tone> = {
 
 export interface ProjectLicensingPanelProps {
   projectId: string;
+  installerName?: string | null;
   licensing: ProjectLicensingData | null;
   communication: ProjectCommunicationData | null;
   canViewLicensing: boolean;
@@ -137,15 +140,12 @@ type LicensingDraft = {
   upac_number: string;
   upac_registration_date: string;
   dgeg_number: string;
-  cadastro_number: string;
   licensing_status: string;
-  registration_date: string;
   certification_request_date: string;
   inspecting_entity: string;
   inspection_date: string;
   provisional_certificate_date: string;
   certificate_date: string;
-  installer: string;
   commercializer: string;
   annual_production_kwh: string;
   comments: string;
@@ -156,15 +156,12 @@ function toLicensingDraft(d: ProjectLicensingData): LicensingDraft {
     upac_number: d.upac_number ?? "",
     upac_registration_date: d.upac_registration_date ?? "",
     dgeg_number: d.dgeg_number ?? "",
-    cadastro_number: d.cadastro_number ?? "",
     licensing_status: d.licensing_status ?? "",
-    registration_date: d.registration_date ?? "",
     certification_request_date: d.certification_request_date ?? "",
     inspecting_entity: d.inspecting_entity ?? "",
     inspection_date: d.inspection_date ?? "",
     provisional_certificate_date: d.provisional_certificate_date ?? "",
     certificate_date: d.certificate_date ?? "",
-    installer: d.installer ?? "",
     commercializer: d.commercializer ?? "",
     annual_production_kwh: d.annual_production_kwh === null ? "" : String(d.annual_production_kwh),
     comments: d.comments,
@@ -181,15 +178,12 @@ function licensingChanges(draft: LicensingDraft, current: ProjectLicensingData):
   text("upac_number");
   text("upac_registration_date");
   text("dgeg_number");
-  text("cadastro_number");
   text("licensing_status");
-  text("registration_date");
   text("certification_request_date");
   text("inspecting_entity");
   text("inspection_date");
   text("provisional_certificate_date");
   text("certificate_date");
-  text("installer");
   text("commercializer");
   const production = nullable(draft.annual_production_kwh);
   const productionNumber = production === null ? null : Number(production);
@@ -232,8 +226,11 @@ function LicensingCard({
   canEdit,
   onSaved,
   projectId,
+  installerName,
 }: {
   data: ProjectLicensingData | null;
+  // Instalador do plano de obra: é a fonte do instalador do licenciamento.
+  installerName: string | null;
   canView: boolean;
   canEdit: boolean;
   onSaved: (d: ProjectLicensingData) => void;
@@ -322,9 +319,6 @@ function LicensingCard({
             <KvRow label="Nº DGEG">
               <ValueOrDash value={current.dgeg_number} />
             </KvRow>
-            <KvRow label="Nº de cadastro">
-              <ValueOrDash value={current.cadastro_number} />
-            </KvRow>
             <KvRow label="Estado do licenciamento (texto)">
               <ValueOrDash value={current.licensing_status} />
             </KvRow>
@@ -332,7 +326,7 @@ function LicensingCard({
               <ValueOrDash value={current.inspecting_entity} />
             </KvRow>
             <KvRow label="Instalador">
-              <ValueOrDash value={current.installer} />
+              <ValueOrDash value={installerName ?? current.installer} />
             </KvRow>
             <KvRow label="Comercializador">
               <ValueOrDash value={current.commercializer} />
@@ -367,16 +361,8 @@ function LicensingCard({
               <input id="lic-dgeg" className="input" value={draft.dgeg_number} onChange={(e) => setField("dgeg_number", e.target.value)} />
             </div>
             <div className="field">
-              <label htmlFor="lic-cadastro">Nº de cadastro</label>
-              <input id="lic-cadastro" className="input" value={draft.cadastro_number} onChange={(e) => setField("cadastro_number", e.target.value)} />
-            </div>
-            <div className="field">
               <label htmlFor="lic-status">Estado do licenciamento (texto)</label>
               <input id="lic-status" className="input" value={draft.licensing_status} onChange={(e) => setField("licensing_status", e.target.value)} />
-            </div>
-            <div className="field">
-              <label htmlFor="lic-registration">Data de cadastro</label>
-              <input id="lic-registration" className="input" type="date" value={draft.registration_date} onChange={(e) => setField("registration_date", e.target.value)} />
             </div>
             <div className="field">
               <label htmlFor="lic-cert-request">Data de pedido de certificação</label>
@@ -423,7 +409,8 @@ function LicensingCard({
             </div>
             <div className="field">
               <label htmlFor="lic-installer">Instalador</label>
-              <input id="lic-installer" className="input" value={draft.installer} onChange={(e) => setField("installer", e.target.value)} />
+              <input id="lic-installer" className="input" value={installerName ?? current.installer ?? ""} readOnly aria-describedby="lic-installer-hint" />
+              <span id="lic-installer-hint" className="muted field-hint">Vem do instalador escolhido no plano de obra (Resumo).</span>
             </div>
             <div className="field">
               <label htmlFor="lic-commercializer">Comercializador</label>
@@ -461,17 +448,35 @@ function LicensingCard({
 }
 
 // --- Comunicações ---------------------------------------------------------
-// Os cartões SIM têm bloco próprio (SimCardsCard). Aqui ficam só os dados gerais.
+// Como o sistema de gestão comunica com a cloud: 4G (nº e operadora do cartão)
+// ou Wi-Fi (rede e palavra-passe). A palavra-passe nunca vem na leitura: só
+// aparece após "Ver palavra-passe" (com `can_reveal_credentials`), em estado
+// local, e some ao fim de REVEAL_TTL_MS. Os cartões SIM têm bloco próprio.
+
+const CONNECTION_LABELS: Record<ConnectionType, string> = { "4g": "Cartão 4G", wifi: "Wi-Fi" };
 
 type CommunicationDraft = {
+  connection_type: ConnectionType | "";
+  mobile_phone_number: string;
+  mobile_operator: string;
   whereversim_login: string;
+  wifi_ssid: string;
+  // "" = não mexer na palavra-passe guardada.
+  wifi_password: string;
+  remove_wifi_password: boolean;
   communication_status: string;
   notes: string;
 };
 
 function toCommunicationDraft(d: ProjectCommunicationData): CommunicationDraft {
   return {
+    connection_type: d.connection_type ?? "",
+    mobile_phone_number: d.mobile_phone_number ?? "",
+    mobile_operator: d.mobile_operator ?? "",
     whereversim_login: d.whereversim_login ?? "",
+    wifi_ssid: d.wifi_ssid ?? "",
+    wifi_password: "",
+    remove_wifi_password: false,
     communication_status: d.communication_status ?? "",
     notes: d.notes,
   };
@@ -479,8 +484,16 @@ function toCommunicationDraft(d: ProjectCommunicationData): CommunicationDraft {
 
 function communicationChanges(draft: CommunicationDraft, current: ProjectCommunicationData): Partial<ProjectCommunicationData> {
   const changes: Partial<ProjectCommunicationData> = {};
-  if (nullable(draft.whereversim_login) !== current.whereversim_login) changes.whereversim_login = nullable(draft.whereversim_login);
-  if (nullable(draft.communication_status) !== current.communication_status) changes.communication_status = nullable(draft.communication_status);
+  const type = draft.connection_type === "" ? null : draft.connection_type;
+  if (type !== current.connection_type) changes.connection_type = type;
+  const text = (key: "mobile_phone_number" | "mobile_operator" | "whereversim_login" | "wifi_ssid" | "communication_status") => {
+    if (nullable(draft[key].trim()) !== current[key]) changes[key] = nullable(draft[key].trim());
+  };
+  text("mobile_phone_number");
+  text("mobile_operator");
+  text("whereversim_login");
+  text("wifi_ssid");
+  text("communication_status");
   if (draft.notes !== current.notes) changes.notes = draft.notes;
   return changes;
 }
@@ -489,12 +502,16 @@ function CommunicationCard({
   data,
   canView,
   canEdit,
+  canEditPassword,
+  canRevealPassword,
   projectId,
   onSaved,
 }: {
   data: ProjectCommunicationData | null;
   canView: boolean;
   canEdit: boolean;
+  canEditPassword: boolean;
+  canRevealPassword: boolean;
   projectId: string;
   onSaved: (d: ProjectCommunicationData) => void;
 }) {
@@ -503,6 +520,21 @@ function CommunicationCard({
   const [draft, setDraft] = useState<CommunicationDraft | null>(null);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  // Só em memória, neste componente: nunca em estado global, localStorage ou logs.
+  const [revealed, setRevealed] = useState<string | null>(null);
+  const [revealing, setRevealing] = useState(false);
+  const [showRevealed, setShowRevealed] = useState(false);
+  const [copied, setCopied] = useState(false);
+
+  useEffect(() => {
+    if (revealed === null) return undefined;
+    const timer = window.setTimeout(() => {
+      setRevealed(null);
+      setShowRevealed(false);
+      setCopied(false);
+    }, REVEAL_TTL_MS);
+    return () => window.clearTimeout(timer);
+  }, [revealed]);
 
   if (!canView) {
     return (
@@ -521,18 +553,59 @@ function CommunicationCard({
 
   const current = data;
 
+  function hideRevealed() {
+    setRevealed(null);
+    setShowRevealed(false);
+    setCopied(false);
+  }
+
+  async function handleReveal() {
+    setError(null);
+    setRevealing(true);
+    try {
+      const value = await revealWifiPassword(projectId);
+      setRevealed(value.password);
+      setShowRevealed(false);
+      setCopied(false);
+    } catch (err) {
+      setError(licensingErrorMessage(err, "Não foi possível mostrar a palavra-passe."));
+    } finally {
+      setRevealing(false);
+    }
+  }
+
+  async function handleCopy() {
+    if (revealed === null) return;
+    try {
+      await navigator.clipboard.writeText(revealed);
+      setCopied(true);
+    } catch {
+      setError("Não foi possível copiar. Copie manualmente.");
+    }
+  }
+
   async function handleSave(e: FormEvent) {
     e.preventDefault();
     if (!draft) return;
     const changes = communicationChanges(draft, current);
-    if (Object.keys(changes).length === 0) {
+    const passwordChange: string | null | undefined = draft.remove_wifi_password
+      ? null
+      : draft.wifi_password !== ""
+        ? draft.wifi_password
+        : undefined;
+    if (Object.keys(changes).length === 0 && passwordChange === undefined) {
       setEditing(false);
       return;
     }
     setSaving(true);
     setError(null);
     try {
-      const updated = await updateProjectCommunicationData(projectId, changes);
+      let updated = current;
+      if (Object.keys(changes).length > 0) updated = await updateProjectCommunicationData(projectId, changes);
+      if (passwordChange !== undefined) {
+        updated = await setWifiPassword(projectId, passwordChange);
+        hideRevealed();
+      }
       onSaved(updated);
       setEditing(false);
       notify("Dados de comunicação atualizados.", "success");
@@ -545,6 +618,8 @@ function CommunicationCard({
 
   const setField = <K extends keyof CommunicationDraft>(key: K, value: CommunicationDraft[K]) =>
     setDraft((d) => (d ? { ...d, [key]: value } : d));
+
+  const type = current.connection_type;
 
   return (
     <Card
@@ -567,30 +642,175 @@ function CommunicationCard({
         ) : undefined
       }
     >
+      <p className="muted communication-hint">Ligação do sistema de gestão da instalação à cloud.</p>
       {error && (
         <div style={{ marginBottom: 12 }}>
           <Alert tone="danger">{error}</Alert>
         </div>
       )}
       {!editing ? (
-        <dl className="kv">
-          <KvRow label="Login WhereverSIM">
-            <ValueOrDash value={current.whereversim_login} />
-          </KvRow>
-          <KvRow label="Estado da comunicação">
-            <ValueOrDash value={current.communication_status} />
-          </KvRow>
-          <KvRow label="Notas">
-            {current.notes ? <span style={{ whiteSpace: "pre-wrap" }}>{current.notes}</span> : <span className="muted">—</span>}
-          </KvRow>
-        </dl>
+        <>
+          <dl className="kv">
+            <KvRow label="Ligação">
+              {type ? <Badge tone="violet">{CONNECTION_LABELS[type]}</Badge> : <span className="muted">Por definir</span>}
+            </KvRow>
+            {type === "4g" && (
+              <>
+                <KvRow label="Nº do cartão">
+                  <ValueOrDash value={current.mobile_phone_number} />
+                </KvRow>
+                <KvRow label="Operadora">
+                  <ValueOrDash value={current.mobile_operator} />
+                </KvRow>
+              </>
+            )}
+            {(type === "4g" || (type === null && current.whereversim_login)) && (
+              <KvRow label="Login WhereverSIM">
+                <ValueOrDash value={current.whereversim_login} />
+              </KvRow>
+            )}
+            {type === "wifi" && (
+              <>
+                <KvRow label="Rede Wi-Fi">
+                  <ValueOrDash value={current.wifi_ssid} />
+                </KvRow>
+                <KvRow label="Palavra-passe">
+                  {current.has_wifi_password ? (
+                    <span className="communication-secret">
+                      <span aria-label="Palavra-passe guardada">••••••••</span>
+                      {canRevealPassword && revealed === null && (
+                        <button type="button" className="btn btn--sm" onClick={handleReveal} disabled={revealing}>
+                          {revealing ? "A abrir…" : "Ver"}
+                        </button>
+                      )}
+                    </span>
+                  ) : (
+                    <span className="muted">—</span>
+                  )}
+                </KvRow>
+              </>
+            )}
+            <KvRow label="Estado da comunicação">
+              <ValueOrDash value={current.communication_status} />
+            </KvRow>
+            <KvRow label="Notas">
+              {current.notes ? <span style={{ whiteSpace: "pre-wrap" }}>{current.notes}</span> : <span className="muted">—</span>}
+            </KvRow>
+          </dl>
+          {revealed !== null && (
+            <div className="secret-reveal" role="region" aria-label="Palavra-passe do Wi-Fi revelada">
+              <div className="secret-reveal__row">
+                <span>Palavra-passe</span>
+                <input
+                  className="input"
+                  aria-label="Palavra-passe do Wi-Fi"
+                  type={showRevealed ? "text" : "password"}
+                  value={revealed}
+                  readOnly
+                  autoComplete="off"
+                />
+                <button type="button" className="btn btn--sm" onClick={handleCopy}>
+                  Copiar
+                </button>
+              </div>
+              <div className="secret-reveal__row">
+                <button type="button" className="btn btn--sm" onClick={() => setShowRevealed((v) => !v)}>
+                  {showRevealed ? "Ocultar" : "Mostrar"}
+                </button>
+                <button type="button" className="btn btn--sm" onClick={hideRevealed}>
+                  Fechar
+                </button>
+              </div>
+              <p className="muted secret-reveal__hint">{copied ? "Copiada. " : ""}Ocultada automaticamente após 30 segundos.</p>
+            </div>
+          )}
+        </>
       ) : (
         draft && (
           <form className="form-grid" onSubmit={handleSave}>
-            <div className="field span-2">
-              <label htmlFor="com-whereversim">Login WhereverSIM</label>
-              <input id="com-whereversim" className="input" value={draft.whereversim_login} onChange={(e) => setField("whereversim_login", e.target.value)} />
-            </div>
+            <fieldset className="field span-2 communication-type">
+              <legend>Como comunica com a cloud?</legend>
+              <div className="segmented" role="group" aria-label="Tipo de ligação">
+                {(["4g", "wifi"] as ConnectionType[]).map((option) => (
+                  <button
+                    key={option}
+                    type="button"
+                    aria-pressed={draft.connection_type === option}
+                    onClick={() => setField("connection_type", draft.connection_type === option ? "" : option)}
+                  >
+                    {CONNECTION_LABELS[option]}
+                  </button>
+                ))}
+              </div>
+            </fieldset>
+            {draft.connection_type === "4g" && (
+              <>
+                <div className="field">
+                  <label htmlFor="com-phone">Nº do cartão</label>
+                  <input
+                    id="com-phone"
+                    className="input"
+                    inputMode="tel"
+                    value={draft.mobile_phone_number}
+                    onChange={(e) => setField("mobile_phone_number", e.target.value)}
+                  />
+                </div>
+                <div className="field">
+                  <label htmlFor="com-operator">Operadora</label>
+                  <input
+                    id="com-operator"
+                    className="input"
+                    list="com-operator-suggestions"
+                    value={draft.mobile_operator}
+                    onChange={(e) => setField("mobile_operator", e.target.value)}
+                  />
+                  <datalist id="com-operator-suggestions">
+                    {OPERATORS.filter((o) => o !== "Outro").map((o) => (
+                      <option key={o} value={o} />
+                    ))}
+                  </datalist>
+                </div>
+                <div className="field span-2">
+                  <label htmlFor="com-whereversim">Login WhereverSIM</label>
+                  <input id="com-whereversim" className="input" value={draft.whereversim_login} onChange={(e) => setField("whereversim_login", e.target.value)} />
+                </div>
+              </>
+            )}
+            {draft.connection_type === "wifi" && (
+              <>
+                <div className="field span-2">
+                  <label htmlFor="com-ssid">Rede Wi-Fi</label>
+                  <input id="com-ssid" className="input" value={draft.wifi_ssid} onChange={(e) => setField("wifi_ssid", e.target.value)} />
+                </div>
+                {canEditPassword ? (
+                  <div className="field span-2">
+                    <label htmlFor="com-wifi-password">Palavra-passe do Wi-Fi</label>
+                    <input
+                      id="com-wifi-password"
+                      className="input"
+                      type="password"
+                      autoComplete="new-password"
+                      placeholder={current.has_wifi_password ? "Deixe vazio para manter a atual" : ""}
+                      value={draft.wifi_password}
+                      disabled={draft.remove_wifi_password}
+                      onChange={(e) => setField("wifi_password", e.target.value)}
+                    />
+                    {current.has_wifi_password && (
+                      <label className="checkbox">
+                        <input
+                          type="checkbox"
+                          checked={draft.remove_wifi_password}
+                          onChange={(e) => setField("remove_wifi_password", e.target.checked)}
+                        />{" "}
+                        Remover a palavra-passe guardada
+                      </label>
+                    )}
+                  </div>
+                ) : (
+                  <p className="muted span-2">Sem permissão para alterar a palavra-passe do Wi-Fi.</p>
+                )}
+              </>
+            )}
             <div className="field span-2">
               <label htmlFor="com-status">Estado da comunicação</label>
               <input id="com-status" className="input" value={draft.communication_status} onChange={(e) => setField("communication_status", e.target.value)} />
@@ -719,7 +939,7 @@ function SimCardsCard({
 
   if (!canView) {
     return (
-      <Card title="Cartões SIM" icon="lock" tone="violet">
+      <Card title="Cartões SIM M2M" icon="lock" tone="violet">
         <ReadOnlyNotice />
       </Card>
     );
@@ -727,7 +947,7 @@ function SimCardsCard({
 
   return (
     <Card
-      title="Cartões SIM"
+      title="Cartões SIM M2M"
       icon="lock"
       tone="violet"
       flush
@@ -1785,6 +2005,7 @@ function SurplusFormModal({
 
 export default function ProjectLicensingPanel({
   projectId,
+  installerName = null,
   licensing,
   communication,
   canViewLicensing,
@@ -1802,7 +2023,7 @@ export default function ProjectLicensingPanel({
   return (
     <div className="grid grid--main-side licensing-panel">
       <div className="licensing-panel__main">
-        <LicensingCard projectId={projectId} data={licensing} canView={canViewLicensing} canEdit={canEditLicensing} onSaved={onLicensingSaved} />
+        <LicensingCard projectId={projectId} installerName={installerName} data={licensing} canView={canViewLicensing} canEdit={canEditLicensing} onSaved={onLicensingSaved} />
         <SimCardsCard projectId={projectId} canView={canViewCommunication} canEdit={canEditSimCards} canReveal={canRevealSimSecrets} />
         <SurplusCard projectId={projectId} canView={canViewLicensing} canEdit={canEditSurplusContracts} />
       </div>
@@ -1812,6 +2033,8 @@ export default function ProjectLicensingPanel({
           data={communication}
           canView={canViewCommunication}
           canEdit={canEditCommunication}
+          canEditPassword={canEditCredentials}
+          canRevealPassword={canRevealCredentials}
           onSaved={onCommunicationSaved}
         />
         <CredentialsCard projectId={projectId} canView={canViewCommunication} canEdit={canEditCredentials} canReveal={canRevealCredentials} />

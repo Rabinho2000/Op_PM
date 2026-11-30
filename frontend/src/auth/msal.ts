@@ -149,3 +149,32 @@ export async function getApiAccessToken(): Promise<string | null> {
     throw err;
   }
 }
+
+// Fotografia da conta Microsoft (Microsoft Graph /me/photo, permissão
+// delegada User.Read, que o login já pede quando não há âmbito da API).
+// Devolve null quando a conta não tem fotografia. Só funciona com sessão
+// Microsoft: no login de desenvolvimento não há conta.
+export class NoMicrosoftAccountError extends Error {
+  constructor() {
+    super("Entre com a conta Microsoft para usar a fotografia de lá.");
+  }
+}
+
+export async function getMicrosoftPhoto(): Promise<Blob | null> {
+  const account = getActiveMsalAccount();
+  if (!account) throw new NoMicrosoftAccountError();
+  const request = { scopes: ["User.Read"], account };
+  let token: string;
+  try {
+    token = (await msalInstance.acquireTokenSilent(request)).accessToken;
+  } catch (err) {
+    if (!(err instanceof InteractionRequiredAuthError)) throw err;
+    token = (await msalInstance.acquireTokenPopup(request)).accessToken;
+  }
+  const res = await fetch("https://graph.microsoft.com/v1.0/me/photos/240x240/$value", {
+    headers: { Authorization: `Bearer ${token}` },
+  });
+  if (res.status === 404) return null;
+  if (!res.ok) throw new Error("A Microsoft não devolveu a fotografia. Tente novamente mais tarde.");
+  return res.blob();
+}

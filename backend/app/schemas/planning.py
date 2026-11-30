@@ -7,7 +7,7 @@ from typing import Literal
 from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
 
 
-PlanningView = Literal["month", "week", "list"]
+PlanningView = Literal["month", "week", "list", "summary"]
 RecurrenceRule = Literal["weekly"]
 CalendarEventCategory = Literal[
     "meeting",
@@ -60,6 +60,9 @@ class CalendarEventRead(BaseModel):
     ends_at: dt.datetime
     status: str
     graph_event_id: str | None
+    # Sincronização com o Outlook: pending | synced | error | cancelled (nulo se desligada).
+    graph_sync_status: str | None = None
+    graph_sync_error: str | None = None
     created_at: dt.datetime
 
     project_name: str | None = None

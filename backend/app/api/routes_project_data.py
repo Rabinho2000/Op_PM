@@ -134,7 +134,7 @@ def get_communication_data_endpoint(
     data = get_communication_data(db, project_id)
     if data is None:
         return ProjectCommunicationDataRead(project_id=project_id)
-    return ProjectCommunicationDataRead.model_validate(data)
+    return ProjectCommunicationDataRead.from_model(data)
 
 
 @router.patch("/{project_id}/communication-data", response_model=ProjectCommunicationDataRead)
@@ -151,7 +151,7 @@ def update_communication_data_endpoint(
     data = upsert_communication_data(
         db, project_id=project_id, changes=changes, changed_by_person_id=ctx.person_id
     )
-    return ProjectCommunicationDataRead.model_validate(data)
+    return ProjectCommunicationDataRead.from_model(data)
 
 
 @router.get("/{project_id}/data-history", response_model=list[ProjectDataHistoryRead])

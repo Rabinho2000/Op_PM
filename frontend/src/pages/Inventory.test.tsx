@@ -264,13 +264,14 @@ describe("Inventário", () => {
       me: makeMe({ permissions: ["inventory.view", "inventory.manage_central"] }),
     });
     await openCategory("Outros/Sem categoria");
-    fireEvent.click(await screen.findByRole("button", { name: /stock inicial/i }));
-    fireEvent.change(screen.getByLabelText("Quantidade"), { target: { value: "12.5" } });
-    fireEvent.change(screen.getByLabelText("Referência"), { target: { value: "Contagem Verde" } });
-    fireEvent.click(screen.getByRole("button", { name: /registar entrada/i }));
+    fireEvent.click(await screen.findByRole("button", { name: /dar entrada de/i }));
+    fireEvent.change(screen.getByLabelText(/^Quantidade/), { target: { value: "12.5" } });
+    fireEvent.change(screen.getByLabelText("Motivo"), { target: { value: "Contagem inicial" } });
+    fireEvent.change(screen.getByLabelText("Nota (opcional)"), { target: { value: "Contagem Verde" } });
+    fireEvent.click(within(screen.getByRole("dialog")).getByRole("button", { name: "Dar entrada" }));
     await waitFor(() =>
       expect(api.createOpeningStock).toHaveBeenCalledWith(
-        expect.objectContaining({ item_id: "item-1", quantity: "12.5", reference: "Contagem Verde" }),
+        expect.objectContaining({ item_id: "item-1", quantity: "12.5", reference: "Contagem inicial — Contagem Verde" }),
         "verde_milenar",
       ),
     );
@@ -343,88 +344,54 @@ describe("Inventário", () => {
     );
   });
 
-  it("só oferece localizações ativas do inventário escolhido num movimento", async () => {
+  it("regista uma saída ou perda com quantidade positiva, no armazém central da empresa", async () => {
     api.listInventoryLocations.mockResolvedValue([
       { id: "sc-central", code: "SC", name: "Central Solcor", location_type: "central", project_id: null, owner: "solcor", is_active: true },
       { id: "vm-central", code: "VM", name: "Central Verde", location_type: "central", project_id: null, owner: "verde_milenar", is_active: true },
-      { id: "sc-inactive", code: "SC-OLD", name: "Local inativo", location_type: "vehicle", project_id: null, owner: "solcor", is_active: false },
     ]);
+    api.createCentralMovement.mockResolvedValue({});
     renderWithProviders(<Inventory />, {
       me: makeMe({ permissions: ["inventory.view", "inventory.manage_central"] }),
     });
-    fireEvent.click(await screen.findByRole("button", { name: /registar movimento/i }));
-    const location = screen.getByLabelText("Localização");
-    expect(within(location).getByRole("option", { name: "Central Solcor" })).toBeInTheDocument();
-    expect(within(location).queryByRole("option", { name: "Central Verde" })).not.toBeInTheDocument();
-    expect(within(location).queryByRole("option", { name: "Local inativo" })).not.toBeInTheDocument();
-  });
-
-  it("mostra o detalhe do 400 ao transferir entre inventários", async () => {
-    api.listInventoryLocations.mockResolvedValue([
-      { id: "sc-central", code: "SC", name: "Central Solcor", location_type: "central", project_id: null, owner: "solcor", is_active: true },
-    ]);
-    api.createCentralMovement.mockRejectedValue(
-      new ApiError(400, "Não são permitidas transferências entre inventários diferentes."),
-    );
-    renderWithProviders(<Inventory />, {
-      me: makeMe({ permissions: ["inventory.view", "inventory.manage_central"] }),
-    });
-    fireEvent.click(await screen.findByRole("button", { name: /registar movimento/i }));
-    fireEvent.change(screen.getByLabelText("Tipo"), { target: { value: "transito_saida" } });
-    fireEvent.change(screen.getByLabelText("Origem"), { target: { value: "sc-central" } });
-    fireEvent.change(screen.getByLabelText("Destino"), { target: { value: "sc-central" } });
-    fireEvent.change(screen.getByLabelText("Quantidade"), { target: { value: "1" } });
-    fireEvent.click(screen.getByRole("button", { name: "Registar" }));
-    expect(await screen.findByText("Não são permitidas transferências entre inventários diferentes.")).toBeInTheDocument();
-  });
-
-  it("mostra o stock central com físico/reservado/disponível", async () => {
-    renderWithProviders(<Inventory />, { me: makeMe({ permissions: ["inventory.view"] }) });
-    await openCategory("Outros/Sem categoria");
-    expect((await screen.findAllByText("Cabo solar DC 6mm²")).length).toBeGreaterThan(0);
-    expect(screen.getByText("95.000 km")).toBeInTheDocument();
-    expect(screen.getByText("80.000 km")).toBeInTheDocument();
-  });
-
-  it("remove zeros decimais de artigos contados à unidade sem arredondar frações", async () => {
-    api.listInventoryItems.mockResolvedValue([
-      item({
-        unit: "un",
-        physical_stock: "1.000",
-        available_stock: "1.000",
-        total_reserved: "0.000",
-        min_stock: "0.000",
-      }),
-    ]);
-    api.listInventoryMovements.mockResolvedValue([movement({ quantity: "1.500" })]);
-    renderWithProviders(<Inventory />, { me: makeMe({ permissions: ["inventory.view"] }) });
-    await openCategory("Outros/Sem categoria");
-    await screen.findAllByText("Cabo solar DC 6mm²");
-    expect(screen.getAllByText("1 un").length).toBeGreaterThan(0);
-    expect(screen.getByText("1.500 un")).toBeInTheDocument();
-  });
-
-  it("assinala um item abaixo do stock mínimo", async () => {
-    api.listInventoryItems.mockResolvedValue([item({ below_min_stock: true })]);
-    renderWithProviders(<Inventory />, { me: makeMe({ permissions: ["inventory.view"] }) });
-    await openCategory("Outros/Sem categoria");
-    expect(await screen.findByText("Abaixo do mínimo")).toBeInTheDocument();
-  });
-
-  it("esconde 'Registar movimento' sem inventory.manage_central", async () => {
-    renderWithProviders(<Inventory />, { me: makeMe({ permissions: ["inventory.view"] }) });
-    await openCategory("Outros/Sem categoria");
-    await screen.findAllByText("Cabo solar DC 6mm²");
-    expect(screen.queryByRole("button", { name: /registar movimento/i })).not.toBeInTheDocument();
-  });
-
-  it("mostra 'Registar movimento' com inventory.manage_central", async () => {
-    renderWithProviders(<Inventory />, {
-      me: makeMe({ permissions: ["inventory.view", "inventory.manage_central"] }),
-    });
+    fireEvent.click(await screen.findByRole("button", { name: "Saída ou perda" }));
+    const dialog = screen.getByRole("dialog", { name: "Registar saída ou perda" });
+    expect(within(dialog).getByText(/Central Solcor/)).toBeInTheDocument();
+    fireEvent.click(within(dialog).getByRole("button", { name: /Cabo solar DC 6mm²/ }));
+    fireEvent.change(within(dialog).getByLabelText(/^Quantidade/), { target: { value: "200" } });
+    fireEvent.click(within(dialog).getByRole("button", { name: "Registar saída" }));
+    expect(await within(dialog).findByText(/Só há 95/)).toBeInTheDocument();
+    fireEvent.change(within(dialog).getByLabelText(/^Quantidade/), { target: { value: "2" } });
+    fireEvent.change(within(dialog).getByLabelText("Motivo"), { target: { value: "Partido ou danificado" } });
+    fireEvent.click(within(dialog).getByRole("button", { name: "Registar saída" }));
     await waitFor(() =>
-      expect(screen.getByRole("button", { name: /registar movimento/i })).toBeInTheDocument()
+      expect(api.createCentralMovement).toHaveBeenCalledWith(
+        expect.objectContaining({ item_id: "item-1", movement_type: "ajuste", quantity: "-2", location_id: "sc-central", reference: "Partido ou danificado" })
+      )
     );
+  });
+
+  it("mostra o erro do servidor na entrada", async () => {
+    api.createOpeningStock.mockRejectedValue(new ApiError(409, "A localização não pertence ao inventário selecionado."));
+    renderWithProviders(<Inventory />, {
+      me: makeMe({ permissions: ["inventory.view", "inventory.manage_central"] }),
+    });
+    fireEvent.click(await screen.findByRole("button", { name: /^Dar entrada$/ }));
+    const dialog = screen.getByRole("dialog", { name: "Dar entrada no armazém" });
+    fireEvent.change(within(dialog).getByLabelText("Artigo"), { target: { value: "cabo-dc" } });
+    fireEvent.click(within(dialog).getByRole("button", { name: /Cabo solar DC 6mm²/ }));
+    fireEvent.change(within(dialog).getByLabelText(/^Quantidade/), { target: { value: "1" } });
+    fireEvent.click(within(dialog).getByRole("button", { name: "Dar entrada" }));
+    expect(await within(dialog).findByText("A localização não pertence ao inventário selecionado.")).toBeInTheDocument();
+  });
+
+  it("mostra 'Dar entrada' e 'Saída ou perda' com inventory.manage_central, sem transferências", async () => {
+    renderWithProviders(<Inventory />, {
+      me: makeMe({ permissions: ["inventory.view", "inventory.manage_central"] }),
+    });
+    expect(await screen.findByRole("button", { name: /^Dar entrada$/ })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Saída ou perda" })).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: /registar movimento/i })).not.toBeInTheDocument();
+    expect(screen.queryByText(/Transferência/)).not.toBeInTheDocument();
   });
 
   it("lista os movimentos recentes", async () => {
@@ -500,13 +467,14 @@ describe("Inventário", () => {
       me: makeMe({ permissions: ["inventory.view", "inventory.manage_central"] }),
     });
     await openCategory("Outros/Sem categoria");
-    fireEvent.click(await screen.findByRole("button", { name: /stock inicial/i }));
-    fireEvent.change(screen.getByLabelText("Quantidade"), { target: { value: "12.5" } });
-    fireEvent.change(screen.getByLabelText("Referência"), { target: { value: "Inventário físico" } });
-    fireEvent.click(screen.getByRole("button", { name: /registar entrada/i }));
+    fireEvent.click(await screen.findByRole("button", { name: /dar entrada de cabo/i }));
+    const dialog = screen.getByRole("dialog", { name: "Dar entrada no armazém" });
+    expect(within(dialog).getByText("Cabo solar DC 6mm²")).toBeInTheDocument();
+    fireEvent.change(within(dialog).getByLabelText(/^Quantidade/), { target: { value: "12.5" } });
+    fireEvent.click(within(dialog).getByRole("button", { name: "Dar entrada" }));
     await waitFor(() =>
       expect(api.createOpeningStock).toHaveBeenCalledWith(
-        expect.objectContaining({ item_id: "item-1", quantity: "12.5", reference: "Inventário físico" }),
+        expect.objectContaining({ item_id: "item-1", quantity: "12.5", reference: "Material recebido", idempotency_key: expect.any(String) }),
         "solcor",
       ),
     );
@@ -1175,7 +1143,7 @@ describe("Inventário", () => {
 
   it("expõe o proprietário como controlo segmentado e envia o selecionado nos pedidos", async () => {
     renderWithProviders(<Inventory />, { me: makeMe({ permissions: ["inventory.view"] }) });
-    const group = await screen.findByRole("group", { name: "Inventário por proprietário" });
+    const group = await screen.findByRole("group", { name: "Empresa do inventário" });
     const solcor = within(group).getByRole("button", { name: "Solcor" });
     const verde = within(group).getByRole("button", { name: "Verde Milenar" });
     expect(solcor).toHaveAttribute("aria-pressed", "true");

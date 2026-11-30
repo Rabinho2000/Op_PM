@@ -1,0 +1,214 @@
+/* Layout FV: a ferramenta Solcor PV Layout dentro do Op_PM. */
+.pv-layout-page {
+  width: 100%;
+  min-width: 0;
+  display: grid;
+  gap: 14px;
+  align-content: start;
+}
+
+.pv-layout-page--workspace {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  /* A ferramenta precisa da altura toda que sobra abaixo da barra de topo. */
+  height: calc(100dvh - 120px);
+  min-height: 520px;
+}
+
+.pv-layout-bar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px 16px;
+}
+
+.pv-layout-bar__back {
+  min-height: 40px;
+  font-weight: 600;
+}
+
+.pv-layout-bar__status {
+  font-size: 0.85rem;
+  color: var(--text-muted);
+}
+
+.pv-layout-bar__status--saved {
+  color: var(--success);
+}
+
+.pv-layout-bar__status--error {
+  color: var(--danger);
+}
+
+.pv-layout-bar__status--readonly {
+  color: var(--warning);
+}
+
+.pv-layout-bar__address {
+  font-size: 0.85rem;
+  color: var(--text-subtle);
+}
+
+.pv-layout-bar__full {
+  margin-left: auto;
+  min-height: 40px;
+}
+
+/* Ecrã inteiro: cobre a janela toda, por cima do menu e da barra de topo. */
+.pv-layout-page--full {
+  position: fixed;
+  inset: 0;
+  z-index: 1000;
+  height: 100dvh;
+  min-height: 0;
+  padding: 6px 10px 10px;
+  background: var(--bg);
+}
+
+.pv-layout-page--full .pv-layout-bar__back {
+  min-height: 36px;
+}
+
+.pv-layout-page--full .pv-layout-frame {
+  border-radius: 0;
+}
+
+html.pv-layout-full,
+html.pv-layout-full body {
+  overflow: hidden;
+}
+
+.pv-layout-frame {
+  flex: 1 1 auto;
+  width: 100%;
+  min-height: 0;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-sm);
+  background: var(--surface);
+}
+
+.pv-layout-list,
+.pv-layout-cards,
+.pv-layout-search {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+
+.pv-layout-list {
+  display: grid;
+  gap: 10px;
+}
+
+.pv-layout-list__item {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+}
+
+.pv-layout-list__thumb {
+  flex: none;
+  width: 96px;
+  height: 60px;
+  border-radius: var(--radius-sm);
+  object-fit: cover;
+  border: 1px solid var(--border);
+}
+
+.pv-layout-list__thumb--empty {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  color: var(--text-subtle);
+  background: var(--surface-2);
+}
+
+.pv-layout-list__name,
+.pv-layout-card__title {
+  font-weight: 600;
+  color: var(--text);
+}
+
+.pv-layout-list__meta,
+.pv-layout-card__meta {
+  display: block;
+  font-size: 0.85rem;
+  color: var(--text-muted);
+}
+
+.pv-layout-cards {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(260px, 1fr));
+  gap: 12px;
+}
+
+.pv-layout-card {
+  display: flex;
+  gap: 12px;
+  align-items: center;
+  padding: 10px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-sm);
+  color: inherit;
+  text-decoration: none;
+}
+
+.pv-layout-card:hover,
+.pv-layout-card:focus-visible {
+  border-color: var(--brand);
+  background: var(--brand-soft);
+}
+
+.pv-layout-card__thumb {
+  flex: none;
+  width: 104px;
+  height: 66px;
+  border-radius: var(--radius-sm);
+  object-fit: cover;
+  border: 1px solid var(--border);
+}
+
+.pv-layout-card__body {
+  min-width: 0;
+}
+
+.pv-layout-search {
+  margin-top: 8px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-sm);
+}
+
+.pv-layout-search a {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 44px;
+  padding: 8px 12px;
+  color: var(--text);
+  text-decoration: none;
+}
+
+.pv-layout-search li + li a {
+  border-top: 1px solid var(--border);
+}
+
+.pv-layout-search a:hover,
+.pv-layout-search a:focus-visible {
+  background: var(--brand-soft);
+}
+
+.pv-layout-search__client,
+.pv-layout-hint {
+  color: var(--text-muted);
+}
+
+@media (max-width: 700px) {
+  .pv-layout-page--workspace {
+    height: calc(100dvh - 150px);
+  }
+
+  .pv-layout-bar__address {
+    display: none;
+  }
+}

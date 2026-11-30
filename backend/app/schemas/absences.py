@@ -7,7 +7,7 @@ from typing import Literal
 from pydantic import BaseModel, ConfigDict, Field
 
 # Espelham `ABSENCE_TYPES/ABSENCE_STATUSES` (app/models/absence.py); ver `tests/test_schema_literals.py`.
-AbsenceTypeValue = Literal["ferias", "baixa_medica", "outro"]
+AbsenceTypeValue = Literal["ferias", "baixa_medica", "outro", "aniversario"]
 AbsenceStatusValue = Literal["pendente", "aprovada", "rejeitada", "cancelada"]
 
 
@@ -59,6 +59,10 @@ class AbsenceRead(BaseModel):
     overlapping_absences_count: int = 0
     overlapping_projects: list[WorkOverlapRead] = Field(default_factory=list)
     overlapping_projects_count: int = 0
+    # Para quem aprova: saldo anual da pessoa no ano da ausência (já descontadas as
+    # aprovadas) e quanto fica se esta for aprovada. Nulos para os outros perfis.
+    balance_remaining_days: int | None = None
+    balance_after_approval_days: int | None = None
     # Permissões efetivas do utilizador atual (D-051) — só para a UI.
     can_approve: bool = False
     can_reject: bool = False

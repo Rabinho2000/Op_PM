@@ -230,6 +230,7 @@ def update_project_assignment(
     assignment: ProjectTeamAssignment,
     changes: dict,
     ctx: AuthContext,
+    sync_project_window: bool = False,
 ) -> TeamAssignmentData:
     if not can_plan_project_work(ctx, project):
         raise PermissionDenied(Perm.PROJECT_PLAN_WORK)
@@ -288,9 +289,58 @@ def update_project_assignment(
                 changed_by_person_id=ctx.person_id,
                 note="Afectação de equipa alterada.",
             )
+    if sync_project_window:
+        db.flush()
+        _sync_project_window(db, project, ctx)
     db.commit()
     db.refresh(assignment)
-    return TeamAssignmentData(assignment, _window_warning(project, start, end))
+    warning = None if sync_project_window else _window_warning(project, start, end)
+    return TeamAssignmentData(assignment, warning)
+
+
+def _sync_project_window(db: Session, project: Project, ctx: AuthContext) -> None:
+    """Início/fim de obra do projeto = primeira e última data das afectações.
+
+    Usado quando a afectação é arrastada no calendário de obras: mover ou
+    esticar a barra muda logo as datas da obra. Datas confirmadas pelo
+    planeamento deixam de ser estimadas.
+    """
+    rows = (
+        db.query(ProjectTeamAssignment.start_date, ProjectTeamAssignment.end_date)
+        .filter(ProjectTeamAssignment.project_id == project.id)
+        .all()
+    )
+    if not rows:
+        return
+    new_window = {"work_start_date": min(r[0] for r in rows), "work_end_date": max(r[1] for r in rows)}
+    changed = False
+    for field, value in new_window.items():
+        old_value = getattr(project, field)
+        if old_value != value:
+            record_project_change(
+                db,
+                project_id=project.id,
+                field_name=field,
+                old_value=old_value.isoformat() if old_value else None,
+                new_value=value.isoformat(),
+                source="ui",
+                changed_by_person_id=ctx.person_id,
+                note="Janela da obra ajustada no calendário de obras.",
+            )
+            setattr(project, field, value)
+            changed = True
+    if changed and project.work_dates_estimated:
+        record_project_change(
+            db,
+            project_id=project.id,
+            field_name="work_dates_estimated",
+            old_value="True",
+            new_value="False",
+            source="ui",
+            changed_by_person_id=ctx.person_id,
+            note="Datas confirmadas no calendário de obras.",
+        )
+        project.work_dates_estimated = False
 
 
 def delete_project_assignment(

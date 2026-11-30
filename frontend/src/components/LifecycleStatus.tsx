@@ -9,6 +9,8 @@ import {
 import { LIFECYCLE_STATUS_TONES } from "../utils/labels";
 import { useToast } from "./Toast";
 import { Alert, Badge, Modal } from "./ui";
+import { onOptionKeyDown, Popover, toneOf } from "../pages/ProjectsClickupControls";
+import "./LifecycleStatus.css";
 
 // A lista de estados vem do servidor (GET /api/projects/lifecycle-statuses) —
 // nunca é duplicada aqui. Enquanto carrega, o rótulo cai para o código.
@@ -40,7 +42,9 @@ export function LifecycleBadge({ status, statuses }: { status: string | null; st
 }
 
 // Só é oferecido quando o servidor indica `can_change_status`; o PATCH continua
-// validado no backend (permissão + âmbito).
+// validado no backend (permissão + âmbito). Carregar no rótulo do estado abre um
+// painel flutuante (como na lista de projetos); escolher um estado grava logo.
+// «Alterar com nota…» abre o diálogo para deixar uma nota de auditoria.
 export function LifecycleStatusControl({
   project,
   statuses,
@@ -53,6 +57,9 @@ export function LifecycleStatusControl({
   const { notify } = useToast();
   const currentStatus = project.lifecycle_status;
   const knownCurrentStatus = currentStatus ? statuses.some((s) => s.code === currentStatus) : true;
+  const currentLabel = currentStatus ? statuses.find((s) => s.code === currentStatus)?.label ?? currentStatus : "Sem estado";
+  const [anchor, setAnchor] = useState<HTMLButtonElement | null>(null);
+  const [quickSaving, setQuickSaving] = useState<string | null>(null);
   const [open, setOpen] = useState(false);
   const [choice, setChoice] = useState("");
   const [note, setNote] = useState("");
@@ -60,14 +67,29 @@ export function LifecycleStatusControl({
   const [saving, setSaving] = useState(false);
 
   function openDialog(nextChoice = project.lifecycle_status ?? "") {
+    setAnchor(null);
     setChoice(nextChoice);
     setNote("");
     setError(null);
     setOpen(true);
   }
 
-  function handleStatusChange(nextChoice: string) {
-    if (nextChoice && nextChoice !== project.lifecycle_status) openDialog(nextChoice);
+  async function quickChange(code: string) {
+    if (code === project.lifecycle_status) {
+      setAnchor(null);
+      return;
+    }
+    setQuickSaving(code);
+    try {
+      const result = await changeProjectStatus(project.id, code, "");
+      onChanged(result.project);
+      notify(result.warning ?? "Estado do projeto atualizado.", result.warning ? "info" : "success");
+      setAnchor(null);
+    } catch (reason) {
+      notify(errorMessage(reason, "Não foi possível alterar o estado."), "error");
+    } finally {
+      setQuickSaving(null);
+    }
   }
 
   function handleSubmit(e: FormEvent) {
@@ -88,37 +110,60 @@ export function LifecycleStatusControl({
       .finally(() => setSaving(false));
   }
 
+  if (!project.can_change_status) {
+    return <LifecycleBadge status={project.lifecycle_status} statuses={statuses} />;
+  }
+
   return (
     <>
-      <span style={{ display: "inline-flex", alignItems: "center", gap: 10, flexWrap: "wrap" }}>
+      <button
+        type="button"
+        className="lifecycle-status__trigger"
+        title="Clique para alterar o estado"
+        aria-label={`Estado do projeto: ${currentLabel}. Alterar estado`}
+        aria-haspopup="dialog"
+        aria-expanded={anchor !== null}
+        disabled={statuses.length === 0}
+        onClick={(event) => setAnchor(anchor ? null : event.currentTarget)}
+      >
         <LifecycleBadge status={project.lifecycle_status} statuses={statuses} />
-        {project.can_change_status && (
-          <label className="lifecycle-status__select-label">
-            <span className="sr-only">Estado do projeto</span>
-            <select
-              className="select lifecycle-status__select"
-              aria-label="Estado do projeto"
-              value={currentStatus ?? ""}
-              disabled={statuses.length === 0}
-              onChange={(event) => handleStatusChange(event.target.value)}
-            >
-              <option value="" disabled>
-                — estado atual: sem estado —
-              </option>
-              {currentStatus && !knownCurrentStatus && (
-                <option value={currentStatus} disabled>
-                  Estado atual: {currentStatus} (desconhecido)
-                </option>
-              )}
-              {statuses.map((s) => (
-                <option key={s.code} value={s.code}>
-                  {s.label}
-                </option>
-              ))}
-            </select>
-          </label>
-        )}
-      </span>
+        <span className="lifecycle-status__caret" aria-hidden="true">▾</span>
+      </button>
+      {anchor && (
+        <Popover anchor={anchor} label="Alterar estado do projeto" onClose={() => setAnchor(null)}>
+          <div className="cu-popover__title">Estado</div>
+          {currentStatus && !knownCurrentStatus && (
+            <div className="cu-popover__empty">Estado atual desconhecido: {currentStatus}</div>
+          )}
+          <div role="radiogroup" aria-label="Estado do projeto" onKeyDown={onOptionKeyDown}>
+            {statuses.map((status) => {
+              const current = status.code === currentStatus;
+              return (
+                <button
+                  key={status.code}
+                  type="button"
+                  role="radio"
+                  aria-checked={current}
+                  className={`cu-option cu-tone-${toneOf(status.code)}`}
+                  disabled={quickSaving !== null}
+                  onClick={() => void quickChange(status.code)}
+                >
+                  <span className="cu-dot" aria-hidden="true" />
+                  <span className="cu-option__label">{status.label}</span>
+                  {quickSaving === status.code ? (
+                    <span className="cu-option__meta">a guardar…</span>
+                  ) : (
+                    current && <span className="cu-check" aria-hidden="true">✓</span>
+                  )}
+                </button>
+              );
+            })}
+          </div>
+          <button type="button" className="cu-option lifecycle-status__with-note" onClick={() => openDialog()} disabled={quickSaving !== null}>
+            <span className="cu-option__label">Alterar com nota…</span>
+          </button>
+        </Popover>
+      )}
       {open && (
         <Modal
           title="Alterar estado do projeto"

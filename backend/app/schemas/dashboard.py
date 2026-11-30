@@ -17,7 +17,15 @@ class ProjectMini(BaseModel):
 class DashboardWorkProject(BaseModel):
     id: uuid.UUID
     name: str
+    power_kwp: float | None = None
     expected_start_date: dt.date | None = None
+    # Fim de obra previsto (para a duração da obra no painel).
+    expected_end_date: dt.date | None = None
+    # Dias úteis (sem fins de semana nem feriados): previstos entre início e fim
+    # de obra; decorridos desde o início até hoje (só obras em construção).
+    work_days_planned: int | None = None
+    work_days_elapsed: int | None = None
+    schedule_status: str | None = None  # on_track | attention | late
     pm_display_name: str | None = None
     installer_display_name: str | None = None
     team_display_name: str | None = None

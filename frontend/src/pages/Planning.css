@@ -165,11 +165,20 @@
   border-radius: 999px;
 }
 
+/* Linhas da grelha desenhadas em cada célula (e não pelo intervalo de 1px
+   entre colunas, que em larguras fracionárias pode desaparecer). */
 .planning-calendar-grid {
   display: grid;
-  gap: 1px;
+  gap: 0;
   overflow: hidden;
-  background: var(--border);
+  border-top: 1px solid var(--border);
+  /* A última coluna e a última linha encostam ao contorno do cartão. */
+  margin: 0 -1px -1px 0;
+}
+
+.planning-calendar-grid > .planning-calendar-day {
+  border-right: 1px solid var(--border);
+  border-bottom: 1px solid var(--border);
 }
 
 .planning-calendar-grid--week {
@@ -237,11 +246,6 @@
   flex-direction: column;
   gap: 5px;
   min-width: 0;
-}
-
-.planning-calendar-day__more {
-  color: var(--text-muted);
-  font-size: 0.72rem;
 }
 
 .planning-event-chip {
@@ -597,4 +601,142 @@
   .planning-combobox {
     min-width: 0;
   }
+}
+
+/* Feriados (vindos da lista de feriados ativos) */
+.planning-calendar-day--holiday {
+  background: color-mix(in srgb, var(--info) 7%, var(--surface));
+}
+.planning-holiday {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  min-width: 0;
+  padding: 2px 6px;
+  border-left: 3px solid var(--info);
+  border-radius: 4px;
+  background: var(--info-soft);
+  color: var(--info);
+  font-size: 0.74rem;
+  font-weight: 600;
+}
+.planning-holiday__icon {
+  flex-shrink: 0;
+}
+.planning-holiday__name {
+  min-width: 0;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+/* Data + hora (24h) no formulário de evento. */
+.planning-datetime {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 96px;
+  gap: 6px;
+}
+
+/* Arrastar eventos entre dias. */
+.planning-event-chip--draggable {
+  cursor: grab;
+}
+.planning-event-chip--draggable:active {
+  cursor: grabbing;
+}
+.planning-calendar-day--drop {
+  background: color-mix(in srgb, var(--brand) 12%, var(--surface));
+  box-shadow: inset 0 0 0 2px var(--brand);
+}
+
+.planning-outlook-status {
+  display: inline-flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+
+/* ---------- Resumo semanal (contagem por tipo) ---------- */
+
+.planning-summary {
+  overflow-x: auto;
+}
+
+.planning-summary__table {
+  min-width: 560px;
+}
+
+.planning-summary__table th[scope="row"] {
+  font-weight: 500;
+  text-align: left;
+  white-space: nowrap;
+}
+
+.planning-summary__type {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.planning-summary__week {
+  text-align: center;
+}
+
+.planning-summary__week-number {
+  display: block;
+}
+
+.planning-summary__week-dates {
+  display: block;
+  font-size: 0.75rem;
+  font-weight: 400;
+  opacity: 0.8;
+}
+
+.planning-summary__cell,
+.planning-summary__total {
+  text-align: center;
+  font-variant-numeric: tabular-nums;
+}
+
+.planning-summary__cell.is-current {
+  background: var(--brand-soft);
+}
+
+.planning-summary__total {
+  font-weight: 700;
+}
+
+.planning-summary__table tfoot th,
+.planning-summary__table tfoot td {
+  font-weight: 700;
+  border-top: 2px solid var(--border-strong);
+}
+
+.planning-summary__count {
+  min-width: 32px;
+  padding: 2px 8px;
+  border: 1px solid transparent;
+  border-radius: var(--radius-sm);
+  background: none;
+  color: var(--brand-text);
+  font: inherit;
+  font-weight: 700;
+  cursor: pointer;
+}
+
+.planning-summary__count:hover,
+.planning-summary__count:focus-visible {
+  border-color: var(--brand-fill);
+  background: var(--surface);
+}
+
+.planning-summary__zero {
+  color: var(--text-muted);
+}
+
+.planning-summary__table th[scope="row"] {
+  text-transform: none;
+  letter-spacing: normal;
+  font-size: 0.9rem;
 }
