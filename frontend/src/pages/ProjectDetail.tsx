@@ -878,22 +878,22 @@ export default function ProjectDetail() {
             <span className="project-detail-page__meta">Cliente: {project.client_name ?? "por identificar"}</span>
             <span className="project-detail-page__meta">Início: {formatDatePt(project.start_date)}</span>
             {project.power_kwp !== null && <span className="project-detail-page__meta">{project.power_kwp.toLocaleString("pt-PT")} kWp</span>}
-            {costs && (
-              <>
-                <span className="project-detail-page__meta" data-testid="header-expected-cost">
-                  Custo esperado: <strong>{formatEur(costs.expected_cost_total)}</strong>
-                </span>
-                <span className="project-detail-page__meta" data-testid="header-sale-price">
-                  Preço de venda: <strong>{formatEur(costs.sale_price)}</strong>
-                </span>
-                {costs.actual_cost_total !== null && (
-                  <span className="project-detail-page__meta" data-testid="header-actual-cost">
-                    Custo real: <strong>{formatEur(costs.actual_cost_total)}</strong>
-                  </span>
-                )}
-              </>
-            )}
           </div>
+          {costs && (
+            <div className="small project-detail-page__metadata project-detail-page__costs" aria-label="Custos da obra">
+              <span className="project-detail-page__meta project-detail-page__cost" data-testid="header-expected-cost">
+                <span className="muted">Custo esperado</span> <strong>{formatEur(costs.expected_cost_total)}</strong>
+              </span>
+              <span className="project-detail-page__meta project-detail-page__cost" data-testid="header-sale-price">
+                <span className="muted">Preço de venda</span> <strong>{formatEur(costs.sale_price)}</strong>
+              </span>
+              {costs.actual_cost_total !== null && (
+                <span className="project-detail-page__meta project-detail-page__cost" data-testid="header-actual-cost">
+                  <span className="muted">Custo real</span> <strong>{formatEur(costs.actual_cost_total)}</strong>
+                </span>
+              )}
+            </div>
+          )}
           <div className="steps project-detail-page__steps" aria-label="Checklist padrão">
             {STANDARD_ORDER.map((type) => {
               const task = byType.get(type);

@@ -197,6 +197,15 @@
   min-height: 36px;
 }
 
+.project-detail-page__costs {
+  margin-top: 2px;
+}
+
+.project-detail-page__meta.project-detail-page__cost {
+  gap: 6px;
+  min-height: 28px;
+}
+
 .project-detail-page__meta--pm {
   gap: 8px;
 }
