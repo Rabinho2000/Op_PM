@@ -681,6 +681,8 @@ def get_project_history_endpoint(
     for entry in entries:
         if entry.field_name.startswith("payment.") and not ctx.has_permission(Perm.PAYMENT_VIEW):
             continue
+        if entry.field_name.startswith("cost.") and not ctx.has_permission(Perm.COST_VIEW):
+            continue
         data = ProjectHistoryRead.model_validate(entry)
         if entry.changed_by_person_id:
             person = db.get(Person, entry.changed_by_person_id)

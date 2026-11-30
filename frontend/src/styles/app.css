@@ -4773,3 +4773,103 @@ a.cell-title:hover {
     justify-content: center;
   }
 }
+
+/* Pagamentos da obra: círculo + marco + estado (mesmos círculos da lista). */
+.payment-row {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+.payment-row > .cu-pay__dot {
+  flex: none;
+}
+.payment-row__text {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+}
+.payment-row__state {
+  display: block;
+  color: var(--text-muted);
+}
+.payment-row__state--invoiced {
+  color: var(--warning);
+}
+.payment-row__state--received {
+  color: var(--success);
+}
+.payment-legend {
+  margin: 10px 0 0;
+}
+
+/* Custos do projeto. */
+.cost-summary {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(160px, 1fr));
+  gap: 12px;
+  margin: 0 0 12px;
+}
+.cost-summary > div {
+  padding: 10px 12px;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+}
+.cost-summary dt {
+  font-size: 0.78rem;
+  color: var(--text-muted);
+}
+.cost-summary dd {
+  margin: 2px 0 0;
+  font-size: 1.15rem;
+  font-weight: 650;
+  font-variant-numeric: tabular-nums;
+}
+.cost-summary__pct {
+  margin-left: 8px;
+  font-size: 0.85rem;
+  font-weight: 500;
+  color: var(--text-muted);
+}
+.project-costs__actions {
+  display: flex;
+  gap: 8px;
+}
+.project-costs__note {
+  margin: 0 0 10px;
+}
+.project-costs__sale {
+  max-width: 280px;
+}
+.project-costs__table .num {
+  text-align: right;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+.project-costs__table tbody th,
+.project-costs__table tfoot th {
+  font-weight: 500;
+  text-align: left;
+  text-transform: none;
+  letter-spacing: normal;
+  background: transparent;
+  color: var(--text);
+  font-size: 0.9rem;
+}
+.project-costs__label {
+  display: block;
+}
+.project-costs__code {
+  display: block;
+  font-size: 0.72rem;
+  color: var(--text-muted);
+  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+}
+.project-costs__table tfoot th,
+.project-costs__table tfoot td {
+  font-weight: 700 !important;
+  border-top: 2px solid var(--border-strong);
+}
+.project-costs__input {
+  width: 140px;
+  text-align: right;
+}

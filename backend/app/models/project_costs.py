@@ -1,0 +1,106 @@
+"""Custo esperado por categoria do Financial e preço de venda de cada obra.
+
+As categorias são as do Financial (`1_solar_panels`, `2_inverters`, ...), com o
+código guardado tal como lá aparece, para a importação futura (pasta OneDrive
+da obra) poder casar linha a linha. Valores em `Numeric`, nunca `Float` (ver
+`app/models/cost.py:MONEY`).
+"""
+from __future__ import annotations
+
+import uuid
+from decimal import Decimal
+
+from sqlalchemy import ForeignKey, Numeric, String, UniqueConstraint
+from sqlalchemy.orm import Mapped, mapped_column, relationship
+
+from app.db import Base, GUID
+from app.models.base import TimestampMixin, UUIDPk
+from app.models.constraints import vocabulary_check
+from app.models.people import Person
+
+# Ordem e códigos do Financial (não há 17 nem 18).
+COST_CATEGORIES: tuple[str, ...] = (
+    "1_solar_panels",
+    "2_inverters",
+    "3_structure",
+    "4_labor",
+    "5_DC_cable",
+    "6_elec_cabinet",
+    "7_elec_material",
+    "8_safety",
+    "9_certif_meter",
+    "10_battery",
+    "11_chargers",
+    "12_civil_works",
+    "13_roof",
+    "14_taxes",
+    "15_comission",
+    "16_other",
+    "19_Maintenance",
+    "20_Transport",
+)
+
+COST_CATEGORY_LABELS: dict[str, str] = {
+    "1_solar_panels": "Painéis solares",
+    "2_inverters": "Inversores",
+    "3_structure": "Estrutura",
+    "4_labor": "Mão de obra",
+    "5_DC_cable": "Cabo DC",
+    "6_elec_cabinet": "Quadros elétricos",
+    "7_elec_material": "Material elétrico",
+    "8_safety": "Segurança",
+    "9_certif_meter": "Certificação e contador",
+    "10_battery": "Baterias",
+    "11_chargers": "Carregadores",
+    "12_civil_works": "Construção civil",
+    "13_roof": "Cobertura",
+    "14_taxes": "Taxas",
+    "15_comission": "Comissões",
+    "16_other": "Outros",
+    "19_Maintenance": "Manutenção",
+    "20_Transport": "Transporte",
+}
+
+# manual: escrito no Op_PM; financial: importado (pasta OneDrive / export).
+COST_SOURCES: tuple[str, ...] = ("manual", "financial")
+
+MONEY = Numeric(12, 2)
+
+
+class ProjectCostEstimate(UUIDPk, TimestampMixin, Base):
+    __tablename__ = "project_cost_estimates"
+    __table_args__ = (
+        vocabulary_check("category", COST_CATEGORIES, name="ck_project_cost_estimate_category"),
+        vocabulary_check("source", COST_SOURCES, name="ck_project_cost_estimate_source"),
+        UniqueConstraint("project_id", "category", name="uq_project_cost_estimate_category"),
+    )
+
+    project_id: Mapped[uuid.UUID] = mapped_column(
+        GUID(), ForeignKey("projects.id", ondelete="CASCADE", name="fk_project_cost_estimate_project"), nullable=False, index=True
+    )
+    category: Mapped[str] = mapped_column(String(32), nullable=False)
+    amount: Mapped[Decimal] = mapped_column(MONEY, nullable=False)
+    source: Mapped[str] = mapped_column(String(16), nullable=False, default="manual")
+    updated_by_person_id: Mapped[uuid.UUID | None] = mapped_column(
+        GUID(), ForeignKey("people.id", ondelete="SET NULL", name="fk_project_cost_estimate_person"), nullable=True
+    )
+
+
+class ProjectSalePrice(UUIDPk, TimestampMixin, Base):
+    """Preço de venda ao cliente (Financial / contrato de prestação de serviços)."""
+
+    __tablename__ = "project_sale_prices"
+    __table_args__ = (
+        vocabulary_check("source", COST_SOURCES, name="ck_project_sale_price_source"),
+        UniqueConstraint("project_id", name="uq_project_sale_price_project"),
+    )
+
+    project_id: Mapped[uuid.UUID] = mapped_column(
+        GUID(), ForeignKey("projects.id", ondelete="CASCADE", name="fk_project_sale_price_project"), nullable=False
+    )
+    amount: Mapped[Decimal] = mapped_column(MONEY, nullable=False)
+    source: Mapped[str] = mapped_column(String(16), nullable=False, default="manual")
+    updated_by_person_id: Mapped[uuid.UUID | None] = mapped_column(
+        GUID(), ForeignKey("people.id", ondelete="SET NULL", name="fk_project_sale_price_person"), nullable=True
+    )
+    updated_by_person: Mapped[Person | None] = relationship(lazy="joined", foreign_keys=[updated_by_person_id])

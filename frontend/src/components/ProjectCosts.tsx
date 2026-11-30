@@ -1,0 +1,202 @@
+import { FormEvent, useState } from "react";
+import { ProjectCosts as ProjectCostsData, updateProjectCosts } from "../api/client";
+import { Alert, Card } from "./ui";
+import { errorDetail } from "../utils/errors";
+import { eurInputValue, formatEur, parseEurInput } from "../utils/money";
+import { formatDateTimePt } from "../utils/dates";
+
+type Draft = { categories: Record<string, string>; sale_price: string };
+
+function draftOf(costs: ProjectCostsData): Draft {
+  return {
+    categories: Object.fromEntries(costs.categories.map((c) => [c.code, eurInputValue(c.amount)])),
+    sale_price: eurInputValue(costs.sale_price),
+  };
+}
+
+function share(amount: string | null, total: string | null): string {
+  if (amount === null || total === null || Number(total) === 0) return "";
+  return `${((Number(amount) / Number(total)) * 100).toLocaleString("pt-PT", { maximumFractionDigits: 1 })} %`;
+}
+
+/** Resumo para o topo da obra: custo esperado, preço de venda e margem. */
+export function ProjectCostsSummary({ costs }: { costs: ProjectCostsData }) {
+  return (
+    <dl className="cost-summary" aria-label="Resumo financeiro">
+      <div>
+        <dt>Preço de venda</dt>
+        <dd>{formatEur(costs.sale_price)}</dd>
+      </div>
+      <div>
+        <dt>Custo esperado</dt>
+        <dd>{formatEur(costs.expected_cost_total)}</dd>
+      </div>
+      <div>
+        <dt>Margem esperada</dt>
+        <dd className={costs.expected_margin !== null && Number(costs.expected_margin) < 0 ? "text-danger" : undefined}>
+          {formatEur(costs.expected_margin)}
+          {costs.expected_margin_pct !== null && (
+            <span className="cost-summary__pct">{Number(costs.expected_margin_pct).toLocaleString("pt-PT")} %</span>
+          )}
+        </dd>
+      </div>
+    </dl>
+  );
+}
+
+/** Separador Custos: custo esperado por categoria do Financial e preço de venda. */
+export default function ProjectCosts({
+  projectId,
+  costs,
+  error,
+  onChanged,
+}: {
+  projectId: string;
+  costs: ProjectCostsData | null;
+  error: string | null;
+  onChanged: (costs: ProjectCostsData) => void;
+}) {
+  const [draft, setDraft] = useState<Draft | null>(null);
+  const [saving, setSaving] = useState(false);
+  const [saveError, setSaveError] = useState<string | null>(null);
+
+  if (error) return <Alert tone="danger" title="Custos indisponíveis">{error}</Alert>;
+  if (!costs) return <p className="muted small">A carregar custos…</p>;
+
+  const editing = draft !== null;
+  const invalid = new Set<string>();
+  if (draft) {
+    for (const [code, text] of Object.entries(draft.categories)) if (parseEurInput(text) === undefined) invalid.add(code);
+    if (parseEurInput(draft.sale_price) === undefined) invalid.add("sale_price");
+  }
+
+  async function save(event: FormEvent) {
+    event.preventDefault();
+    if (!draft || !costs || invalid.size > 0) return;
+    const categories: Record<string, string | null> = {};
+    for (const category of costs.categories) {
+      const next = parseEurInput(draft.categories[category.code] ?? "") ?? null;
+      const before = category.amount === null ? null : Number(category.amount).toFixed(2);
+      if (next !== before) categories[category.code] = next;
+    }
+    const nextSale = parseEurInput(draft.sale_price) ?? null;
+    const beforeSale = costs.sale_price === null ? null : Number(costs.sale_price).toFixed(2);
+    const changes = {
+      ...(Object.keys(categories).length > 0 ? { categories } : {}),
+      ...(nextSale !== beforeSale ? { sale_price: nextSale } : {}),
+    };
+    if (Object.keys(changes).length === 0) {
+      setDraft(null);
+      return;
+    }
+    setSaving(true);
+    setSaveError(null);
+    try {
+      onChanged(await updateProjectCosts(projectId, changes));
+      setDraft(null);
+    } catch (reason) {
+      setSaveError(errorDetail(reason, "Não foi possível guardar os custos."));
+    } finally {
+      setSaving(false);
+    }
+  }
+
+  const empty = costs.expected_cost_total === null && costs.sale_price === null;
+
+  return (
+    <form className="project-costs" onSubmit={(event) => void save(event)}>
+      <Card
+        title="Custos do projeto"
+        icon="barChart"
+        actions={
+          costs.can_edit &&
+          (editing ? (
+            <div className="project-costs__actions">
+              <button type="button" className="btn btn--sm" onClick={() => setDraft(null)} disabled={saving}>
+                Cancelar
+              </button>
+              <button type="submit" className="btn btn--primary btn--sm" disabled={saving || invalid.size > 0}>
+                {saving ? "A guardar…" : "Guardar"}
+              </button>
+            </div>
+          ) : (
+            <button type="button" className="btn btn--sm" onClick={() => setDraft(draftOf(costs))}>
+              Editar valores
+            </button>
+          ))
+        }
+      >
+        <ProjectCostsSummary costs={costs} />
+        {editing && (
+          <div className="field project-costs__sale">
+            <label htmlFor="cost-sale-price">Preço de venda ao cliente (€, sem IVA)</label>
+            <input
+              id="cost-sale-price"
+              className="input"
+              inputMode="decimal"
+              value={draft.sale_price}
+              aria-invalid={invalid.has("sale_price")}
+              onChange={(event) => setDraft({ ...draft, sale_price: event.target.value })}
+            />
+          </div>
+        )}
+        <p className="small muted project-costs__note">
+          Custo esperado por categoria do Financial e preço de venda (Financial / contrato de prestação de serviços).
+          {empty && !editing && " Ainda sem valores nesta obra."}
+          {costs.updated_at && ` Última alteração ${formatDateTimePt(costs.updated_at)}${costs.updated_by ? ` por ${costs.updated_by}` : ""}.`}
+        </p>
+        <div className="table-wrap">
+          <table className="table project-costs__table">
+            <thead>
+              <tr>
+                <th scope="col">Categoria</th>
+                <th scope="col" className="num">Custo esperado</th>
+                <th scope="col" className="num">% do custo</th>
+              </tr>
+            </thead>
+            <tbody>
+              {costs.categories.map((category) => (
+                <tr key={category.code}>
+                  <th scope="row">
+                    <span className="project-costs__label">{category.label}</span>
+                    <span className="project-costs__code">{category.code}</span>
+                  </th>
+                  <td className="num">
+                    {editing ? (
+                      <input
+                        className="input input--sm project-costs__input"
+                        inputMode="decimal"
+                        aria-label={`Custo esperado: ${category.label}`}
+                        aria-invalid={invalid.has(category.code)}
+                        value={draft.categories[category.code] ?? ""}
+                        onChange={(event) =>
+                          setDraft({ ...draft, categories: { ...draft.categories, [category.code]: event.target.value } })
+                        }
+                      />
+                    ) : (
+                      formatEur(category.amount)
+                    )}
+                  </td>
+                  <td className="num muted">{editing ? "" : share(category.amount, costs.expected_cost_total)}</td>
+                </tr>
+              ))}
+            </tbody>
+            <tfoot>
+              <tr>
+                <th scope="row">Custo total esperado</th>
+                <td className="num">{formatEur(costs.expected_cost_total)}</td>
+                <td />
+              </tr>
+            </tfoot>
+          </table>
+        </div>
+        {invalid.size > 0 && (
+          <p className="small text-danger" role="alert">
+            Valores em euros, não negativos, com até 2 casas decimais (ex.: 12 500,40).
+          </p>
+        )}
+        {saveError && <Alert tone="danger" title="Custos não guardados">{saveError}</Alert>}
+      </Card>
+    </form>
+  );
+}

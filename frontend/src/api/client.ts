@@ -461,6 +461,31 @@ export const setProjectPaymentState = (
   milestone: PaymentMilestoneCode,
   change: { invoiced?: boolean; received?: boolean },
 ) => apiPut<ProjectPaymentMilestone>(`/api/projects/${id}/payments/${milestone}`, change);
+// Custos esperados por categoria do Financial e preço de venda (`cost.view`).
+// Valores monetários chegam como texto decimal ("1234.50").
+export interface ProjectCostCategory {
+  code: string;
+  label: string;
+  amount: string | null;
+}
+export interface ProjectCosts {
+  currency: string;
+  categories: ProjectCostCategory[];
+  expected_cost_total: string | null;
+  sale_price: string | null;
+  expected_margin: string | null;
+  expected_margin_pct: string | null;
+  updated_at: string | null;
+  updated_by: string | null;
+  can_edit: boolean;
+}
+export interface ProjectCostsUpdate {
+  categories?: Record<string, string | null>;
+  sale_price?: string | null;
+}
+export const getProjectCosts = (id: string) => apiGet<ProjectCosts>(`/api/projects/${id}/costs`);
+export const updateProjectCosts = (id: string, changes: ProjectCostsUpdate) =>
+  apiPut<ProjectCosts>(`/api/projects/${id}/costs`, changes);
 export async function getProjectPhotoBlob(id: string): Promise<Blob> {
   const res = await fetch(`${API_BASE_URL}/api/projects/${id}/photo`, { headers: await authHeaders() });
   if (!res.ok) {

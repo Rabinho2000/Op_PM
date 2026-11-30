@@ -14,6 +14,14 @@ import {
 } from "../api/client";
 import { useToast } from "../components/Toast";
 import { errorDetail } from "../utils/errors";
+import {
+  EMPTY_PAYMENTS,
+  NEXT_PAYMENT_STATE,
+  PAYMENT_STATE_CHANGE,
+  PAYMENT_STATE_LABELS,
+  PaymentState,
+  paymentFlags,
+} from "../utils/payments";
 import "./ProjectsClickupView.css";
 import { LIFECYCLE_STATUS_TONES, PAYMENT_MILESTONE_LABELS, PAYMENT_MILESTONE_ORDER } from "../utils/labels";
 
@@ -333,35 +341,7 @@ export function PmPicker({
 }
 
 // --- Pagamentos -----------------------------------------------------------
-// Cada ponto tem três estados, percorridos com cliques sucessivos:
-// por emitir → fatura emitida → pagamento recebido → por emitir.
-
-const EMPTY_PAYMENTS: Record<PaymentMilestoneCode, boolean> = {
-  adjudicacao: false,
-  entrada_obra: false,
-  fim_obra: false,
-  certificado_final: false,
-};
-
-type PaymentState = "none" | "invoiced" | "received";
-
-const PAYMENT_STATE_LABELS: Record<PaymentState, string> = {
-  none: "fatura por emitir",
-  invoiced: "fatura emitida",
-  received: "pagamento recebido",
-};
-
-const NEXT_PAYMENT_STATE: Record<PaymentState, PaymentState> = { none: "invoiced", invoiced: "received", received: "none" };
-
-const PAYMENT_STATE_CHANGE: Record<PaymentState, { invoiced?: boolean; received?: boolean }> = {
-  invoiced: { invoiced: true },
-  received: { received: true },
-  none: { invoiced: false },
-};
-
-function paymentFlags(state: PaymentState): { invoiced: boolean; received: boolean } {
-  return { invoiced: state !== "none", received: state === "received" };
-}
+// Estados e ciclo de cliques em utils/payments.ts.
 
 // Nomes das fases de pagamento na etiqueta flutuante (por ordem).
 const PAYMENT_PHASE_NAMES: Record<PaymentMilestoneCode, string> = {
