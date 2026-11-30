@@ -107,8 +107,9 @@ class ProjectSalePrice(UUIDPk, TimestampMixin, Base):
     updated_by_person: Mapped[Person | None] = relationship(lazy="joined", foreign_keys=[updated_by_person_id])
 
 
-# manual: registado no Op_PM; onedrive: lido da pasta de proformas da obra (futuro).
-ACTUAL_COST_SOURCES: tuple[str, ...] = ("manual", "onedrive")
+# manual: registado no Op_PM; documento: lido de um PDF carregado (fatura,
+# orçamento, proforma); onedrive: lido da pasta de proformas da obra (futuro).
+ACTUAL_COST_SOURCES: tuple[str, ...] = ("manual", "documento", "onedrive")
 
 
 class ProjectActualCost(UUIDPk, TimestampMixin, Base):
@@ -132,8 +133,17 @@ class ProjectActualCost(UUIDPk, TimestampMixin, Base):
     supplier: Mapped[str] = mapped_column(String(200), nullable=False, default="")
     document_number: Mapped[str] = mapped_column(String(100), nullable=False, default="")
     description: Mapped[str] = mapped_column(Text, nullable=False, default="")
+    # NIF do fornecedor (para reconhecer o fornecedor e sugerir a categoria).
+    supplier_nif: Mapped[str] = mapped_column(String(32), nullable=False, default="")
+    # Valores do documento: total (com IVA, se o tiver), IVA e a % que conta
+    # para esta obra. `amount` = sem IVA × % (o que entra no custo real).
+    gross_amount: Mapped[Decimal | None] = mapped_column(MONEY, nullable=True)
+    vat_amount: Mapped[Decimal | None] = mapped_column(MONEY, nullable=True)
+    share_pct: Mapped[Decimal | None] = mapped_column(Numeric(5, 2), nullable=True)
+    file_name: Mapped[str] = mapped_column(String(255), nullable=False, default="")
     source: Mapped[str] = mapped_column(String(16), nullable=False, default="manual")
-    # Caminho/id do ficheiro de origem (OneDrive); None quando é manual.
+    # Origem: "sha256:<hash>" do PDF carregado, ou caminho/id no OneDrive;
+    # None quando é manual. O mesmo documento não entra duas vezes na obra.
     source_reference: Mapped[str | None] = mapped_column(String(512), nullable=True)
     created_by_person_id: Mapped[uuid.UUID | None] = mapped_column(
         GUID(), ForeignKey("people.id", ondelete="SET NULL", name="fk_project_actual_cost_created_by"), nullable=True

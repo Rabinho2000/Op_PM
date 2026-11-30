@@ -1,16 +1,19 @@
 """Custos de uma obra: esperados por categoria do Financial, preço de venda e
 custos reais (compras/faturas registadas ao longo da obra).
 
-Ver: `cost.view` dentro do âmbito normal de projetos. Editar: `cost.edit_estimate`
-(operações) ou `cost.edit_real` (financeiro). Cada alteração fica no histórico
+Ver: `cost.view` dentro do âmbito normal de projetos. Custo esperado, preço de
+venda e Excel do Financial: `cost.edit_estimate`. Custos reais (à mão ou lidos
+de PDFs de faturas/orçamentos): `cost.edit_real` (inclui o PM nas suas obras). Cada alteração fica no histórico
 da obra como `cost.<categoria>` / `cost.sale_price` (só visível com `cost.view`).
 """
 from __future__ import annotations
 
 import datetime as dt
+import hashlib
 import uuid
 from decimal import ROUND_HALF_UP, Decimal
 
+from sqlalchemy import func
 from sqlalchemy.orm import Session
 
 from app.audit.log import record_project_change
@@ -24,6 +27,8 @@ from app.models.project_costs import (
     ProjectSalePrice,
 )
 from app.schemas.project_costs import (
+    ActualCostDocumentPreview,
+    ActualCostDocumentsImport,
     FinancialExcelCategoryPreview,
     FinancialExcelPreview,
     ProjectActualCostRead,
@@ -32,7 +37,9 @@ from app.schemas.project_costs import (
     ProjectCostsRead,
     ProjectCostsUpdate,
 )
+from app.config import get_settings
 from app.services.financial_excel import FinancialExcelData, parse_financial_excel
+from app.services.invoice_reader import InvoiceReadError, read_invoice
 from app.security.perm import Perm
 from app.security.permissions import AuthContext, PermissionDenied, can_view_project
 from app.services.projects import visible_projects_query
@@ -48,6 +55,14 @@ class InvalidCostCategory(ValueError):
 
 class ActualCostNotFound(LookupError):
     """Custo real inexistente nesta obra."""
+
+
+class DuplicateDocuments(ValueError):
+    """Documentos (PDF) já registados nesta obra."""
+
+    def __init__(self, file_names: list[str]):
+        super().__init__(", ".join(file_names))
+        self.file_names = file_names
 
 
 def can_view_project_costs(ctx: AuthContext, project: Project) -> bool:
@@ -152,6 +167,11 @@ def _actual_read(row: ProjectActualCost) -> ProjectActualCostRead:
         document_number=row.document_number,
         description=row.description,
         source=row.source,
+        supplier_nif=row.supplier_nif,
+        gross_amount=row.gross_amount,
+        vat_amount=row.vat_amount,
+        share_pct=row.share_pct,
+        file_name=row.file_name,
         created_by=row.created_by_person.display_name if row.created_by_person else None,
         created_at=row.created_at,
         updated_at=row.updated_at,
@@ -388,5 +408,141 @@ def delete_actual_cost(
     row = _actual_row(db, project, cost_id)
     _record_actual_change(db, ctx, project, _actual_summary(row), None)
     db.delete(row)
+    db.commit()
+    return _read(db, ctx, project)
+
+
+# ---------------------------------------------------------------- documentos (PDF)
+
+MAX_DOCUMENTS = 20
+
+
+def _own_vat_numbers() -> set[str]:
+    raw = get_settings().company_vat_numbers
+    return {part.strip().upper().removeprefix("PT") for part in raw.split(",") if part.strip()}
+
+
+def _suggest_category(db: Session, supplier_nif: str | None, supplier: str | None) -> str | None:
+    """Categoria do último custo real deste fornecedor (por NIF, senão pelo nome)."""
+    query = db.query(ProjectActualCost.category)
+    if supplier_nif:
+        query = query.filter(ProjectActualCost.supplier_nif == supplier_nif)
+    elif supplier:
+        query = query.filter(func.lower(ProjectActualCost.supplier) == supplier.lower())
+    else:
+        return None
+    row = query.order_by(ProjectActualCost.created_at.desc()).first()
+    return row[0] if row else None
+
+
+def _known_supplier(db: Session, supplier_nif: str | None) -> str | None:
+    if not supplier_nif:
+        return None
+    row = (
+        db.query(ProjectActualCost.supplier)
+        .filter(ProjectActualCost.supplier_nif == supplier_nif, ProjectActualCost.supplier != "")
+        .order_by(ProjectActualCost.created_at.desc())
+        .first()
+    )
+    return row[0] if row else None
+
+
+def preview_actual_cost_documents(
+    db: Session, *, ctx: AuthContext, project_id: uuid.UUID, files: list[tuple[str, bytes]]
+) -> list[ActualCostDocumentPreview]:
+    """Lê os PDFs sem gravar nada."""
+    project = _actual_editable_project(db, ctx, project_id)
+    existing = {
+        ref
+        for (ref,) in db.query(ProjectActualCost.source_reference).filter(
+            ProjectActualCost.project_id == project.id, ProjectActualCost.source_reference.isnot(None)
+        )
+    }
+    own = _own_vat_numbers()
+    previews: list[ActualCostDocumentPreview] = []
+    for file_name, content in files:
+        reference = "sha256:" + hashlib.sha256(content).hexdigest()
+        try:
+            data = read_invoice(content, own_nifs=own)
+        except InvoiceReadError as exc:
+            previews.append(
+                ActualCostDocumentPreview(
+                    file_name=file_name, reference=reference, duplicate=reference in existing, status="erro",
+                    messages=[str(exc)], kind=None, document_date=None, document_number=None, supplier=None,
+                    supplier_nif=None, total=None, vat=None, net=None, total_label=None, vat_excluded=False,
+                    suggested_category=None,
+                )
+            )
+            continue
+        # O nome já registado para este NIF ganha ao lido (o leitor pode falhar o nome).
+        supplier = _known_supplier(db, data.supplier_nif) or data.supplier_name
+        messages = list(data.notes)
+        if reference in existing:
+            messages.insert(0, "Este documento já está registado nesta obra.")
+        previews.append(
+            ActualCostDocumentPreview(
+                file_name=file_name,
+                reference=reference,
+                duplicate=reference in existing,
+                status=data.status,
+                messages=messages,
+                kind=data.kind,
+                document_date=data.document_date,
+                document_number=data.document_number,
+                supplier=supplier,
+                supplier_nif=data.supplier_nif,
+                total=data.total,
+                vat=data.vat,
+                net=data.net,
+                total_label=data.total_label,
+                vat_excluded=data.vat_excluded,
+                suggested_category=_suggest_category(db, data.supplier_nif, supplier),
+            )
+        )
+    return previews
+
+
+def import_actual_cost_documents(
+    db: Session, *, ctx: AuthContext, project_id: uuid.UUID, body: ActualCostDocumentsImport
+) -> ProjectCostsRead:
+    project = _actual_editable_project(db, ctx, project_id)
+    references = [item.reference for item in body.items]
+    duplicated_in_request = {ref for ref in references if references.count(ref) > 1}
+    existing = {
+        ref
+        for (ref,) in db.query(ProjectActualCost.source_reference).filter(
+            ProjectActualCost.project_id == project.id, ProjectActualCost.source_reference.in_(references)
+        )
+    }
+    clashes = [item.file_name or item.reference for item in body.items if item.reference in existing | duplicated_in_request]
+    if clashes:
+        raise DuplicateDocuments(sorted(set(clashes)))
+    for item in body.items:
+        if item.category not in COST_CATEGORIES:
+            raise InvalidCostCategory(item.category)
+        amount = (item.net * item.share_pct / 100).quantize(Decimal("0.01"), rounding=ROUND_HALF_UP)
+        if amount == 0:
+            raise ValueError("O valor a contar não pode ser zero.")
+        row = ProjectActualCost(
+            project_id=project.id,
+            category=item.category,
+            amount=amount,
+            document_date=item.document_date,
+            supplier=item.supplier,
+            supplier_nif=item.supplier_nif.upper().replace(" ", ""),
+            document_number=item.document_number,
+            description=item.description,
+            gross_amount=item.total,
+            vat_amount=item.vat,
+            share_pct=item.share_pct,
+            file_name=item.file_name,
+            source="documento",
+            source_reference=item.reference,
+            created_by_person_id=ctx.person_id,
+            updated_by_person_id=ctx.person_id,
+        )
+        db.add(row)
+        db.flush()
+        _record_actual_change(db, ctx, project, None, _actual_summary(row))
     db.commit()
     return _read(db, ctx, project)

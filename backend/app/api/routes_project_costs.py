@@ -7,12 +7,23 @@ from fastapi import APIRouter, Depends, File, HTTPException, UploadFile
 from sqlalchemy.orm import Session
 
 from app.db import get_db
-from app.schemas.project_costs import FinancialExcelPreview, ProjectActualCostWrite, ProjectCostsRead, ProjectCostsUpdate
+from app.schemas.project_costs import (
+    ActualCostDocumentPreview,
+    ActualCostDocumentsImport,
+    FinancialExcelPreview,
+    ProjectActualCostWrite,
+    ProjectCostsRead,
+    ProjectCostsUpdate,
+)
 from app.security.current_user import get_auth_context
 from app.security.guards import permission_denied_message
 from app.security.permissions import AuthContext
 from app.services.financial_excel import MAX_UPLOAD_BYTES, FinancialExcelError
 from app.services.project_costs import (
+    MAX_DOCUMENTS,
+    DuplicateDocuments,
+    import_actual_cost_documents,
+    preview_actual_cost_documents,
     ActualCostNotFound,
     InvalidCostCategory,
     create_actual_cost,
@@ -171,3 +182,64 @@ def delete_actual_cost_endpoint(
         return delete_actual_cost(db, ctx=ctx, project_id=project_id, cost_id=cost_id)
     except (ProjectCostsNotFound, ActualCostNotFound) as exc:
         raise _actual_errors(exc) from exc
+
+
+# ---------------------------------------------------------------- documentos (PDF)
+
+MAX_DOCUMENTS_BYTES = 25 * 1024 * 1024  # por pedido (o nginx aceita 26 MB em /api/)
+
+
+@router.post(
+    "/{project_id}/costs/documents/preview",
+    response_model=list[ActualCostDocumentPreview],
+    dependencies=_EDIT_DENIED,
+)
+def preview_actual_cost_documents_endpoint(
+    project_id: uuid.UUID,
+    files: list[UploadFile] = File(...),
+    db: Session = Depends(get_db),
+    ctx: AuthContext = Depends(get_auth_context),
+) -> list[ActualCostDocumentPreview]:
+    """Lê faturas/orçamentos/proformas em PDF e devolve os valores, sem gravar."""
+    if len(files) > MAX_DOCUMENTS:
+        raise HTTPException(status_code=422, detail=f"No máximo {MAX_DOCUMENTS} documentos de cada vez.")
+    loaded: list[tuple[str, bytes]] = []
+    total = 0
+    for upload in files:
+        name = (upload.filename or "documento.pdf").rsplit("/", 1)[-1].rsplit("\\", 1)[-1][:255]
+        if not name.lower().endswith(".pdf"):
+            raise HTTPException(status_code=422, detail=f"«{name}» não é um PDF.")
+        content = upload.file.read(MAX_DOCUMENTS_BYTES + 1)
+        total += len(content)
+        if total > MAX_DOCUMENTS_BYTES:
+            raise HTTPException(status_code=413, detail="Os documentos excedem o limite de 25 MB por envio.")
+        loaded.append((name, content))
+    try:
+        return preview_actual_cost_documents(db, ctx=ctx, project_id=project_id, files=loaded)
+    except ProjectCostsNotFound as exc:
+        raise HTTPException(status_code=404, detail=NOT_FOUND) from exc
+
+
+@router.post(
+    "/{project_id}/costs/documents",
+    response_model=ProjectCostsRead,
+    status_code=201,
+    dependencies=_EDIT_DENIED,
+)
+def import_actual_cost_documents_endpoint(
+    project_id: uuid.UUID,
+    body: ActualCostDocumentsImport,
+    db: Session = Depends(get_db),
+    ctx: AuthContext = Depends(get_auth_context),
+) -> ProjectCostsRead:
+    """Regista como custos reais os documentos revistos (sem IVA × %)."""
+    try:
+        return import_actual_cost_documents(db, ctx=ctx, project_id=project_id, body=body)
+    except DuplicateDocuments as exc:
+        raise HTTPException(
+            status_code=409, detail="Já registado nesta obra: " + ", ".join(exc.file_names) + "."
+        ) from exc
+    except (ProjectCostsNotFound, InvalidCostCategory) as exc:
+        raise _actual_errors(exc) from exc
+    except ValueError as exc:
+        raise HTTPException(status_code=422, detail=str(exc)) from exc

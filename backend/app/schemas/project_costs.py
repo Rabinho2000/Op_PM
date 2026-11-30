@@ -31,6 +31,11 @@ class ProjectActualCostRead(BaseModel):
     document_number: str
     description: str
     source: str
+    supplier_nif: str = ""
+    gross_amount: Decimal | None = None
+    vat_amount: Decimal | None = None
+    share_pct: Decimal | None = None
+    file_name: str = ""
     created_by: str | None
     created_at: dt.datetime
     updated_at: dt.datetime
@@ -113,3 +118,63 @@ class ProjectActualCostWrite(BaseModel):
         if value == 0:
             raise ValueError("O valor não pode ser zero.")
         return value
+
+
+# ---------------------------------------------------------------- documentos (PDF)
+
+
+class ActualCostDocumentPreview(BaseModel):
+    """O que se leu de um PDF (fatura/orçamento/proforma), para rever antes de registar."""
+
+    file_name: str
+    reference: str  # "sha256:<hash>": identifica o ficheiro (evita duplicados)
+    duplicate: bool  # já registado nesta obra
+    # ok | verificar | sem_texto | sem_total | erro
+    status: str
+    messages: list[str]
+    kind: str | None
+    document_date: dt.date | None
+    document_number: str | None
+    supplier: str | None
+    supplier_nif: str | None
+    total: Decimal | None
+    vat: Decimal | None
+    net: Decimal | None
+    total_label: str | None
+    vat_excluded: bool
+    # Categoria usada da última vez para este fornecedor (NIF ou nome).
+    suggested_category: str | None
+
+
+Percent = Annotated[Decimal, Field(gt=0, le=100, max_digits=5, decimal_places=2)]
+
+
+class ActualCostDocumentItem(BaseModel):
+    model_config = ConfigDict(extra="forbid", str_strip_whitespace=True)
+
+    reference: str = Field(pattern=r"^sha256:[0-9a-f]{64}$")
+    file_name: str = Field(default="", max_length=255)
+    category: str
+    # Valor sem IVA do documento (negativo numa nota de crédito).
+    net: SignedMoney
+    vat: Money | None = None
+    total: SignedMoney | None = None
+    share_pct: Percent = Decimal("100")
+    document_date: dt.date | None = None
+    supplier: str = Field(default="", max_length=200)
+    supplier_nif: str = Field(default="", max_length=32)
+    document_number: str = Field(default="", max_length=100)
+    description: str = Field(default="", max_length=2000)
+
+    @field_validator("net")
+    @classmethod
+    def _net_not_zero(cls, value: Decimal) -> Decimal:
+        if value == 0:
+            raise ValueError("O valor sem IVA não pode ser zero.")
+        return value
+
+
+class ActualCostDocumentsImport(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    items: list[ActualCostDocumentItem] = Field(min_length=1, max_length=50)

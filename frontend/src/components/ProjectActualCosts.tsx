@@ -8,6 +8,7 @@ import {
   updateActualCost,
 } from "../api/client";
 import { Alert, Card, EmptyState, Modal } from "./ui";
+import ActualCostDocumentsImport from "./ActualCostDocumentsImport";
 import { errorDetail } from "../utils/errors";
 import { eurInputValue, formatEur, parseEurInput } from "../utils/money";
 import { formatDatePt } from "../utils/dates";
@@ -85,9 +86,12 @@ export default function ProjectActualCosts({
       icon="fileText"
       actions={
         costs.can_edit_actual && (
-          <button type="button" className="btn btn--primary btn--sm" onClick={() => { setError(null); setEditing({ id: null, draft: EMPTY }); }}>
-            Adicionar custo real
-          </button>
+          <div className="project-costs__actions">
+            <ActualCostDocumentsImport projectId={projectId} categories={costs.categories} onImported={onChanged} />
+            <button type="button" className="btn btn--primary btn--sm" onClick={() => { setError(null); setEditing({ id: null, draft: EMPTY }); }}>
+              Adicionar custo real
+            </button>
+          </div>
         )
       }
     >
@@ -116,7 +120,14 @@ export default function ProjectActualCosts({
                 <tr key={cost.id}>
                   <td>{cost.document_date ? formatDatePt(cost.document_date) : "—"}</td>
                   <td>{cost.supplier || "—"}</td>
-                  <td>{cost.document_number || "—"}</td>
+                  <td>
+                    {cost.document_number || "—"}
+                    {cost.source === "documento" && (
+                      <span className="project-actual-costs__doc" title={cost.file_name || undefined}>
+                        PDF{cost.share_pct && Number(cost.share_pct) !== 100 ? ` · ${Number(cost.share_pct).toLocaleString("pt-PT")} %` : ""}
+                      </span>
+                    )}
+                  </td>
                   <td>{cost.category_label}</td>
                   <td className="project-actual-costs__description">{cost.description || "—"}</td>
                   <td className={`num${Number(cost.amount) < 0 ? " text-danger" : ""}`}>{formatEur(cost.amount)}</td>

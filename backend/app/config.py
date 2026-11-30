@@ -59,6 +59,9 @@ class Settings(BaseSettings):
     # desenvolve define APP_ENV=local explicitamente (ver backend/.env.example).
     app_env: Environment = Field(alias="APP_ENV")
     app_name: str = Field(default="Op_PM API", alias="APP_NAME")
+    # NIF(s) da própria empresa, separados por vírgulas: na leitura de faturas
+    # de fornecedores, o NIF do cliente (nós) nunca é tomado pelo do fornecedor.
+    company_vat_numbers: str = Field(default="515346306", alias="COMPANY_VAT_NUMBERS")
     secret_key: str = Field(
         default=DEFAULT_DEV_SECRET_KEY,
         alias="SECRET_KEY",

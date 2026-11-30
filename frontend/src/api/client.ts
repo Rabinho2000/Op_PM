@@ -481,7 +481,13 @@ export interface ProjectActualCost {
   supplier: string;
   document_number: string;
   description: string;
+  // "manual" | "documento" (PDF carregado) | "onedrive"
   source: string;
+  supplier_nif?: string;
+  gross_amount?: string | null;
+  vat_amount?: string | null;
+  share_pct?: string | null;
+  file_name?: string;
   created_by: string | null;
   created_at: string;
   updated_at: string;
@@ -533,6 +539,47 @@ export const previewFinancialExcel = (id: string, file: File) =>
   apiUpload<FinancialExcelPreview>(`/api/projects/${id}/costs/financial-excel/preview`, excelForm(file));
 export const importFinancialExcel = (id: string, file: File) =>
   apiUpload<ProjectCosts>(`/api/projects/${id}/costs/financial-excel`, excelForm(file));
+// Faturas/orçamentos/proformas em PDF: lê sem gravar; depois regista os revistos.
+export interface ActualCostDocumentPreview {
+  file_name: string;
+  reference: string;
+  duplicate: boolean;
+  // ok | verificar | sem_texto | sem_total | erro
+  status: string;
+  messages: string[];
+  kind: string | null;
+  document_date: string | null;
+  document_number: string | null;
+  supplier: string | null;
+  supplier_nif: string | null;
+  total: string | null;
+  vat: string | null;
+  net: string | null;
+  total_label: string | null;
+  vat_excluded: boolean;
+  suggested_category: string | null;
+}
+export interface ActualCostDocumentItem {
+  reference: string;
+  file_name: string;
+  category: string;
+  net: string;
+  vat: string | null;
+  total: string | null;
+  share_pct: string;
+  document_date: string | null;
+  supplier: string;
+  supplier_nif: string;
+  document_number: string;
+  description: string;
+}
+export const previewActualCostDocuments = (id: string, files: File[]) => {
+  const form = new FormData();
+  files.forEach((file) => form.append("files", file));
+  return apiUpload<ActualCostDocumentPreview[]>(`/api/projects/${id}/costs/documents/preview`, form);
+};
+export const importActualCostDocuments = (id: string, items: ActualCostDocumentItem[]) =>
+  apiPost<ProjectCosts>(`/api/projects/${id}/costs/documents`, { items });
 export const createActualCost = (id: string, body: ProjectActualCostWrite) =>
   apiPost<ProjectCosts>(`/api/projects/${id}/costs/actual`, body);
 export const updateActualCost = (id: string, costId: string, body: ProjectActualCostWrite) =>
