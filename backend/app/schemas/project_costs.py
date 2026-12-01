@@ -212,6 +212,8 @@ class PaymentTermsUpdate(BaseModel):
     adjudicacao_pct: Annotated[Decimal, Field(ge=0, le=100, max_digits=5, decimal_places=2)]
     entrada_obra_pct: Annotated[Decimal, Field(ge=0, le=100, max_digits=5, decimal_places=2)]
     fim_obra_pct: Annotated[Decimal, Field(ge=0, le=100, max_digits=5, decimal_places=2)]
+    # 5.º marco, só em alguns contratos («30 dias após a entrega da Obra»).
+    pos_entrega_pct: Annotated[Decimal, Field(ge=0, le=100, max_digits=5, decimal_places=2)] = Decimal("0")
     certificado_final_pct: Annotated[Decimal, Field(ge=0, le=100, max_digits=5, decimal_places=2)]
     # «contrato»: % lidas do PDF do contrato (revistas por quem grava).
     source: Literal["manual", "contrato"] = "manual"
@@ -221,7 +223,7 @@ class PaymentTermsUpdate(BaseModel):
 
     @model_validator(mode="after")
     def _sums_to_100(self) -> PaymentTermsUpdate:
-        total = self.adjudicacao_pct + self.entrada_obra_pct + self.fim_obra_pct + self.certificado_final_pct
+        total = self.adjudicacao_pct + self.entrada_obra_pct + self.fim_obra_pct + self.pos_entrega_pct + self.certificado_final_pct
         if total != 100:
             raise ValueError(f"As percentagens têm de somar 100 % (somam {total} %).")
         return self
@@ -243,7 +245,7 @@ class ContractTermsPreview(BaseModel):
     status: str
     price: Decimal | None
     current_sale_price: Decimal | None
-    # % por marco (adjudicacao, entrada_obra, fim_obra, certificado_final).
+    # % por marco (adjudicacao, entrada_obra, fim_obra, pos_entrega, certificado_final).
     milestones: dict[str, Decimal]
     parcels: list[ContractParcelRead]
     messages: list[str]

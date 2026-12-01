@@ -10,8 +10,8 @@ parcelas por alíneas, por exemplo:
     d) 10% com o pedido de inspeção e de certificado de exploração, …
 
 Cada parcela é associada a um marco da app (Adjudicação, Entrada de Obra, Fim
-de Obra, Certificado final). Uma parcela «N dias após a entrega da Obra» é
-somada a Fim de Obra, com aviso. O resultado é sempre revisto por quem grava.
+de Obra, 30 dias após entrega, Certificado final). Uma parcela «N dias após a
+entrega da Obra» vai para o marco «30 dias após entrega» (aviso se N ≠ 30). O resultado é sempre revisto por quem grava.
 PDFs digitalizados (sem texto) não são lidos: preenche-se à mão.
 """
 from __future__ import annotations
@@ -20,7 +20,7 @@ import re
 from dataclasses import dataclass, field
 from decimal import Decimal, InvalidOperation
 
-from app.models.project_payments import PAYMENT_MILESTONE_LABELS, PAYMENT_MILESTONES
+from app.models.project_payments import PAYMENT_MILESTONE_LABELS, PAYMENT_MILESTONES, POST_DELIVERY_DAYS
 from app.services.invoice_reader import InvoiceReadError, label, parse_number, pdf_lines
 
 STATUS_OK = "ok"
@@ -44,7 +44,7 @@ RULES: tuple[tuple[str, re.Pattern[str]], ...] = (
     ("entrada_obra", re.compile(r"\b(inicio d[ao]s? (obra|trabalhos)|entrada em obra|arranque|consignac|mobilizac|chegada d[oe]s? (material|equipamento))")),
     ("fim_obra", re.compile(r"\b(rececao provisoria|conclusao d[ao]s? (obra|trabalhos)|fim d[ao]s? (obra|trabalhos)|entrega d[ao] obra|entrada em funcionamento|ligacao a rede)")),
 )
-DEFERRED = re.compile(r"\b\d+(?: [a-z]+)? dias (?:uteis )?(?:apos|depois)")
+DEFERRED = re.compile(r"\b(\d+)(?: [a-z]+)? dias (?:uteis )?(?:apos|depois d[ae]) (?:a |o )?(?:entrega|rececao provisoria|conclusao)")
 
 
 @dataclass
@@ -119,10 +119,14 @@ def _parcels(clause: str) -> list[ContractParcel]:
         normalized = label(item)
         code = _milestone(normalized)
         note = None
-        if code is None and DEFERRED.search(normalized) and re.search(r"\b(entrega|rececao|conclusao)", normalized):
-            code = "fim_obra"
-        if code == "fim_obra" and DEFERRED.search(normalized):
-            note = f"{item.split(',')[0].strip()[:90]}: somado a Fim de Obra."
+        deferred = DEFERRED.search(normalized)
+        # «15% decorridos 30 dias após a entrega da Obra»: o 5.º marco. Não
+        # confundir com «com a receção provisória …, no prazo de 10 dias».
+        if deferred and code in (None, "fim_obra"):
+            code = "pos_entrega"
+            days = int(deferred.group(1))
+            if days != POST_DELIVERY_DAYS:
+                note = f"{days} dias após a entrega: a app fatura este marco {POST_DELIVERY_DAYS} dias depois da entrega."
         parcels.append(ContractParcel(letter=mark.group(1), pct=value, text=item[:300], milestone=code, note=note))
     return parcels
 

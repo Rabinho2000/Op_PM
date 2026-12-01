@@ -27,7 +27,12 @@ from app.models.project_costs import (
     ProjectPaymentTerms,
     ProjectSalePrice,
 )
-from app.models.project_payments import PAYMENT_MILESTONE_LABELS, PAYMENT_MILESTONES, ProjectPaymentMilestone
+from app.models.project_payments import (
+    OPTIONAL_PAYMENT_MILESTONES,
+    PAYMENT_MILESTONE_LABELS,
+    PAYMENT_MILESTONES,
+    ProjectPaymentMilestone,
+)
 from app.schemas.project_costs import (
     ContractParcelRead,
     ContractTermsPreview,
@@ -180,6 +185,8 @@ def _payment_terms_read(
     for code in PAYMENT_MILESTONES:
         pct = terms.percent_of(code)
         state = states.get(code) if states is not None else None
+        if code in OPTIONAL_PAYMENT_MILESTONES and not pct and not (state and (state.invoiced or state.received)):
+            continue
         milestones.append(
             PaymentTermMilestoneRead(
                 code=code,

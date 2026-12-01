@@ -351,6 +351,8 @@ export interface Project {
   payments?: ProjectPayments | null;
   // Fatura emitida por marco (mesma visibilidade de `payments`); recebido implica emitida.
   payment_invoices?: ProjectPayments | null;
+  // Marcos desta obra, por ordem («30 dias após entrega» só com % no contrato).
+  payment_milestones?: PaymentMilestoneCode[] | null;
   // Caixas de etapas-chave: true/false = etapa do processo feita ou não; null = sem etapa correspondente.
   process_checkpoints?: Partial<Record<ProcessCheckpointKey, boolean | null>> | null;
   can_update_process?: boolean;
@@ -361,8 +363,9 @@ export interface Project {
   can_edit_licensing_data?: boolean;
 }
 
-export type PaymentMilestoneCode = "adjudicacao" | "entrada_obra" | "fim_obra" | "certificado_final";
-export type ProjectPayments = Record<PaymentMilestoneCode, boolean>;
+export type PaymentMilestoneCode = "adjudicacao" | "entrada_obra" | "fim_obra" | "pos_entrega" | "certificado_final";
+// `pos_entrega` (5.º marco) é opcional: só existe nas obras com essa parcela.
+export type ProjectPayments = Record<Exclude<PaymentMilestoneCode, "pos_entrega">, boolean> & { pos_entrega?: boolean };
 
 export interface ProjectPaymentMilestone {
   milestone: PaymentMilestoneCode;
@@ -533,6 +536,7 @@ export interface PaymentTermsUpdate {
   adjudicacao_pct: string;
   entrada_obra_pct: string;
   fim_obra_pct: string;
+  pos_entrega_pct?: string;
   certificado_final_pct: string;
   source?: "manual" | "contrato";
   file_name?: string;

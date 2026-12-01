@@ -101,6 +101,8 @@ class ProjectRead(BaseModel):
     payments: dict[str, bool] | None = None
     # Fatura emitida por marco (mesmas chaves e visibilidade de `payments`).
     payment_invoices: dict[str, bool] | None = None
+    # Marcos desta obra, por ordem (o 5.º, «30 dias após entrega», só com % no contrato).
+    payment_milestones: list[str] | None = None
     # Caixas de etapas-chave (process_checkpoints): True/False = etapa feita ou não;
     # None = a caixa não tem etapa correspondente no processo carregado.
     process_checkpoints: dict[str, bool | None] | None = None

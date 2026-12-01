@@ -8,15 +8,18 @@ from __future__ import annotations
 import datetime as dt
 import uuid
 from collections.abc import Sequence
-from dataclasses import dataclass
+from dataclasses import dataclass, field, replace
 
-from sqlalchemy import and_, case, func
+from sqlalchemy import and_, case, func, or_
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
 from app.audit.log import record_project_change
 from app.models.project import Project
+from app.models.project_costs import ProjectPaymentTerms
 from app.models.project_payments import (
+    BASE_PAYMENT_MILESTONES,
+    OPTIONAL_PAYMENT_MILESTONES,
     PAYMENT_MILESTONES,
     PAYMENT_MILESTONE_LABELS,
     ProjectPaymentMilestone,
@@ -47,6 +50,8 @@ class PaymentSummary:
 
     received: dict[str, bool]
     invoiced: dict[str, bool]
+    # Marcos que esta obra tem (os opcionais só com % no contrato ou já usados).
+    milestones: list[str] = field(default_factory=lambda: list(BASE_PAYMENT_MILESTONES))
 
 
 def empty_payment_summary() -> PaymentSummary:
@@ -54,6 +59,33 @@ def empty_payment_summary() -> PaymentSummary:
         received={code: False for code in PAYMENT_MILESTONES},
         invoiced={code: False for code in PAYMENT_MILESTONES},
     )
+
+
+def optional_milestones_by_project(
+    db: Session, project_ids: Sequence[uuid.UUID], *, include_states: bool = True
+) -> dict[uuid.UUID, set[str]]:
+    """Marcos opcionais de cada obra: com % > 0 no contrato ou com fatura/pagamento já marcado."""
+    result: dict[uuid.UUID, set[str]] = {}
+    ids = list(project_ids)
+    for start in range(0, len(ids), 500):
+        chunk = ids[start : start + 500]
+        for terms in db.query(ProjectPaymentTerms).filter(ProjectPaymentTerms.project_id.in_(chunk)):
+            for code in OPTIONAL_PAYMENT_MILESTONES:
+                if terms.percent_of(code) > 0:
+                    result.setdefault(terms.project_id, set()).add(code)
+        if not include_states:
+            continue
+        for project_id, code in db.query(ProjectPaymentMilestone.project_id, ProjectPaymentMilestone.milestone).filter(
+            ProjectPaymentMilestone.project_id.in_(chunk),
+            ProjectPaymentMilestone.milestone.in_(sorted(OPTIONAL_PAYMENT_MILESTONES)),
+            or_(ProjectPaymentMilestone.invoiced.is_(True), ProjectPaymentMilestone.received.is_(True)),
+        ):
+            result.setdefault(project_id, set()).add(code)
+    return result
+
+
+def milestones_with(optional: set[str]) -> list[str]:
+    return [code for code in PAYMENT_MILESTONES if code not in OPTIONAL_PAYMENT_MILESTONES or code in optional]
 
 
 def _read(row: ProjectPaymentMilestone | None, milestone: str) -> ProjectPaymentMilestoneRead:
@@ -89,7 +121,8 @@ def get_project_payment_milestones(
         .all()
     )
     by_code = {row.milestone: row for row in rows}
-    return [_read(by_code.get(code), code) for code in PAYMENT_MILESTONES]
+    codes = milestones_with(optional_milestones_by_project(db, [project.id]).get(project.id, set()))
+    return [_read(by_code.get(code), code) for code in codes]
 
 
 def payment_summaries_by_project(
@@ -125,11 +158,17 @@ def payment_summaries_by_project(
         .all()
     )
     result = {project_id: empty_payment_summary() for project_id in project_ids}
+    # % do contrato; os estados já marcados vêm da agregação abaixo (uma só consulta).
+    optional = optional_milestones_by_project(db, project_ids, include_states=False)
     for row in rows:
         summary = result[row.project_id]
         for code in PAYMENT_MILESTONES:
             summary.received[code] = bool(getattr(row, f"r_{code}"))
             summary.invoiced[code] = bool(getattr(row, f"i_{code}"))
+            if code in OPTIONAL_PAYMENT_MILESTONES and (summary.received[code] or summary.invoiced[code]):
+                optional.setdefault(row.project_id, set()).add(code)
+    for project_id, codes in optional.items():
+        result[project_id] = replace(result[project_id], milestones=milestones_with(codes))
     return result
 
 

@@ -36,7 +36,8 @@ import { Badge, EmptyState, ErrorState, LoadingState, PageHeader, ProgressBar } 
 import { useToast } from "../components/Toast";
 import { useSession } from "../session/SessionContext";
 import { formatDatePt, relativeDayLabel, todayIsoLisbon } from "../utils/dates";
-import { PAYMENT_MILESTONE_LABELS, PAYMENT_MILESTONE_ORDER, PROJECT_STATUS_TONES } from "../utils/labels";
+import { PAYMENT_MILESTONE_LABELS, PROJECT_STATUS_TONES } from "../utils/labels";
+import { projectMilestones } from "../utils/payments";
 import { lifecycleFromParams, lifecycleToParams, lifecycleView, IN_PROGRESS_LIFECYCLE } from "../utils/projectFilters";
 import { groupProjectsByLifecycle } from "../utils/projectGrouping";
 import {
@@ -439,7 +440,7 @@ function renderProjectCell(
     case "payments":
       return (
         <span className="payment-indicators">
-          {PAYMENT_MILESTONE_ORDER.map((milestone) => {
+          {projectMilestones(project).map((milestone) => {
             const received = project.payments?.[milestone] ?? false;
             const label = PAYMENT_MILESTONE_LABELS[milestone];
             const state = received ? "recebido" : "não recebido";

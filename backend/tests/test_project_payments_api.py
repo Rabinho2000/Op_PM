@@ -9,7 +9,7 @@ from app.models.installer import Installer
 from app.models.installer_access import InstallerAccessMembership
 from app.models.people import Person
 from app.models.project import Project, ProjectHistory
-from app.models.project_payments import PAYMENT_MILESTONES, ProjectPaymentMilestone
+from app.models.project_payments import BASE_PAYMENT_MILESTONES, ProjectPaymentMilestone
 
 BASE_URL = "/api/projects"
 DEMO_PROJECT = "Instalação Sintética de Demonstração"
@@ -103,7 +103,8 @@ def test_payment_read_returns_four_ordered_milestones_without_identity_ids(api_c
     )
     assert response.status_code == 200
     body = response.json()
-    assert [item["milestone"] for item in body] == list(PAYMENT_MILESTONES)
+    # O 5.º marco (30 dias após entrega) só aparece nas obras com essa parcela.
+    assert [item["milestone"] for item in body] == list(BASE_PAYMENT_MILESTONES)
     assert all(item["received"] is False for item in body)
     assert all(item["marked_at"] is None and item["marked_by"] is None for item in body)
     assert all(item["invoiced"] is False and item["invoiced_at"] is None and item["invoiced_by"] is None for item in body)
@@ -258,6 +259,7 @@ def test_project_list_payment_summary_is_one_query_and_hidden_without_permission
         "adjudicacao": False,
         "entrada_obra": False,
         "fim_obra": True,
+        "pos_entrega": False,
         "certificado_final": False,
     }
     assert row["can_edit_payments"] is True
@@ -337,8 +339,10 @@ def test_project_list_exposes_invoice_flags_with_payment_visibility(api_client, 
         "adjudicacao": True,
         "entrada_obra": False,
         "fim_obra": True,
+        "pos_entrega": False,
         "certificado_final": False,
     }
+    assert row["payment_milestones"] == list(BASE_PAYMENT_MILESTONES)
     assert row["payments"]["adjudicacao"] is False and row["payments"]["fim_obra"] is True
 
     detail = api_client.get(f"{BASE_URL}/{project.id}", headers=_headers("chefe.sintetico@example.invalid"))

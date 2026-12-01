@@ -1,10 +1,11 @@
 import { useState } from "react";
 import { PaymentMilestoneCode, Project, setProjectPaymentState } from "../api/client";
 import { Alert, Card } from "./ui";
-import { PAYMENT_MILESTONE_LABELS, PAYMENT_MILESTONE_ORDER } from "../utils/labels";
+import { PAYMENT_MILESTONE_LABELS } from "../utils/labels";
 import { errorDetail } from "../utils/errors";
 import {
   EMPTY_PAYMENTS,
+  projectMilestones,
   NEXT_PAYMENT_STATE,
   PAYMENT_STATE_CHANGE,
   PAYMENT_STATE_LABELS,
@@ -58,7 +59,7 @@ export default function ProjectPaymentsCard({
   return (
     <Card title="Pagamentos" icon="checkCircle">
       <ul className="list">
-        {PAYMENT_MILESTONE_ORDER.map((milestone) => {
+        {projectMilestones(project).map((milestone) => {
           const state = paymentStateOf(received, invoiced, milestone);
           const name = PAYMENT_MILESTONE_LABELS[milestone];
           const label = `${name}: ${PAYMENT_STATE_LABELS[state]}`;

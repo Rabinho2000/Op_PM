@@ -43,12 +43,13 @@ def test_reads_price_and_standard_parcels():
         "adjudicacao": Decimal("20"),
         "entrada_obra": Decimal("30"),
         "fim_obra": Decimal("40"),
+        "pos_entrega": Decimal("0"),
         "certificado_final": Decimal("10"),
     }
     assert [p.letter for p in result.parcels] == ["a", "b", "c", "d"]
 
 
-def test_parcel_after_delivery_goes_to_fim_obra_with_warning():
+def test_parcel_after_delivery_is_the_fifth_milestone():
     parcels = [
         "a) 15% a título de adiantamento, após a Data Efetiva;",
         "b) 25% com o Início da Obra, contra entrega da fatura;",
@@ -57,9 +58,15 @@ def test_parcel_after_delivery_goes_to_fim_obra_with_warning():
         "e) 5% com o pedido de inspeção e de certificado de exploração;",
     ]
     result = read_contract(make_pdf(HEAD + parcels + TAIL))
-    assert result.milestones["fim_obra"] == Decimal("55")
+    assert result.status == "ok", result.messages
+    assert result.milestones["fim_obra"] == Decimal("40")
+    assert result.milestones["pos_entrega"] == Decimal("15")
     assert result.milestones["certificado_final"] == Decimal("5")
-    assert any("somado a Fim de Obra" in m for m in result.messages)
+    assert result.messages == []
+    # Outro prazo: fica no mesmo marco, com aviso.
+    other = read_contract(make_pdf(HEAD + [p.replace("30 (trinta)", "60 (sessenta)") for p in parcels] + TAIL))
+    assert other.milestones["pos_entrega"] == Decimal("15")
+    assert any("60 dias" in m for m in other.messages)
 
 
 def test_unknown_parcel_and_wrong_sum_need_checking():

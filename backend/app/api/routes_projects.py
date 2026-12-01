@@ -224,9 +224,11 @@ def _to_read(
         )
         data.payments = dict(payment_summary.received) if payment_summary else None
         data.payment_invoices = dict(payment_summary.invoiced) if payment_summary else None
+        data.payment_milestones = list(payment_summary.milestones) if payment_summary else None
     else:
         data.payments = None
         data.payment_invoices = None
+        data.payment_milestones = None
     data.can_view_licensing_data = can_view_project_licensing_data(ctx, project)
     data.can_edit_licensing_data = can_edit_project_licensing_data(ctx, project)
     if data.can_view_licensing_data:

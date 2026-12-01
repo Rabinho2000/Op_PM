@@ -5,11 +5,12 @@ import { errorDetail } from "../utils/errors";
 import { formatEur } from "../utils/money";
 import { formatDateTimePt } from "../utils/dates";
 
-const CODES = ["adjudicacao", "entrada_obra", "fim_obra", "certificado_final"] as const;
+const CODES = ["adjudicacao", "entrada_obra", "fim_obra", "pos_entrega", "certificado_final"] as const;
 const LABELS: Record<(typeof CODES)[number], string> = {
   adjudicacao: "Adjudicação",
   entrada_obra: "Entrada de Obra",
   fim_obra: "Fim de Obra",
+  pos_entrega: "30 dias após entrega",
   certificado_final: "Certificado final",
 };
 

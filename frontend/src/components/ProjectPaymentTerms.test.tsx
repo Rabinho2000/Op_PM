@@ -67,6 +67,7 @@ describe("Faturação por marco", () => {
         adjudicacao_pct: "20.00",
         entrada_obra_pct: "50.00",
         fim_obra_pct: "25.00",
+        pos_entrega_pct: "0.00",
         certificado_final_pct: "5.00",
       }),
     );
@@ -88,20 +89,21 @@ describe("Faturação por marco", () => {
       status: "ok",
       price: "123400",
       current_sale_price: "10000.00",
-      milestones: { adjudicacao: "15", entrada_obra: "25", fim_obra: "55", certificado_final: "5" },
+      milestones: { adjudicacao: "15", entrada_obra: "25", fim_obra: "40", pos_entrega: "15", certificado_final: "5" },
       parcels: [
         { letter: "a", pct: "15", text: "15% a título de adiantamento, no prazo", milestone: "adjudicacao", milestone_label: "Adjudicação" },
-        { letter: "d", pct: "15", text: "15% decorridos 30 dias após a entrega da Obra", milestone: "fim_obra", milestone_label: "Fim de Obra" },
+        { letter: "d", pct: "15", text: "15% decorridos 30 dias após a entrega da Obra", milestone: "pos_entrega", milestone_label: "30 dias após entrega" },
       ],
-      messages: ["Parcela d) 15% decorridos 30 dias após a entrega da Obra: somado a Fim de Obra."],
+      messages: ["Parcela d) 60 dias após a entrega: a app fatura este marco 30 dias depois da entrega."],
     });
     api.updatePaymentTerms.mockResolvedValue(WITH_TERMS);
     render(<ProjectPaymentTerms projectId="proj-1" costs={BASE} onChanged={vi.fn()} />);
     const file = new File(["%PDF"], "contrato-sintetico.pdf", { type: "application/pdf" });
     fireEvent.change(screen.getByTestId("contract-input"), { target: { files: [file] } });
-    await waitFor(() => expect(screen.getByLabelText("Fim de Obra (%)")).toHaveValue("55"));
+    await waitFor(() => expect(screen.getByLabelText("30 dias após entrega (%)")).toHaveValue("15"));
+    expect(screen.getByLabelText("Fim de Obra (%)")).toHaveValue("40");
     expect(api.previewContractTerms).toHaveBeenCalledWith("proj-1", file);
-    expect(screen.getByText(/somado a Fim de Obra/)).toBeInTheDocument();
+    expect(screen.getByText(/60 dias após a entrega/)).toBeInTheDocument();
     // Já há preço de venda diferente: não o substitui sem confirmação.
     const price = screen.getByRole("checkbox", { name: /Usar o preço do contrato/ });
     expect(price).not.toBeChecked();
@@ -111,7 +113,8 @@ describe("Faturação por marco", () => {
       expect(api.updatePaymentTerms).toHaveBeenCalledWith("proj-1", {
         adjudicacao_pct: "15.00",
         entrada_obra_pct: "25.00",
-        fim_obra_pct: "55.00",
+        fim_obra_pct: "40.00",
+        pos_entrega_pct: "15.00",
         certificado_final_pct: "5.00",
         source: "contrato",
         file_name: "contrato-sintetico.pdf",

@@ -173,6 +173,8 @@ class ProjectPaymentTerms(UUIDPk, TimestampMixin, Base):
     adjudicacao_pct: Mapped[Decimal] = mapped_column(PERCENT, nullable=False, default=Decimal("0"))
     entrada_obra_pct: Mapped[Decimal] = mapped_column(PERCENT, nullable=False, default=Decimal("0"))
     fim_obra_pct: Mapped[Decimal] = mapped_column(PERCENT, nullable=False, default=Decimal("0"))
+    # Parcela «30 dias após a entrega da Obra» (só alguns contratos).
+    pos_entrega_pct: Mapped[Decimal] = mapped_column(PERCENT, nullable=False, default=Decimal("0"), server_default="0")
     certificado_final_pct: Mapped[Decimal] = mapped_column(PERCENT, nullable=False, default=Decimal("0"))
     source: Mapped[str] = mapped_column(String(16), nullable=False, default="manual")
     # Contrato de onde vieram as % (nome do ficheiro), quando lidas de um PDF.

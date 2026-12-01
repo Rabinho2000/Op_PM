@@ -18,6 +18,7 @@ import { useToast } from "../components/Toast";
 import { errorDetail } from "../utils/errors";
 import {
   EMPTY_PAYMENTS,
+  projectMilestones,
   NEXT_PAYMENT_STATE,
   PAYMENT_STATE_CHANGE,
   PAYMENT_STATE_LABELS,
@@ -25,7 +26,7 @@ import {
   paymentFlags,
 } from "../utils/payments";
 import "./ProjectsClickupView.css";
-import { LIFECYCLE_STATUS_TONES, PAYMENT_MILESTONE_LABELS, PAYMENT_MILESTONE_ORDER } from "../utils/labels";
+import { LIFECYCLE_STATUS_TONES, PAYMENT_MILESTONE_LABELS } from "../utils/labels";
 
 // Controlos rápidos da vista «ClickUp»: estado, PM e marcos de pagamento.
 // Cada um só aparece como editável quando o servidor o autoriza para aquele
@@ -350,6 +351,7 @@ const PAYMENT_PHASE_NAMES: Record<PaymentMilestoneCode, string> = {
   adjudicacao: "Adjudicação",
   entrada_obra: "Entrada em obra",
   fim_obra: "Fim de obra",
+  pos_entrega: "30 dias após entrega",
   certificado_final: "Certificado final",
 };
 
@@ -401,7 +403,7 @@ export function PaymentDots({ project, onChanged }: { project: Project; onChange
 
   return (
     <span className="cu-pay" role={canEdit ? "group" : undefined} aria-label={canEdit ? `Pagamentos de ${project.name}` : undefined}>
-      {PAYMENT_MILESTONE_ORDER.map((milestone) => {
+      {projectMilestones(project).map((milestone) => {
         const state = stateOf(milestone);
         const label = `${PAYMENT_MILESTONE_LABELS[milestone]}: ${PAYMENT_STATE_LABELS[state]}`;
         const className = `cu-pay__dot cu-pay__dot--${state}${busy === milestone ? " cu-pay__dot--busy" : ""}`;
@@ -428,7 +430,7 @@ export function PaymentDots({ project, onChanged }: { project: Project; onChange
         // Etiqueta flutuante (position: fixed, para não ser cortada pela tabela).
         <span className="cu-pay-tip" role="tooltip" style={{ left: tip.left, top: tip.top }}>
           <strong>
-            {PAYMENT_MILESTONE_ORDER.indexOf(tip.milestone) + 1}. {PAYMENT_PHASE_NAMES[tip.milestone]}
+            {projectMilestones(project).indexOf(tip.milestone) + 1}. {PAYMENT_PHASE_NAMES[tip.milestone]}
           </strong>
           <span>{PAYMENT_STATE_LABELS[stateOf(tip.milestone)]}</span>
           {canEdit && <span className="cu-pay-tip__hint">Clique para passar a «{PAYMENT_STATE_LABELS[NEXT_PAYMENT_STATE[stateOf(tip.milestone)]]}»</span>}

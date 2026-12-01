@@ -144,3 +144,71 @@ def test_payment_terms_per_project_override_general_split(api_client, db_session
     items = {i["milestone"]: i for i in api_client.get("/api/billing/forecast", headers=FIN).json()["items"] if i["project_id"] == project_id}
     assert items["adjudicacao"]["amount"] == "2000.00"
     assert items["certificado_final"]["amount"] == "500.00"
+
+
+FIVE = {
+    "adjudicacao_pct": "15",
+    "entrada_obra_pct": "25",
+    "fim_obra_pct": "40",
+    "pos_entrega_pct": "15",
+    "certificado_final_pct": "5",
+}
+
+
+def _forecast(api_client, project_id) -> dict:
+    items = api_client.get("/api/billing/forecast", headers=FIN).json()["items"]
+    return {i["milestone"]: i for i in items if i["project_id"] == project_id}
+
+
+def test_post_delivery_milestone_only_where_the_contract_has_it(api_client, db_session):
+    from app.models.project import ProjectHistory
+
+    plain = _create(api_client, "Obra Sintética Quatro Marcos")
+    five = _create(api_client, "Obra Sintética Cinco Marcos")
+    url = f"/api/projects/{five}/costs"
+    api_client.put(url, json={"sale_price": "10000"}, headers=CHEFE)
+    saved = api_client.put(f"{url}/payment-terms", json=FIVE, headers=FIN)
+    assert saved.status_code == 200, saved.text
+    codes = [m["code"] for m in saved.json()["payment_terms"]["milestones"]]
+    assert codes == ["adjudicacao", "entrada_obra", "fim_obra", "pos_entrega", "certificado_final"]
+
+    rows = {p["id"]: p for p in api_client.get("/api/projects", headers=FIN).json()}
+    assert "pos_entrega" not in rows[plain]["payment_milestones"]
+    assert rows[five]["payment_milestones"][3] == "pos_entrega"
+    assert [m["milestone"] for m in api_client.get(f"/api/projects/{plain}/payments", headers=FIN).json()] == [
+        "adjudicacao", "entrada_obra", "fim_obra", "certificado_final"
+    ]
+    assert "pos_entrega" not in _forecast(api_client, plain)
+
+    # Entregue hoje: Fim de Obra já; 30 dias após entrega previsto para daqui a 30 dias.
+    for status in ("construcao", "entregue_cliente"):
+        _status(api_client, five, status)
+    items = _forecast(api_client, five)
+    assert items["fim_obra"]["state"] == "faturavel"
+    assert items["pos_entrega"]["state"] == "previsto"
+    assert items["pos_entrega"]["date_source"] == "entrega"
+    assert items["pos_entrega"]["date"] == (dt.date.today() + dt.timedelta(days=30)).isoformat()
+    assert items["pos_entrega"]["amount"] == "1500.00"
+    assert "pos_entrega" not in _billing_notes(db_session, five)
+
+    # Passados 31 dias: faturável e o Financeiro é notificado (uma vez).
+    db_session.query(ProjectHistory).filter(
+        ProjectHistory.project_id == five, ProjectHistory.field_name == "lifecycle_status"
+    ).update({"changed_at": dt.datetime.now(dt.UTC) - dt.timedelta(days=31)})
+    db_session.commit()
+    assert _forecast(api_client, five)["pos_entrega"]["state"] == "faturavel"
+    assert _billing_notes(db_session, five).count("pos_entrega") == 1
+    api_client.get("/api/billing/forecast", headers=FIN)
+    assert _billing_notes(db_session, five).count("pos_entrega") == 1
+
+    # Marcar a fatura emitida tira-o da previsão.
+    marked = api_client.put(f"/api/projects/{five}/payments/pos_entrega", json={"invoiced": True}, headers=FIN)
+    assert marked.status_code == 200, marked.text
+    assert "pos_entrega" not in _forecast(api_client, five)
+
+
+def test_post_delivery_milestone_jumping_to_certificate(api_client, db_session):
+    project_id = _create(api_client, "Obra Sintética Certificado Direto")
+    api_client.put(f"/api/projects/{project_id}/costs/payment-terms", json=FIVE, headers=FIN)
+    _status(api_client, project_id, "certificado_final")
+    assert "pos_entrega" in _billing_notes(db_session, project_id)

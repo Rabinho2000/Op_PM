@@ -19,6 +19,8 @@ const MONTH_NAMES = [
 const SOURCE_LABELS: Record<string, string> = {
   inicio_obra: "início da obra",
   fim_obra: "fim da obra",
+  entrega: "entrega + 30 dias",
+  fim_obra_30d: "fim da obra + 30 dias",
   estimativa: "estimativa",
 };
 
@@ -26,6 +28,7 @@ const READY_REASON: Record<string, string> = {
   adjudicacao: "Projeto criado",
   entrada_obra: "Obra em construção",
   fim_obra: "Entregue ao cliente",
+  pos_entrega: "30 dias após a entrega",
   certificado_final: "Certificado final / provisório",
 };
 
@@ -153,6 +156,7 @@ export default function BillingPage() {
             <option value="adjudicacao">Adjudicação</option>
             <option value="entrada_obra">Entrada de Obra</option>
             <option value="fim_obra">Fim de Obra</option>
+            <option value="pos_entrega">30 dias após entrega</option>
             <option value="certificado_final">Certificado final</option>
           </select>
         </label>
@@ -275,7 +279,7 @@ export default function BillingPage() {
           )}
 
           <p className="costs-note">
-            Regras: Adjudicação quando o projeto é criado; Entrada de Obra quando passa a Construção; Fim de Obra quando é entregue ao cliente;
+            Regras: Adjudicação quando o projeto é criado; Entrada de Obra quando passa a Construção; Fim de Obra quando é entregue ao cliente; 30 dias após entrega (só obras com essa parcela no contrato) 30 dias depois de entregue;
             Certificado final com o certificado final, ou com o certificado provisório da DGEG e a obra entregue. A previsão usa o início e o fim
             da obra no calendário; sem certificado provisório, o certificado final é estimado {data.certificate_lag_days} dias depois do fim da obra.
             {" Os valores vêm do preço de venda e da % de cada marco definida no contrato (separador Custos de cada obra)."}

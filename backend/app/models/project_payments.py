@@ -19,13 +19,22 @@ PAYMENT_MILESTONES: tuple[str, ...] = (
     "adjudicacao",
     "entrada_obra",
     "fim_obra",
+    "pos_entrega",
     "certificado_final",
 )
+
+# Marcos que só existem em alguns contratos (ex.: «15 % decorridos 30 dias
+# após a entrega da Obra»): só aparecem nas obras com % definida para eles.
+OPTIONAL_PAYMENT_MILESTONES: frozenset[str] = frozenset({"pos_entrega"})
+BASE_PAYMENT_MILESTONES: tuple[str, ...] = tuple(m for m in PAYMENT_MILESTONES if m not in OPTIONAL_PAYMENT_MILESTONES)
+# Dias depois da entrega ao cliente em que o marco `pos_entrega` pode ser faturado.
+POST_DELIVERY_DAYS = 30
 
 PAYMENT_MILESTONE_LABELS: dict[str, str] = {
     "adjudicacao": "Adjudicação",
     "entrada_obra": "Entrada de Obra",
     "fim_obra": "Fim de Obra",
+    "pos_entrega": "30 dias após entrega",
     "certificado_final": "Certificado final",
 }
 
