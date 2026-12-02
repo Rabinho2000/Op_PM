@@ -7,6 +7,8 @@ import {
   DEFAULT_TASK_TYPE_LABELS,
   deliverProjectMaterial,
   getProject,
+  getProjectCosts,
+  ProjectCosts as ProjectCostsData,
   getProjectCommunicationData,
   getProjectHistory,
   getProjectInstallationData,
@@ -46,6 +48,8 @@ import Icon from "../components/Icon";
 import ProjectDeletionModal from "../components/ProjectDeletionModal";
 import ProjectPrimaryPhoto from "../components/ProjectPrimaryPhoto";
 import ProjectPaymentsCard from "../components/ProjectPaymentsCard";
+import ProjectCosts from "../components/ProjectCosts";
+import { formatEur } from "../utils/money";
 import { LifecycleStatusControl, useLifecycleStatuses } from "../components/LifecycleStatus";
 import { PmPicker, Popover } from "./ProjectsClickupControls";
 import ProjectProcess from "../components/ProjectProcess";
@@ -81,6 +85,7 @@ type TabKey =
   | "seguranca"
   | "tarefas"
   | "inventario"
+  | "custos"
   | "historico"
   | "cliente"
   | "relatorio";
@@ -425,7 +430,7 @@ const INSTALLATION_FIELDS: DataFieldConfig<ProjectInstallationData>[] = [
 ];
 
 function isProjectTab(value: string | null): value is TabKey {
-  return ["resumo", "processo", "cabos", "layout", "instalacao", "licenciamento", "seguranca", "tarefas", "inventario", "historico", "cliente", "relatorio"].includes(value ?? "");
+  return ["resumo", "processo", "cabos", "layout", "instalacao", "licenciamento", "seguranca", "tarefas", "inventario", "custos", "historico", "cliente", "relatorio"].includes(value ?? "");
 }
 
 function isSafeRouteSuffix(value: unknown, prefix: "?" | "#"): value is string {
@@ -505,6 +510,8 @@ export default function ProjectDetail() {
   const [people, setPeople] = useState<Person[]>([]);
   // Erros por secção: uma falha de rede ou um 403 não pode passar por "sem dados".
   const [historyError, setHistoryError] = useState<string | null>(null);
+  const [costs, setCosts] = useState<ProjectCostsData | null>(null);
+  const [costsError, setCostsError] = useState<string | null>(null);
   const [tasksError, setTasksError] = useState<string | null>(null);
   const [peopleError, setPeopleError] = useState<string | null>(null);
   const [installationData, setInstallationData] = useState<ProjectInstallationData | null>(null);
@@ -560,6 +567,7 @@ export default function ProjectDetail() {
   const canEditSurplusContracts = project?.can_edit_surplus_contracts === true;
   const canViewCableDesigns = hasProjectScope && can("cable_design.view");
   const canViewInventory = hasProjectScope && can("inventory.view");
+  const canViewCosts = hasProjectScope && can("cost.view");
   const canOperateInventory =
     can("inventory.allocate_project") ||
     can("inventory.consume_project") ||
@@ -619,6 +627,19 @@ export default function ProjectDetail() {
       .then(setTasks)
       .catch((e) => setTasksError(errorMessage(e)));
   }, [projectId]);
+
+  useEffect(() => {
+    setCosts(null);
+    setCostsError(null);
+    if (!projectId || !canViewCosts) return;
+    let cancelled = false;
+    getProjectCosts(projectId)
+      .then((data) => !cancelled && setCosts(data))
+      .catch((e) => !cancelled && setCostsError(errorMessage(e)));
+    return () => {
+      cancelled = true;
+    };
+  }, [projectId, canViewCosts]);
 
   const loadPeople = useCallback(() => {
     setPeopleError(null);
@@ -786,6 +807,7 @@ export default function ProjectDetail() {
     ...(hasProjectScope ? [{ key: "seguranca" as TabKey, label: "Segurança" }] : []),
     ...(hasProjectScope ? [{ key: "tarefas" as TabKey, label: "Tarefas", count: tasks?.length }] : []),
     ...(canViewInventory ? [{ key: "inventario" as TabKey, label: "Inventário", count: inventoryAttentionCount(inventory) || undefined }] : []),
+    ...(canViewCosts ? [{ key: "custos" as TabKey, label: "Custos" }] : []),
     ...(hasProjectScope ? [{ key: "historico" as TabKey, label: "Histórico", count: history?.length }] : []),
     ...(hasProjectScope ? [{ key: "cliente" as TabKey, label: "Cliente" }] : []),
     ...(hasProjectScope ? [{ key: "relatorio" as TabKey, label: "Relatório semanal" }] : []),
@@ -857,6 +879,21 @@ export default function ProjectDetail() {
             <span className="project-detail-page__meta">Início: {formatDatePt(project.start_date)}</span>
             {project.power_kwp !== null && <span className="project-detail-page__meta">{project.power_kwp.toLocaleString("pt-PT")} kWp</span>}
           </div>
+          {costs && (
+            <div className="small project-detail-page__metadata project-detail-page__costs" aria-label="Custos da obra">
+              <span className="project-detail-page__meta project-detail-page__cost" data-testid="header-expected-cost">
+                <span className="muted">Custo esperado</span> <strong>{formatEur(costs.expected_cost_total)}</strong>
+              </span>
+              <span className="project-detail-page__meta project-detail-page__cost" data-testid="header-sale-price">
+                <span className="muted">Preço de venda</span> <strong>{formatEur(costs.sale_price)}</strong>
+              </span>
+              {costs.actual_cost_total !== null && (
+                <span className="project-detail-page__meta project-detail-page__cost" data-testid="header-actual-cost">
+                  <span className="muted">Custo real</span> <strong>{formatEur(costs.actual_cost_total)}</strong>
+                </span>
+              )}
+            </div>
+          )}
           <div className="steps project-detail-page__steps" aria-label="Checklist padrão">
             {STANDARD_ORDER.map((type) => {
               const task = byType.get(type);
@@ -904,6 +941,9 @@ export default function ProjectDetail() {
 
         {tab === "cabos" && canViewCableDesigns && <ProjectCableDesigns projectId={project.id} />}
         {tab === "layout" && hasProjectScope && <ProjectPvLayouts projectId={project.id} />}
+        {tab === "custos" && canViewCosts && (
+          <ProjectCosts projectId={project.id} projectName={project.name} costs={costs} error={costsError} onChanged={setCosts} />
+        )}
 
         {tab === "resumo" && (
           <div className="project-summary">
@@ -940,10 +980,7 @@ export default function ProjectDetail() {
             </Card>
             {hasProjectScope && <WorkPlanCard project={project} onChanged={setProject} />}
             {project.payments != null && (
-              <ProjectPaymentsCard
-                project={project}
-                onPaymentsChanged={(payments) => setProject((current) => current ? { ...current, payments } : current)}
-              />
+              <ProjectPaymentsCard project={project} onProjectChanged={setProject} />
             )}
           </div>
           <div className="project-summary__bottom">

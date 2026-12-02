@@ -11,6 +11,7 @@ from fastapi import APIRouter, Depends, HTTPException, Query
 from sqlalchemy.orm import Session
 
 from app.db import get_db
+from app.services.billing import notify_billing_ready
 from app.models.people import Person
 from app.schemas.project_data import (
     ProjectCommunicationDataRead,
@@ -119,6 +120,10 @@ def update_licensing_data_endpoint(
         raise HTTPException(status_code=403, detail="Sem permissão para editar dados de licenciamento.")
     changes = body.model_dump(exclude_unset=True)
     data = upsert_licensing_data(db, project_id=project_id, changes=changes, changed_by_person_id=ctx.person_id)
+    if changes.get("provisional_certificate_date") is not None:
+        # Certificado provisório com a obra entregue: o certificado final pode ser faturado.
+        if notify_billing_ready(db, project):
+            db.commit()
     return _licensing_read(data)
 
 

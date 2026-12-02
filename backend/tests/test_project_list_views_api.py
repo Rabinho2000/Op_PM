@@ -7,7 +7,7 @@ from sqlalchemy import text
 
 DEFAULT_CONFIG = {
     "columns": [
-        "project", "pm", "lifecycle", "power_kwp", "visita_tecnica", "projeto_eletrotecnico", "fps", "dgeg",
+        "project", "pm", "lifecycle", "power_kwp", "visita_tecnica", "projeto_eletrotecnico", "fps", "dgeg", "dgeg_provisorio",
         "installer", "payments", "progress", "next_task", "overdue", "warnings",
     ],
     "sort_by": "name",

@@ -496,7 +496,7 @@ describe("ProjectsList (filtros)", () => {
     expect(headings()).toEqual(["Nome", "Próxima tarefa", "Progresso", "Atrasadas", "Avisos"]);
     fireEvent.click(screen.getByRole("button", { name: "Restaurar colunas padrão" }));
     expect(headings()).toEqual([
-      "Nome", "PM", "kWp", "Visita técnica", "P.E.", "FPS", "Registo DGEG", "Instalador", "Progresso", "Próxima tarefa", "Atrasadas", "Avisos",
+      "Nome", "PM", "kWp", "Visita técnica", "P.E.", "FPS", "Registo DGEG", "Cert. provisório", "Instalador", "Progresso", "Próxima tarefa", "Atrasadas", "Avisos",
     ]);
     fireEvent.keyDown(document, { key: "Escape" });
     expect(screen.queryByRole("dialog", { name: "Personalizar lista" })).not.toBeInTheDocument();

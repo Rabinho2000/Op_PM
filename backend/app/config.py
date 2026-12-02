@@ -59,6 +59,15 @@ class Settings(BaseSettings):
     # desenvolve define APP_ENV=local explicitamente (ver backend/.env.example).
     app_env: Environment = Field(alias="APP_ENV")
     app_name: str = Field(default="Op_PM API", alias="APP_NAME")
+    # NIF(s) da própria empresa, separados por vírgulas: na leitura de faturas
+    # de fornecedores, o NIF do cliente (nós) nunca é tomado pelo do fornecedor.
+    company_vat_numbers: str = Field(default="515346306", alias="COMPANY_VAT_NUMBERS")
+    # Faturação (app/services/billing.py): % do preço de venda por marco, ex.
+    # "adjudicacao=30,entrada_obra=40,fim_obra=20,certificado_final=10".
+    # Vazio: a previsão mostra datas mas não valores.
+    payment_milestone_split: str = Field(default="", alias="PAYMENT_MILESTONE_SPLIT")
+    # Sem certificado provisório: dias depois do fim da obra para estimar o certificado final.
+    billing_certificate_lag_days: int = Field(default=60, ge=0, le=730, alias="BILLING_CERTIFICATE_LAG_DAYS")
     secret_key: str = Field(
         default=DEFAULT_DEV_SECRET_KEY,
         alias="SECRET_KEY",

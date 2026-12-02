@@ -351,14 +351,21 @@ export interface Project {
   payments?: ProjectPayments | null;
   // Fatura emitida por marco (mesma visibilidade de `payments`); recebido implica emitida.
   payment_invoices?: ProjectPayments | null;
+  // Marcos desta obra, por ordem («30 dias após entrega» só com % no contrato).
+  payment_milestones?: PaymentMilestoneCode[] | null;
   // Caixas de etapas-chave: true/false = etapa do processo feita ou não; null = sem etapa correspondente.
   process_checkpoints?: Partial<Record<ProcessCheckpointKey, boolean | null>> | null;
   can_update_process?: boolean;
   can_edit_payments?: boolean;
+  // Certificado provisório da DGEG (Dados de licenciamento); null sem data ou sem acesso.
+  provisional_certificate_date?: string | null;
+  can_view_licensing_data?: boolean;
+  can_edit_licensing_data?: boolean;
 }
 
-export type PaymentMilestoneCode = "adjudicacao" | "entrada_obra" | "fim_obra" | "certificado_final";
-export type ProjectPayments = Record<PaymentMilestoneCode, boolean>;
+export type PaymentMilestoneCode = "adjudicacao" | "entrada_obra" | "fim_obra" | "pos_entrega" | "certificado_final";
+// `pos_entrega` (5.º marco) é opcional: só existe nas obras com essa parcela.
+export type ProjectPayments = Record<Exclude<PaymentMilestoneCode, "pos_entrega">, boolean> & { pos_entrega?: boolean };
 
 export interface ProjectPaymentMilestone {
   milestone: PaymentMilestoneCode;
@@ -461,6 +468,242 @@ export const setProjectPaymentState = (
   milestone: PaymentMilestoneCode,
   change: { invoiced?: boolean; received?: boolean },
 ) => apiPut<ProjectPaymentMilestone>(`/api/projects/${id}/payments/${milestone}`, change);
+// Custos esperados por categoria do Financial e preço de venda (`cost.view`).
+// Valores monetários chegam como texto decimal ("1234.50").
+export interface ProjectCostCategory {
+  code: string;
+  label: string;
+  amount: string | null;
+  // "manual" | "financial" (Excel do Financial); null sem valor.
+  source: string | null;
+  // Soma dos custos reais desta categoria (null se nenhum).
+  actual_amount: string | null;
+}
+export interface ProjectActualCost {
+  id: string;
+  category: string;
+  category_label: string;
+  amount: string;
+  document_date: string | null;
+  supplier: string;
+  document_number: string;
+  description: string;
+  // "manual" | "documento" (PDF carregado) | "onedrive"
+  source: string;
+  supplier_nif?: string;
+  gross_amount?: string | null;
+  vat_amount?: string | null;
+  share_pct?: string | null;
+  file_name?: string;
+  created_by: string | null;
+  created_at: string;
+  updated_at: string;
+}
+export interface ProjectActualCostWrite {
+  category: string;
+  amount: string;
+  document_date: string | null;
+  supplier: string;
+  document_number: string;
+  description: string;
+}
+export interface ProjectCosts {
+  currency: string;
+  categories: ProjectCostCategory[];
+  expected_cost_total: string | null;
+  sale_price: string | null;
+  sale_price_source: string | null;
+  expected_margin: string | null;
+  expected_margin_pct: string | null;
+  updated_at: string | null;
+  updated_by: string | null;
+  can_edit: boolean;
+  can_edit_actual: boolean;
+  actual_costs: ProjectActualCost[];
+  actual_cost_total: string | null;
+  // % do preço de venda por marco (contrato); null sem % definidas.
+  payment_terms?: PaymentTerms | null;
+}
+export interface PaymentTerms {
+  milestones: { code: PaymentMilestoneCode; label: string; pct: string; amount: string | null; invoiced: boolean | null; received: boolean | null }[];
+  total_pct: string;
+  source: string;
+  file_name: string;
+  updated_at: string | null;
+  updated_by: string | null;
+}
+export interface PaymentTermsUpdate {
+  adjudicacao_pct: string;
+  entrada_obra_pct: string;
+  fim_obra_pct: string;
+  pos_entrega_pct?: string;
+  certificado_final_pct: string;
+  source?: "manual" | "contrato";
+  file_name?: string;
+  // Atualiza também o preço de venda (ex.: o preço do contrato).
+  sale_price?: string | null;
+}
+export interface ContractTermsPreview {
+  file_name: string;
+  status: "ok" | "verificar" | "sem_texto" | "sem_clausula";
+  price: string | null;
+  current_sale_price: string | null;
+  milestones: Partial<Record<PaymentMilestoneCode, string>>;
+  parcels: { letter: string; pct: string; text: string; milestone: PaymentMilestoneCode | null; milestone_label: string | null }[];
+  messages: string[];
+}
+export interface ProjectCostsUpdate {
+  categories?: Record<string, string | null>;
+  sale_price?: string | null;
+}
+export interface FinancialExcelPreview {
+  file_name: string;
+  client_name: string | null;
+  categories: { code: string; label: string; amount: string | null; current: string | null }[];
+  expected_cost_total: string;
+  file_total: string | null;
+  sale_price: string | null;
+  current_sale_price: string | null;
+  warnings: string[];
+}
+const excelForm = (file: File) => {
+  const form = new FormData();
+  form.append("file", file);
+  return form;
+};
+// Lê o Excel do Financial sem gravar; depois `importFinancialExcel` grava.
+export const previewFinancialExcel = (id: string, file: File) =>
+  apiUpload<FinancialExcelPreview>(`/api/projects/${id}/costs/financial-excel/preview`, excelForm(file));
+export const importFinancialExcel = (id: string, file: File) =>
+  apiUpload<ProjectCosts>(`/api/projects/${id}/costs/financial-excel`, excelForm(file));
+// Faturas/orçamentos/proformas em PDF: lê sem gravar; depois regista os revistos.
+export interface ActualCostDocumentPreview {
+  file_name: string;
+  reference: string;
+  duplicate: boolean;
+  // ok | verificar | sem_texto | sem_total | erro
+  status: string;
+  messages: string[];
+  kind: string | null;
+  document_date: string | null;
+  document_number: string | null;
+  supplier: string | null;
+  supplier_nif: string | null;
+  total: string | null;
+  vat: string | null;
+  net: string | null;
+  total_label: string | null;
+  vat_excluded: boolean;
+  suggested_category: string | null;
+}
+export interface ActualCostDocumentItem {
+  reference: string;
+  file_name: string;
+  category: string;
+  net: string;
+  vat: string | null;
+  total: string | null;
+  share_pct: string;
+  document_date: string | null;
+  supplier: string;
+  supplier_nif: string;
+  document_number: string;
+  description: string;
+}
+export const previewActualCostDocuments = (id: string, files: File[]) => {
+  const form = new FormData();
+  files.forEach((file) => form.append("files", file));
+  return apiUpload<ActualCostDocumentPreview[]>(`/api/projects/${id}/costs/documents/preview`, form);
+};
+export const importActualCostDocuments = (id: string, items: ActualCostDocumentItem[]) =>
+  apiPost<ProjectCosts>(`/api/projects/${id}/costs/documents`, { items });
+export const createActualCost = (id: string, body: ProjectActualCostWrite) =>
+  apiPost<ProjectCosts>(`/api/projects/${id}/costs/actual`, body);
+export const updateActualCost = (id: string, costId: string, body: ProjectActualCostWrite) =>
+  apiPut<ProjectCosts>(`/api/projects/${id}/costs/actual/${costId}`, body);
+export const deleteActualCost = (id: string, costId: string) =>
+  apiDelete<ProjectCosts>(`/api/projects/${id}/costs/actual/${costId}`);
+// Faturação: marcos por faturar (já faturáveis e previsão pelo calendário de obras).
+export interface BillingForecastItem {
+  project_id: string;
+  project_name: string;
+  client_name: string | null;
+  pm_name: string | null;
+  lifecycle_status: string | null;
+  lifecycle_label: string | null;
+  milestone: PaymentMilestoneCode;
+  milestone_label: string;
+  // faturavel | previsto | sem_data
+  state: string;
+  date: string | null;
+  // estado | criacao | inicio_obra | fim_obra | estimativa
+  date_source: string | null;
+  amount: string | null;
+}
+export interface BillingForecast {
+  items: BillingForecastItem[];
+  split: Record<string, string>;
+  has_amounts: boolean;
+  certificate_lag_days: number;
+}
+export const getBillingForecast = () => apiGet<BillingForecast>("/api/billing/forecast");
+export const getProjectCosts = (id: string) => apiGet<ProjectCosts>(`/api/projects/${id}/costs`);
+
+// Página Custos: todas as obras visíveis (`cost.view`). O período filtra só os custos reais.
+export interface CostsOverviewTotals {
+  projects_count: number;
+  projects_with_costs: number;
+  sale_price: string;
+  expected_cost: string;
+  expected_margin: string | null;
+  expected_margin_pct: string | null;
+  actual_cost: string;
+  actual_documents: number;
+  actual_cost_all_time: string;
+}
+export interface CostsOverviewProject {
+  id: string;
+  name: string;
+  client_name: string | null;
+  pm_name: string | null;
+  lifecycle_status: string | null;
+  lifecycle_label: string | null;
+  sale_price: string | null;
+  expected_cost: string | null;
+  expected_margin: string | null;
+  expected_margin_pct: string | null;
+  actual_cost: string;
+  actual_cost_all_time: string;
+  spent_pct: string | null;
+  current_margin: string | null;
+  last_cost_date: string | null;
+}
+export interface CostsOverview {
+  currency: string;
+  date_from: string | null;
+  date_to: string | null;
+  totals: CostsOverviewTotals;
+  categories: { code: string; label: string; expected: string; actual: string }[];
+  months: { month: string; actual: string; documents: number }[];
+  years: { year: number; actual: string; documents: number }[];
+  projects: CostsOverviewProject[];
+}
+export const getCostsOverview = (period: { date_from?: string; date_to?: string } = {}) => {
+  const params = new URLSearchParams();
+  if (period.date_from) params.set("date_from", period.date_from);
+  if (period.date_to) params.set("date_to", period.date_to);
+  const query = params.toString();
+  return apiGet<CostsOverview>(`/api/costs/overview${query ? `?${query}` : ""}`);
+};
+export const previewContractTerms = (id: string, file: File) => {
+  const form = new FormData();
+  form.append("file", file);
+  return apiUpload<ContractTermsPreview>(`/api/projects/${id}/costs/payment-terms/contract`, form);
+};
+export const updatePaymentTerms = (id: string, body: PaymentTermsUpdate) =>
+  apiPut<ProjectCosts>(`/api/projects/${id}/costs/payment-terms`, body);
+export const updateProjectCosts = (id: string, changes: ProjectCostsUpdate) =>
+  apiPut<ProjectCosts>(`/api/projects/${id}/costs`, changes);
 export async function getProjectPhotoBlob(id: string): Promise<Blob> {
   const res = await fetch(`${API_BASE_URL}/api/projects/${id}/photo`, { headers: await authHeaders() });
   if (!res.ok) {

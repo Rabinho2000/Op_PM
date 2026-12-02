@@ -4773,3 +4773,222 @@ a.cell-title:hover {
     justify-content: center;
   }
 }
+
+/* Pagamentos da obra: círculo + marco + estado (mesmos círculos da lista). */
+.payment-row {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+.payment-row > .cu-pay__dot {
+  flex: none;
+}
+.payment-row__text {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+}
+.payment-row__state {
+  display: block;
+  color: var(--text-muted);
+}
+.payment-row__state--invoiced {
+  color: var(--warning);
+}
+.payment-row__state--received {
+  color: var(--success);
+}
+.payment-legend {
+  margin: 10px 0 0;
+}
+
+/* Custos do projeto. */
+.cost-summary {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(160px, 1fr));
+  gap: 12px;
+  margin: 0 0 12px;
+}
+.cost-summary > div {
+  padding: 10px 12px;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+}
+.cost-summary dt {
+  font-size: 0.78rem;
+  color: var(--text-muted);
+}
+.cost-summary dd {
+  margin: 2px 0 0;
+  font-size: 1.15rem;
+  font-weight: 650;
+  font-variant-numeric: tabular-nums;
+}
+.cost-summary__pct {
+  margin-left: 8px;
+  font-size: 0.85rem;
+  font-weight: 500;
+  color: var(--text-muted);
+}
+.project-costs__actions {
+  display: flex;
+  gap: 8px;
+}
+.project-costs__note {
+  margin: 0 0 10px;
+}
+.project-costs__sale {
+  max-width: 280px;
+}
+.project-costs__table .num {
+  text-align: right;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+.project-costs__table tbody th,
+.project-costs__table tfoot th {
+  font-weight: 500;
+  text-align: left;
+  text-transform: none;
+  letter-spacing: normal;
+  background: transparent;
+  color: var(--text);
+  font-size: 0.9rem;
+}
+.project-costs__label {
+  display: block;
+}
+.project-costs__code {
+  display: block;
+  font-size: 0.72rem;
+  color: var(--text-muted);
+  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+}
+.project-costs__table tfoot th,
+.project-costs__table tfoot td {
+  font-weight: 700 !important;
+  border-top: 2px solid var(--border-strong);
+}
+.project-costs__input {
+  width: 140px;
+  text-align: right;
+}
+.project-costs__manual {
+  margin-left: 6px;
+  padding: 1px 6px;
+  border-radius: 999px;
+  font-size: 0.7rem;
+  color: var(--text-muted);
+  border: 1px solid var(--border);
+}
+.project-costs__table tr.is-changed td:last-child {
+  font-weight: 700;
+  color: var(--brand, var(--success));
+}
+.project-costs-page {
+  display: grid;
+  gap: 16px;
+}
+.project-actual-costs td {
+  vertical-align: top;
+}
+.project-actual-costs__description {
+  max-width: 320px;
+  white-space: pre-wrap;
+}
+.project-actual-costs__actions {
+  white-space: nowrap;
+  text-align: right;
+}
+
+/* Custos reais lidos de PDFs (faturas/orçamentos). */
+.project-actual-costs__doc {
+  display: block;
+  font-size: 0.72rem;
+  color: var(--text-muted);
+}
+.doc-import {
+  list-style: none;
+  margin: 12px 0 0;
+  padding: 0;
+  display: grid;
+  gap: 12px;
+}
+.doc-import__item {
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  padding: 12px;
+}
+.doc-import__item.is-off {
+  background: var(--surface-2);
+}
+.doc-import__item.is-off .doc-import__fields {
+  opacity: 0.6;
+}
+.doc-import__head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+.doc-import__include {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+  min-height: 32px;
+}
+.doc-import__file {
+  font-weight: 600;
+  overflow-wrap: anywhere;
+}
+.doc-import__hint {
+  margin: 4px 0 0;
+}
+.doc-import__fields {
+  display: grid;
+  grid-template-columns: repeat(5, minmax(0, 1fr));
+  gap: 8px 12px;
+  margin-top: 10px;
+}
+.doc-import__wide {
+  grid-column: span 2;
+}
+@media (max-width: 720px) {
+  .doc-import__fields {
+    grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+  }
+}
+.doc-import__applied {
+  margin: 8px 0 0;
+  font-weight: 600;
+}
+.doc-import__sum {
+  margin-right: auto;
+}
+
+/* Faturação por marco (contrato). */
+.payment-terms__actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+.payment-terms__parcels {
+  margin: 0.25rem 0 0.5rem;
+  padding-left: 1.1rem;
+}
+.payment-terms__price {
+  display: block;
+  margin-top: 0.5rem;
+}
+.payment-terms__fields {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 8px 12px;
+}
+@media (max-width: 720px) {
+  .payment-terms__fields {
+    grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+  }
+}

@@ -11,11 +11,22 @@ import {
   Project,
   setProjectPaymentState,
   updateProject,
+  updateProjectLicensingData,
 } from "../api/client";
+import { formatDatePt } from "../utils/dates";
 import { useToast } from "../components/Toast";
 import { errorDetail } from "../utils/errors";
+import {
+  EMPTY_PAYMENTS,
+  projectMilestones,
+  NEXT_PAYMENT_STATE,
+  PAYMENT_STATE_CHANGE,
+  PAYMENT_STATE_LABELS,
+  PaymentState,
+  paymentFlags,
+} from "../utils/payments";
 import "./ProjectsClickupView.css";
-import { LIFECYCLE_STATUS_TONES, PAYMENT_MILESTONE_LABELS, PAYMENT_MILESTONE_ORDER } from "../utils/labels";
+import { LIFECYCLE_STATUS_TONES, PAYMENT_MILESTONE_LABELS } from "../utils/labels";
 
 // Controlos rápidos da vista «ClickUp»: estado, PM e marcos de pagamento.
 // Cada um só aparece como editável quando o servidor o autoriza para aquele
@@ -333,41 +344,14 @@ export function PmPicker({
 }
 
 // --- Pagamentos -----------------------------------------------------------
-// Cada ponto tem três estados, percorridos com cliques sucessivos:
-// por emitir → fatura emitida → pagamento recebido → por emitir.
-
-const EMPTY_PAYMENTS: Record<PaymentMilestoneCode, boolean> = {
-  adjudicacao: false,
-  entrada_obra: false,
-  fim_obra: false,
-  certificado_final: false,
-};
-
-type PaymentState = "none" | "invoiced" | "received";
-
-const PAYMENT_STATE_LABELS: Record<PaymentState, string> = {
-  none: "fatura por emitir",
-  invoiced: "fatura emitida",
-  received: "pagamento recebido",
-};
-
-const NEXT_PAYMENT_STATE: Record<PaymentState, PaymentState> = { none: "invoiced", invoiced: "received", received: "none" };
-
-const PAYMENT_STATE_CHANGE: Record<PaymentState, { invoiced?: boolean; received?: boolean }> = {
-  invoiced: { invoiced: true },
-  received: { received: true },
-  none: { invoiced: false },
-};
-
-function paymentFlags(state: PaymentState): { invoiced: boolean; received: boolean } {
-  return { invoiced: state !== "none", received: state === "received" };
-}
+// Estados e ciclo de cliques em utils/payments.ts.
 
 // Nomes das fases de pagamento na etiqueta flutuante (por ordem).
 const PAYMENT_PHASE_NAMES: Record<PaymentMilestoneCode, string> = {
   adjudicacao: "Adjudicação",
   entrada_obra: "Entrada em obra",
   fim_obra: "Fim de obra",
+  pos_entrega: "30 dias após entrega",
   certificado_final: "Certificado final",
 };
 
@@ -419,7 +403,7 @@ export function PaymentDots({ project, onChanged }: { project: Project; onChange
 
   return (
     <span className="cu-pay" role={canEdit ? "group" : undefined} aria-label={canEdit ? `Pagamentos de ${project.name}` : undefined}>
-      {PAYMENT_MILESTONE_ORDER.map((milestone) => {
+      {projectMilestones(project).map((milestone) => {
         const state = stateOf(milestone);
         const label = `${PAYMENT_MILESTONE_LABELS[milestone]}: ${PAYMENT_STATE_LABELS[state]}`;
         const className = `cu-pay__dot cu-pay__dot--${state}${busy === milestone ? " cu-pay__dot--busy" : ""}`;
@@ -446,7 +430,7 @@ export function PaymentDots({ project, onChanged }: { project: Project; onChange
         // Etiqueta flutuante (position: fixed, para não ser cortada pela tabela).
         <span className="cu-pay-tip" role="tooltip" style={{ left: tip.left, top: tip.top }}>
           <strong>
-            {PAYMENT_MILESTONE_ORDER.indexOf(tip.milestone) + 1}. {PAYMENT_PHASE_NAMES[tip.milestone]}
+            {projectMilestones(project).indexOf(tip.milestone) + 1}. {PAYMENT_PHASE_NAMES[tip.milestone]}
           </strong>
           <span>{PAYMENT_STATE_LABELS[stateOf(tip.milestone)]}</span>
           {canEdit && <span className="cu-pay-tip__hint">Clique para passar a «{PAYMENT_STATE_LABELS[NEXT_PAYMENT_STATE[stateOf(tip.milestone)]]}»</span>}
@@ -508,6 +492,51 @@ export function CheckpointBox({
           : `${checkpoint.label}${checkpoint.stage_title ? ` (etapa «${checkpoint.stage_title}»)` : ""}`
       }
       checked={value === true}
+      disabled={!canEdit || busy}
+      onChange={(event) => void toggle(event.target.checked)}
+    />
+  );
+}
+
+// Certificado provisório da DGEG: a caixa espelha a data em Dados de
+// licenciamento (marcar = data de hoje; desmarcar = apaga a data). Com a
+// obra entregue ao cliente, o Financeiro é avisado de que pode faturar o
+// certificado final.
+function todayIso(): string {
+  const now = new Date();
+  return `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, "0")}-${String(now.getDate()).padStart(2, "0")}`;
+}
+
+export function ProvisionalCertificateBox({ project, onChanged }: { project: Project; onChanged: (project: Project) => void }) {
+  const { notify } = useToast();
+  const [busy, setBusy] = useState(false);
+  const value = project.provisional_certificate_date ?? null;
+  const canEdit = project.can_edit_licensing_data === true;
+
+  async function toggle(next: boolean) {
+    if (busy) return;
+    const date = next ? todayIso() : null;
+    if (!next && !window.confirm(`Apagar a data do certificado provisório (${formatDatePt(value)}) de «${project.name}»?`)) return;
+    setBusy(true);
+    onChanged({ ...project, provisional_certificate_date: date });
+    try {
+      const data = await updateProjectLicensingData(project.id, { provisional_certificate_date: date });
+      onChanged({ ...project, provisional_certificate_date: data.provisional_certificate_date ?? null });
+    } catch (reason) {
+      onChanged({ ...project, provisional_certificate_date: value });
+      notify(errorDetail(reason, "Não foi possível atualizar o certificado provisório."), "error");
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  return (
+    <input
+      type="checkbox"
+      className="cu-check-box"
+      aria-label={`Certificado provisório DGEG — ${project.name}`}
+      title={value ? `Certificado provisório DGEG: ${formatDatePt(value)}` : "Certificado provisório DGEG: sem data"}
+      checked={value !== null}
       disabled={!canEdit || busy}
       onChange={(event) => void toggle(event.target.checked)}
     />

@@ -13,6 +13,7 @@ export type ProjectListColumn =
   | "projeto_eletrotecnico"
   | "fps"
   | "dgeg"
+  | "dgeg_provisorio"
   | "installer"
   | "start_date"
   | "power_kwp"

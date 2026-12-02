@@ -25,6 +25,9 @@ python-multipart>=0.0.12,<1.0
 # Leitura do Excel de licenciamento (app/cli/import_licensing.py) — nunca
 # escreve, só lê (`read_only=True` em app/services/imports_licensing.py).
 openpyxl>=3.1,<4.0
+# Leitura de faturas/orçamentos de fornecedores em PDF (só texto; nunca
+# executa nada do PDF) — app/services/invoice_reader.py.
+pypdf>=6.1,<8.0
 # Assistente Claude (app/services/assistant.py): SDK oficial da Anthropic.
 anthropic>=2.14,<3.0
 # Conector MCP (app/mcp_server.py): servidor MCP e proxy OAuth para o Entra ID.

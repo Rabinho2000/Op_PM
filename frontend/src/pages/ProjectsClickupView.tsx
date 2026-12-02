@@ -4,7 +4,7 @@ import type { Installer, LifecycleStatus, Person, ProcessCheckpoint, ProcessChec
 import type { ProjectListColumn, ProjectListConfig } from "../api/projectListViews";
 import type { ProjectLifecycleGroup } from "../utils/projectGrouping";
 import { PROJECT_LIST_COLUMN_LABELS } from "../utils/projectListConfig";
-import { Avatar, CheckpointBox, InstallerPicker, PaymentDots, PmPicker, StatusDot, toneOf } from "./ProjectsClickupControls";
+import { Avatar, CheckpointBox, InstallerPicker, PaymentDots, PmPicker, ProvisionalCertificateBox, StatusDot, toneOf } from "./ProjectsClickupControls";
 import "./ProjectsClickupView.css";
 
 // Vista experimental «ClickUp»: a mesma lista (filtros, ordenação, colunas e
@@ -23,6 +23,7 @@ const SHORT_LABELS: Partial<Record<ProjectListColumn, string>> = {
   projeto_eletrotecnico: "P.E.",
   fps: "FPS",
   dgeg: "Registo DGEG",
+  dgeg_provisorio: "Cert. provisório",
   installer: "Instalador",
   contact: "Contacto",
 };
@@ -157,6 +158,8 @@ export default function ProjectsClickupView({
         const checkpoint = checkpointByKey.get(column as ProcessCheckpointKey);
         return checkpoint ? <CheckpointBox project={project} checkpoint={checkpoint} onChanged={onProjectChanged} /> : <Empty />;
       }
+      case "dgeg_provisorio":
+        return project.can_view_licensing_data ? <ProvisionalCertificateBox project={project} onChanged={onProjectChanged} /> : <Empty />;
       case "client":
       case "address":
       case "notes": {

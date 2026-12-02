@@ -14,6 +14,7 @@ from sqlalchemy.orm import Session
 from app.db import get_db
 from app.models.people import Person
 from app.models.project import Project, ProjectHistory, ProjectTeamAssignment
+from app.models.project_data import ProjectLicensingData
 from app.schemas.installers import (
     TeamAssignmentCreate,
     TeamAssignmentRead,
@@ -40,6 +41,8 @@ from app.security.permissions import (
     can_edit_project,
     can_view_project,
     can_view_project_payments,
+    can_view_project_licensing_data,
+    can_edit_project_licensing_data,
     can_plan_project_work,
     can_edit_project_payments,
     can_update_process,
@@ -138,6 +141,19 @@ def _redact_foreign_pm_project(data: ProjectRead) -> None:
 
 _COMPUTE = object()  # "calcular só para este projeto" (por oposição a `None` = sem catálogo)
 _PAYMENTS_COMPUTE = object()
+_LICENSING_COMPUTE = object()
+
+
+def provisional_certificates(db: Session, project_ids: list[uuid.UUID]) -> dict[uuid.UUID, dt.date | None]:
+    """Data do certificado provisório por projeto (uma query para a lista)."""
+    result: dict[uuid.UUID, dt.date | None] = {}
+    for start in range(0, len(project_ids), 500):
+        chunk = project_ids[start : start + 500]
+        for pid, value in db.query(
+            ProjectLicensingData.project_id, ProjectLicensingData.provisional_certificate_date
+        ).filter(ProjectLicensingData.project_id.in_(chunk)):
+            result[pid] = value
+    return result
 
 
 def _to_read(
@@ -148,6 +164,7 @@ def _to_read(
     payment_summaries: dict[uuid.UUID, PaymentSummary] | None | object = _PAYMENTS_COMPUTE,
     checkpoint_states: dict[uuid.UUID, dict[str, bool | None]] | None = None,
     *,
+    provisional_dates: dict[uuid.UUID, dt.date | None] | object = _LICENSING_COMPUTE,
     include_payments: bool = True,
 ) -> ProjectRead:
     """`process_percents`: percentagem do processo de vários projetos, já calculada (a listagem
@@ -207,9 +224,20 @@ def _to_read(
         )
         data.payments = dict(payment_summary.received) if payment_summary else None
         data.payment_invoices = dict(payment_summary.invoiced) if payment_summary else None
+        data.payment_milestones = list(payment_summary.milestones) if payment_summary else None
     else:
         data.payments = None
         data.payment_invoices = None
+        data.payment_milestones = None
+    data.can_view_licensing_data = can_view_project_licensing_data(ctx, project)
+    data.can_edit_licensing_data = can_edit_project_licensing_data(ctx, project)
+    if data.can_view_licensing_data:
+        dates = (
+            provisional_certificates(db, [project.id])
+            if provisional_dates is _LICENSING_COMPUTE
+            else cast(dict[uuid.UUID, dt.date | None], provisional_dates)
+        )
+        data.provisional_certificate_date = dates.get(project.id)
     data.installer_name = project.installer.name if project.installer else None
     data.installer_team_name = project.installer_team.name if project.installer_team else None
     data.installer_team_leader_name = project.installer_team.leader_name if project.installer_team else None
@@ -297,7 +325,8 @@ def list_projects_endpoint(
         else None
     )
     checkpoints = checkpoint_states_by_project(db, [p.id for p in projects])
-    result = [_to_read(db, p, ctx, percents, payments, checkpoints) for p in projects]
+    provisional = provisional_certificates(db, [p.id for p in projects])
+    result = [_to_read(db, p, ctx, percents, payments, checkpoints, provisional_dates=provisional) for p in projects]
     # Estado derivado da checklist e dos estados finais do ciclo de vida
     # (compute_project_task_summary), por isso o filtro aplica-se depois do
     # cálculo — nunca uma segunda regra.
@@ -680,6 +709,8 @@ def get_project_history_endpoint(
     result: list[ProjectHistoryRead] = []
     for entry in entries:
         if entry.field_name.startswith("payment.") and not ctx.has_permission(Perm.PAYMENT_VIEW):
+            continue
+        if entry.field_name.startswith("cost.") and not ctx.has_permission(Perm.COST_VIEW):
             continue
         data = ProjectHistoryRead.model_validate(entry)
         if entry.changed_by_person_id:

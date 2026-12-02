@@ -45,7 +45,7 @@ PERMISSIONS: dict[str, str] = {
     "project.change_status": "Alterar o estado do ciclo de vida dos projetos visíveis (todos, ou só os próprios como PM)",
     "cost.view": "Ver custos e margens",
     "cost.edit_estimate": "Editar custo estimado/orçamentado",
-    "cost.edit_real": "Editar/importar custo real (normalmente espelhado do Financial)",
+    "cost.edit_real": "Registar custos reais (compras/faturas) das obras visíveis",
     "payment.view": "Ver marcos de pagamento dos projetos visíveis",
     "payment.edit": "Marcar marcos de pagamento recebidos nos projetos visíveis",
     "inventory.view": "Ver stock e movimentos",
@@ -152,6 +152,7 @@ ROLE_PERMISSIONS: dict[str, list[str]] = {
         "payment.view",
         "cost.view",
         "cost.edit_estimate",
+        "cost.edit_real",
         "inventory.view",
         "inventory.edit",
         "material_request.create",
@@ -225,6 +226,8 @@ ROLE_PERMISSIONS: dict[str, list[str]] = {
         "project.edit_own_progress",
         "project.change_status",
         "cost.view",
+        # Custos reais das suas obras (compras/faturas), sem mexer no esperado.
+        "cost.edit_real",
         "inventory.view",
         "material_request.create",
         # Decisão de negócio (28/11/2026): os PMs tratam o pedido de material do
@@ -286,7 +289,8 @@ ROLE_PERMISSIONS: dict[str, list[str]] = {
     ROLE_COMERCIAL: [
         "client_report.view",
         "project.view_all",
-        "cost.view",
+        # Custos e preço de venda das obras: só Administrador, Chefe de
+        # Operações, PM e Financeiro (decisão de 30/11/2026).
         "document.view",
         "task.view_all",
         "absence.view_own",
@@ -309,6 +313,7 @@ ROLE_PERMISSIONS: dict[str, list[str]] = {
         "payment.view",
         "payment.edit",
         "cost.view",
+        "cost.edit_estimate",
         "cost.edit_real",
         "document.view",
         "task.view_all",

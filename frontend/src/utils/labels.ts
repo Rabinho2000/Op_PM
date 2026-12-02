@@ -45,6 +45,7 @@ export const PAYMENT_MILESTONE_ORDER: PaymentMilestoneCode[] = [
   "adjudicacao",
   "entrada_obra",
   "fim_obra",
+  "pos_entrega",
   "certificado_final",
 ];
 
@@ -52,6 +53,7 @@ export const PAYMENT_MILESTONE_LABELS: Record<PaymentMilestoneCode, string> = {
   adjudicacao: "Adjudicação",
   entrada_obra: "Entrada de Obra",
   fim_obra: "Fim de Obra",
+  pos_entrega: "30 dias após entrega",
   certificado_final: "Certificado final",
 };
 
@@ -59,6 +61,7 @@ export const PAYMENT_MILESTONE_ABBREVIATIONS: Record<PaymentMilestoneCode, strin
   adjudicacao: "FT Adj",
   entrada_obra: "EO",
   fim_obra: "FO",
+  pos_entrega: "30d",
   certificado_final: "Ct",
 };
 
@@ -96,6 +99,7 @@ export const PROJECT_FIELD_LABELS: Record<string, string> = {
   "payment.adjudicacao": "Pagamento recebido — Adjudicação",
   "payment.entrada_obra": "Pagamento recebido — Entrada de Obra",
   "payment.fim_obra": "Pagamento recebido — Fim de Obra",
+  "payment.pos_entrega": "Pagamento recebido — 30 dias após entrega",
   "payment.certificado_final": "Pagamento recebido — Certificado final",
   notes: "Notas",
   is_active: "Ativo",

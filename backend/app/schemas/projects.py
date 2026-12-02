@@ -101,11 +101,18 @@ class ProjectRead(BaseModel):
     payments: dict[str, bool] | None = None
     # Fatura emitida por marco (mesmas chaves e visibilidade de `payments`).
     payment_invoices: dict[str, bool] | None = None
+    # Marcos desta obra, por ordem (o 5.º, «30 dias após entrega», só com % no contrato).
+    payment_milestones: list[str] | None = None
     # Caixas de etapas-chave (process_checkpoints): True/False = etapa feita ou não;
     # None = a caixa não tem etapa correspondente no processo carregado.
     process_checkpoints: dict[str, bool | None] | None = None
     can_update_process: bool = False
     can_edit_payments: bool = False
+    # Certificado provisório da DGEG (Dados de licenciamento): caixa na lista.
+    # None também quando quem pede não vê os dados de licenciamento.
+    provisional_certificate_date: dt.date | None = None
+    can_view_licensing_data: bool = False
+    can_edit_licensing_data: bool = False
     installer_name: str | None = None
     installer_team_name: str | None = None
     installer_team_leader_name: str | None = None
