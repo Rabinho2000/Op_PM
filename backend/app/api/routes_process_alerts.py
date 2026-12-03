@@ -71,9 +71,10 @@ def list_notifications_endpoint(
     db: Session = Depends(get_db),
     ctx: AuthContext = Depends(get_auth_context),
 ) -> NotificationListRead:
-    if ctx.has_permission(Perm.PAYMENT_EDIT):
-        maybe_notify_due_billing(db)
     try:
+        service.require_alert_permission(ctx)
+        if ctx.has_permission(Perm.PAYMENT_VIEW) and ctx.has_permission(Perm.PAYMENT_EDIT):
+            maybe_notify_due_billing(db)
         page = service.list_notifications(db, ctx, unread_only=unread_only, limit=limit, offset=offset)
     except service.ProcessAlertError as exc:
         raise _raise(exc)
@@ -89,9 +90,10 @@ def list_notifications_endpoint(
 def unread_count_endpoint(
     db: Session = Depends(get_db), ctx: AuthContext = Depends(get_auth_context)
 ) -> UnreadCountRead:
-    if ctx.has_permission(Perm.PAYMENT_EDIT):
-        maybe_notify_due_billing(db)
     try:
+        service.require_alert_permission(ctx)
+        if ctx.has_permission(Perm.PAYMENT_VIEW) and ctx.has_permission(Perm.PAYMENT_EDIT):
+            maybe_notify_due_billing(db)
         return UnreadCountRead(unread=service.unread_count(db, ctx))
     except service.ProcessAlertError as exc:
         raise _raise(exc)

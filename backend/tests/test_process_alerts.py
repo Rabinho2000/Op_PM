@@ -1,12 +1,13 @@
 """Alarmes de etapas do processo: subscrições, gatilho por etapa, notificações in-app."""
 from __future__ import annotations
 
+import datetime as dt
 import uuid
 from pathlib import Path
 
 import sqlalchemy as sa
 
-from app.models.identity import Role, User, UserRole
+from app.models.identity import Permission, Role, RolePermission, User, UserRole
 from app.models.notification import Notification
 from app.models.people import Person
 from app.models.process_alerts import ProcessStageSubscription
@@ -143,6 +144,73 @@ def test_user_without_alert_permission_is_forbidden(db_session, api_client):
     user = _user(db_session, "sem.alertas.sintetico@example.invalid", [])
     assert api_client.get("/api/me/process-alerts/subscriptions", headers=_h(user.email)).status_code == 403
     assert api_client.get("/api/me/notifications", headers=_h(user.email)).status_code == 403
+
+
+def test_billing_sweep_requires_alert_access_and_both_payment_permissions(db_session, api_client, monkeypatch):
+    from app.models.project import ProjectHistory
+    from app.services import billing
+
+    # A obra fica elegível para o marco pós-entrega por prazo.
+    created = api_client.post(
+        "/api/projects",
+        json={"name": "Obra Sintética Sweep Alertas", "lifecycle_status": "preparacao"},
+        headers=_h(ADMIN),
+    )
+    assert created.status_code == 201, created.text
+    project_id = created.json()["id"]
+    terms = {
+        "adjudicacao_pct": "15",
+        "entrada_obra_pct": "25",
+        "fim_obra_pct": "40",
+        "pos_entrega_pct": "15",
+        "certificado_final_pct": "5",
+    }
+    assert api_client.put(
+        f"/api/projects/{project_id}/costs/payment-terms", json=terms,
+        headers=_h("financeiro.sintetico@example.invalid"),
+    ).status_code == 200
+    for status in ("construcao", "entregue_cliente"):
+        assert api_client.patch(
+            f"/api/projects/{project_id}/status", json={"lifecycle_status": status, "note": ""},
+            headers=_h(CHEFE),
+        ).status_code == 200
+    db_session.query(ProjectHistory).filter(
+        ProjectHistory.project_id == project_id, ProjectHistory.field_name == "lifecycle_status"
+    ).update({"changed_at": dt.datetime.now(dt.UTC) - dt.timedelta(days=31)})
+    db_session.commit()
+
+    # Role sintético com payment.edit, mas sem process_alert.use nem payment.view.
+    role = Role(code="billing_edit_only_sintetico", name="Billing edit only sintético")
+    db_session.add(role)
+    db_session.flush()
+    payment_edit = db_session.query(Permission).filter_by(code="payment.edit").one()
+    db_session.add(RolePermission(role_id=role.id, permission_id=payment_edit.id))
+    user = _user(db_session, "billing.edit.only.sintetico@example.invalid", [role.code])
+    db_session.commit()
+
+    def post_delivery_count() -> int:
+        return db_session.query(Notification).filter(
+            Notification.kind == "billing_ready",
+            Notification.project_id == project_id,
+            Notification.related_entity_type == "payment_milestone:pos_entrega",
+        ).count()
+
+    assert post_delivery_count() == 0
+    for path in ("/api/me/notifications", "/api/me/notifications/unread-count"):
+        monkeypatch.setattr(billing, "_last_sweep", None)
+        denied = api_client.get(path, headers=_h(user.email))
+        assert denied.status_code == 403
+        assert post_delivery_count() == 0
+
+    # Financeiro tem process_alert.use, payment.view e payment.edit.
+    monkeypatch.setattr(billing, "_last_sweep", None)
+    finance = "financeiro.sintetico@example.invalid"
+    listed = api_client.get("/api/me/notifications", headers=_h(finance))
+    assert listed.status_code == 200, listed.text
+    assert post_delivery_count() == 1
+    counted = api_client.get("/api/me/notifications/unread-count", headers=_h(finance))
+    assert counted.status_code == 200, counted.text
+    assert post_delivery_count() == 1
 
 
 # --- gatilho ----------------------------------------------------------------------------

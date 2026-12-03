@@ -212,3 +212,34 @@ def test_post_delivery_milestone_jumping_to_certificate(api_client, db_session):
     api_client.put(f"/api/projects/{project_id}/costs/payment-terms", json=FIVE, headers=FIN)
     _status(api_client, project_id, "certificado_final")
     assert "pos_entrega" in _billing_notes(db_session, project_id)
+
+
+def test_forecast_checks_permission_before_creating_due_notifications(api_client, db_session):
+    from app.models.project import ProjectHistory
+
+    project_id = _create(api_client, "Obra Sintética Permissões Faturação")
+    api_client.put(f"/api/projects/{project_id}/costs/payment-terms", json=FIVE, headers=FIN)
+    _status(api_client, project_id, "construcao")
+    _status(api_client, project_id, "entregue_cliente")
+    db_session.query(ProjectHistory).filter(
+        ProjectHistory.project_id == project_id, ProjectHistory.field_name == "lifecycle_status"
+    ).update({"changed_at": dt.datetime.now(dt.UTC) - dt.timedelta(days=31)})
+    db_session.commit()
+
+    notifications_before = db_session.query(Notification).filter(
+        Notification.kind == "billing_ready", Notification.project_id == project_id
+    ).count()
+    denied = api_client.get("/api/billing/forecast", headers=COM)
+    assert denied.status_code == 403
+    assert denied.json()["detail"] == "Sem permissão para ver a faturação."
+    assert db_session.query(Notification).filter(
+        Notification.kind == "billing_ready", Notification.project_id == project_id
+    ).count() == notifications_before
+    assert "pos_entrega" not in _billing_notes(db_session, project_id)
+
+    allowed = api_client.get("/api/billing/forecast", headers=FIN)
+    assert allowed.status_code == 200, allowed.text
+    assert db_session.query(Notification).filter(
+        Notification.kind == "billing_ready", Notification.project_id == project_id
+    ).count() > notifications_before
+    assert _billing_notes(db_session, project_id).count("pos_entrega") == 1

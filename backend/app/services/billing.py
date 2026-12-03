@@ -287,9 +287,14 @@ def _expected(
     return None, None
 
 
+def require_billing_forecast_access(ctx: AuthContext) -> None:
+    """Exige a permissão necessária para consultar a previsão de faturação."""
+    ctx.require(Perm.PAYMENT_VIEW)
+
+
 def billing_forecast(db: Session, *, ctx: AuthContext) -> list[ForecastItem]:
     """Marcos por faturar das obras visíveis: os que já podem ser faturados e a previsão dos restantes."""
-    ctx.require(Perm.PAYMENT_VIEW)
+    require_billing_forecast_access(ctx)
     from app.services.projects import visible_projects_query
 
     projects = [

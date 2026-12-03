@@ -13,7 +13,12 @@ from app.db import get_db
 from app.security.current_user import get_auth_context
 from app.security.guards import permission_denied_message
 from app.security.permissions import AuthContext
-from app.services.billing import billing_forecast, milestone_split, notify_due_billing
+from app.services.billing import (
+    billing_forecast,
+    milestone_split,
+    notify_due_billing,
+    require_billing_forecast_access,
+)
 from app.config import get_settings
 
 router = APIRouter(prefix="/api/billing", tags=["billing"])
@@ -51,6 +56,7 @@ class BillingForecastRead(BaseModel):
 def billing_forecast_endpoint(
     db: Session = Depends(get_db), ctx: AuthContext = Depends(get_auth_context)
 ) -> BillingForecastRead:
+    require_billing_forecast_access(ctx)
     # Marcos que ficaram faturáveis só com o tempo (30 dias após entrega).
     notify_due_billing(db)
     items = billing_forecast(db, ctx=ctx)
