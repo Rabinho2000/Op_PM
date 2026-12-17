@@ -2416,6 +2416,7 @@ export interface FieldImportRecord {
     project?: Record<string, unknown>;
     installation?: Record<string, unknown>;
     licensing?: Record<string, unknown>;
+    import?: Record<string, unknown>;
   };
   conflicts: FieldImportConflict[];
 }
@@ -2445,7 +2446,7 @@ export const resolveImportConflict = (conflictId: string, resolution: "use_new" 
   apiPost<FieldImportConflict>(`/api/imports/conflicts/${conflictId}/resolve`, { resolution });
 
 export const applyNotesImport = (batchId: string, targetProjectId?: string) =>
-  apiPost<{ project_id: string; project_name: string; created_new_project: boolean }>("/api/imports/notes/apply", {
+  apiPost<{ project_id: string; project_name: string; created_new_project: boolean; warnings: string[] }>("/api/imports/notes/apply", {
     batch_id: batchId,
     target_project_id: targetProjectId,
     confirm: true,

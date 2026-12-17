@@ -3,7 +3,7 @@ from __future__ import annotations
 import datetime as dt
 import uuid
 
-from pydantic import BaseModel, ConfigDict
+from pydantic import BaseModel, ConfigDict, Field
 
 
 class FieldImportConflictRead(BaseModel):
@@ -73,3 +73,4 @@ class ApplyImportResult(BaseModel):
     project_id: uuid.UUID
     project_name: str
     created_new_project: bool
+    warnings: list[str] = Field(default_factory=list)

@@ -14,7 +14,7 @@ from __future__ import annotations
 import datetime as dt
 import uuid
 
-from sqlalchemy import DateTime, ForeignKey, String, Text, UniqueConstraint, func
+from sqlalchemy import DateTime, ForeignKey, Index, LargeBinary, String, Text, UniqueConstraint, func, text
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
 from app.db import Base, GUID
@@ -56,6 +56,12 @@ class FieldImportBatch(UUIDPk, TimestampMixin, Base):
         UniqueConstraint("source_file_hash", name="uq_field_import_source_hash"),
         vocabulary_check("source_type", SOURCE_TYPES, name="ck_field_import_batches_source_type"),
         vocabulary_check("status", BATCH_STATUSES, name="ck_field_import_batches_status"),
+        Index(
+            "ix_field_import_batches_photo_candidate_created_at",
+            "created_at",
+            sqlite_where=text("photo_candidate_bytes IS NOT NULL"),
+            postgresql_where=text("photo_candidate_bytes IS NOT NULL"),
+        ),
     )
 
     source_type: Mapped[str] = mapped_column(String(32), nullable=False)
@@ -68,6 +74,9 @@ class FieldImportBatch(UUIDPk, TimestampMixin, Base):
     # Documento submetido em cópia textual sanitizada — preserva a estrutura
     # útil, mas nunca persiste data URLs ou valores de credenciais.
     raw_document_text: Mapped[str] = mapped_column(Text, nullable=False, default="")
+    # Só a imagem principal selecionada e validada pode ser temporariamente
+    # guardada aqui entre preview e apply; PDFs e outros anexos nunca entram.
+    photo_candidate_bytes: Mapped[bytes | None] = mapped_column(LargeBinary, nullable=True)
     status: Mapped[str] = mapped_column(String(32), default=BATCH_STATUS_PENDING_CONFIRMATION, nullable=False)
     started_by_person_id: Mapped[uuid.UUID | None] = mapped_column(
         GUID(), ForeignKey("people.id"), nullable=True

@@ -6,6 +6,7 @@ importados. Ver app/services/imports_notes.py e app/api/routes_imports.py.
 from __future__ import annotations
 
 import asyncio
+import base64
 import datetime as dt
 import json
 import threading
@@ -23,6 +24,8 @@ from app.db import Base
 from app.models.imports import (
     BATCH_STATUS_APPLIED,
     BATCH_STATUS_PENDING_CONFIRMATION,
+    BATCH_STATUS_REJECTED,
+    CONFLICT_RESOLUTION_KEEP_OLD,
     FieldImportBatch,
     FieldImportConflict,
     FieldImportRecord,
@@ -3174,6 +3177,673 @@ def test_v16_panels_total_description_negative_quantity_is_not_accepted():
     assert payload["paineis"]["quantidade"] == -4
     with pytest.raises(NotesImportError, match="inválid"):
         validate_payload(payload)
+
+
+def _v18_fixture_bytes(name: str = "notas_v18_sem_anexos.json") -> bytes:
+    return (FIXTURES_DIR / name).read_bytes()
+
+
+def _call_preview_endpoint(db, *, filename: str, content: bytes):
+    from app.api.routes_imports import preview_notes_endpoint
+
+    async def read(size: int = -1) -> bytes:
+        return content if size < 0 else content[:size]
+
+    return asyncio.run(
+        preview_notes_endpoint(
+            SimpleNamespace(filename=filename, read=read),
+            db,
+            SimpleNamespace(person_id=None),
+        )
+    )
+
+
+@pytest.mark.parametrize(
+    ("filename", "fixture"),
+    [
+        ("notas-iniciais-v18.json", "notas_v18_sem_anexos.json"),
+        ("notas-iniciais-v18.html", "notas_v18_sem_anexos.html"),
+    ],
+)
+def test_v18_json_and_html_preview_map_fields(db_session, filename, fixture):
+    body = _call_preview_endpoint(db_session, filename=filename, content=_v18_fixture_bytes(fixture))
+    mapped = body.records[0].mapped_fields
+    assert body.form_version == "18"
+    assert mapped["project"]["client_name"] == "Condominio Exemplo Ficticio"
+    assert mapped["project"]["power_kwp"] == pytest.approx(40.3)
+    assert mapped["project"]["lat"] == pytest.approx(38.7123456789)
+    assert mapped["project"]["lon"] == pytest.approx(-9.123456789)
+    assert mapped["installation"]["panel_count"] == 62
+    assert mapped["installation"]["panel_power_wp"] == 650
+    assert "Inversor Fotovoltaico Exemplo 30.0 TP" in mapped["installation"]["inverters"]
+    assert mapped["installation"]["contact_person_name"] == "Ana Exemplo"
+
+
+@pytest.mark.parametrize(
+    ("filename", "fixture"),
+    [
+        ("notas-iniciais-v18-condicionais.json", "notas_v18_condicionais.json"),
+        ("notas-iniciais-v18-condicionais.html", "notas_v18_condicionais.html"),
+    ],
+)
+def test_v18_conditional_fields_map_and_future_fields_are_ignored(db_session, caplog, filename, fixture):
+    content = _v18_fixture_bytes(fixture)
+    caplog.set_level(20, logger="app.api.routes_imports")
+    response = _call_preview_endpoint(db_session, filename=filename, content=content)
+    batch = db_session.query(FieldImportBatch).filter_by(
+        source_file_hash=imports_notes_service.compute_file_hash(content)
+    ).one()
+    record = db_session.query(FieldImportRecord).filter_by(batch_id=batch.id).one()
+    mapped = response.records[0].mapped_fields
+
+    assert response.form_version == "18"
+    assert mapped["project"]["role"] == "Outra — Diretora Técnica Fictícia"
+    assert mapped["project"]["om_notes"] == "Sim, 12 anos"
+    assert mapped["installation"]["om_notes"] == "Sim, 12 anos"
+    assert any(
+        label in mapped["installation"]["notes"]
+        for label in ("Anos de O&M: 12", "Anos de O&amp;M: 12")
+    )
+    assert "Divergências do Helioscope: Sim — Ignorar sombreamento do edifício vizinho." in mapped[
+        "installation"
+    ]["notes"]
+    assert "Medidor Trifásico Sintético" in mapped["installation"]["notes"]
+    stored = "\n".join(
+        repr(getattr(batch, column.name)) for column in FieldImportBatch.__table__.columns
+    ) + "\n" + record.mapped_fields_json
+    outward = response.model_dump_json() + "\n" + caplog.text
+    for unknown in ("campo_futuro_xyz", "Valor sintético futuro"):
+        assert unknown not in stored
+        assert unknown not in outward
+
+
+@pytest.mark.parametrize("fixture", ["notas_v18_sem_anexos.json", "notas_v18_sem_anexos.html"])
+def test_v18_preview_service_persists_expected_mapped_fields(tmp_path, fixture):
+    engine, db = _isolated_import_db(tmp_path, f"preview-{fixture}.db")
+    content = _v18_fixture_bytes(fixture)
+    batch = preview_notes_import(
+        db,
+        filename=fixture,
+        content=content,
+        uploaded_by_person_id=None,
+    )
+    record = db.query(FieldImportRecord).filter_by(batch_id=batch.id).one()
+    mapped = json.loads(record.mapped_fields_json)
+
+    assert batch.form_version == "18"
+    assert mapped["project"]["client_name"] == "Condominio Exemplo Ficticio"
+    assert mapped["project"]["power_kwp"] == pytest.approx(40.3)
+    assert mapped["installation"]["panel_count"] == 62
+    assert json.loads(mapped["installation"]["inverters"])[0]["quantidade"] == 1
+    assert mapped["project"]["lat"] == pytest.approx(38.7123456789)
+    assert mapped["project"]["lon"] == pytest.approx(-9.123456789)
+    db.close()
+    engine.dispose()
+
+
+@pytest.mark.parametrize(
+    ("filename", "fixture_name"),
+    [
+        ("notas-iniciais-v18-anexos.json", "notas_v18_com_anexos.json"),
+        ("notas-iniciais-v18-anexos.html", "notas_v18_com_anexos.html"),
+    ],
+)
+def test_v18_attachments_are_redacted_from_staging_response_and_logs(
+    db_session, caplog, filename, fixture_name
+):
+    fixture = json.loads(_v18_fixture_bytes("notas_v18_com_anexos.json"))
+    attachments = fixture["campos"]["anexos"]["valor"]
+    pdf_base64 = attachments[0]["dados"].split(",", 1)[1]
+    assert b"password-ficticia" in base64.b64decode(attachments[1]["dados"].split(",", 1)[1])
+    assert b"%PDF" in base64.b64decode(pdf_base64)
+    content = _v18_fixture_bytes(fixture_name)
+    caplog.set_level(20, logger="app.api.routes_imports")
+    response = _call_preview_endpoint(db_session, filename=filename, content=content)
+    batch = db_session.query(FieldImportBatch).filter_by(
+        source_file_hash=imports_notes_service.compute_file_hash(content)
+    ).one()
+    record = db_session.query(FieldImportRecord).filter_by(batch_id=batch.id).one()
+    stored_columns = "\n".join(
+        repr(getattr(batch, column.name)) for column in FieldImportBatch.__table__.columns
+    ) + "\n" + record.mapped_fields_json
+    outward = response.model_dump_json() + "\n" + caplog.text
+    for protected in ("password-ficticia", pdf_base64):
+        assert protected not in stored_columns
+        assert protected not in outward
+    assert "Anexos não importados" in response.model_dump_json()
+    assert "será usada como foto do projeto" in response.model_dump_json()
+    assert batch.photo_candidate_bytes is not None
+    assert b"%PDF" not in batch.photo_candidate_bytes
+
+
+@pytest.mark.parametrize("fixture", ["notas_v18_com_anexos.json", "notas_v18_com_anexos.html"])
+def test_v18_preview_service_never_stages_attachment_contents(tmp_path, fixture):
+    engine, db = _isolated_import_db(tmp_path, f"safe-{fixture}.db")
+    content = _v18_fixture_bytes(fixture)
+    payload = json.loads(_v18_fixture_bytes("notas_v18_com_anexos.json"))
+    pdf_base64 = payload["campos"]["anexos"]["valor"][0]["dados"].split(",", 1)[1]
+    batch = preview_notes_import(db, filename=fixture, content=content, uploaded_by_person_id=None)
+    record = db.query(FieldImportRecord).filter_by(batch_id=batch.id).one()
+    persisted = "\n".join(
+        repr(getattr(batch, column.name)) for column in FieldImportBatch.__table__.columns
+    ) + "\n" + record.mapped_fields_json
+
+    assert "password-ficticia" not in persisted
+    assert pdf_base64 not in persisted
+    assert "data:" not in batch.raw_payload_json
+    assert "data:" not in record.mapped_fields_json
+    assert "Anexos não importados" in record.mapped_fields_json
+    assert batch.photo_candidate_bytes is not None
+    assert b"%PDF" not in batch.photo_candidate_bytes
+    db.close()
+    engine.dispose()
+
+
+def test_v18_eight_megabyte_pdf_attachment_is_accepted(db_session):
+    fixture = json.loads(_v18_fixture_bytes())
+    pdf = b"%PDF-" + b"P" * (8 * 1024 * 1024 - 5)
+    fixture["campos"]["anexos"]["valor"] = [
+        {
+            "nome": "pdf-sintetico-padding.pdf",
+            "img": False,
+            "dados": "data:application/pdf;base64," + base64.b64encode(pdf).decode("ascii"),
+        }
+    ]
+    content = json.dumps(fixture).encode()
+    assert 8 * 1024 * 1024 <= len(content) < MAX_UPLOAD_BYTES
+
+    response = _call_preview_endpoint(db_session, filename="v18-pdf-padding.json", content=content)
+    assert "pdf-sintetico-padding.pdf" in response.model_dump_json()
+    assert base64.b64encode(pdf).decode("ascii") not in response.model_dump_json()
+
+
+def test_v18_eight_megabyte_pdf_attachment_is_accepted_by_preview_service(tmp_path):
+    engine, db = _isolated_import_db(tmp_path, "large-pdf-preview.db")
+    fixture = json.loads(_v18_fixture_bytes())
+    pdf = b"%PDF-" + b"P" * (8 * 1024 * 1024 - 5)
+    fixture["campos"]["anexos"]["valor"] = [
+        {
+            "nome": "pdf-sintetico-padding.pdf",
+            "img": False,
+            "dados": "data:application/pdf;base64," + base64.b64encode(pdf).decode("ascii"),
+        }
+    ]
+    content = json.dumps(fixture).encode()
+    batch = preview_notes_import(db, filename="v18-pdf-padding.json", content=content, uploaded_by_person_id=None)
+
+    assert len(content) > 8 * 1024 * 1024
+    assert len(content) < MAX_UPLOAD_BYTES
+    assert batch.form_version == "18"
+    assert "pdf-sintetico-padding.pdf" in batch.raw_payload_json
+    assert base64.b64encode(pdf).decode("ascii") not in batch.raw_payload_json
+    assert batch.photo_candidate_bytes is None
+    db.close()
+    engine.dispose()
+
+
+def test_v18_preview_service_rejects_upload_over_twenty_megabytes(tmp_path):
+    engine, db = _isolated_import_db(tmp_path, "oversized-preview.db")
+    with pytest.raises(NotesImportError, match="máximo 20 MB"):
+        preview_notes_import(
+            db,
+            filename="demasiado-grande.json",
+            content=b"x" * (MAX_UPLOAD_BYTES + 1),
+            uploaded_by_person_id=None,
+        )
+    assert db.query(FieldImportBatch).count() == 0
+    db.close()
+    engine.dispose()
+
+
+def test_v18_upload_over_twenty_megabytes_is_rejected(db_session, caplog):
+    from fastapi import HTTPException
+
+    caplog.set_level(20, logger="app.api.routes_imports")
+    with pytest.raises(HTTPException) as error:
+        _call_preview_endpoint(
+            db_session,
+            filename="demasiado-grande.json",
+            content=b"x" * (MAX_UPLOAD_BYTES + 1),
+        )
+    assert error.value.status_code == 400
+    assert "máximo 20 MB" in error.value.detail
+    assert "máximo 20 MB" in caplog.text
+
+
+@pytest.mark.parametrize(
+    ("change", "message"),
+    [
+        (lambda payload: payload["calculado"].update(potencia_pico_kwp=39.9), "potenciaKwpCalculada"),
+        (lambda payload: payload["campos"]["coordenadas"].update(valor="91, 0"), "coordenadas"),
+        (
+            lambda payload: payload["campos"].update(
+                om_anos={
+                    "rotulo": "Quantos anos de O&M", "tipo": "numero", "valor": "51",
+                    "seccao": "comercial", "estado": "respondido", "obrigatorio": True,
+                }
+            ),
+            "om_anos",
+        ),
+        (lambda payload: payload.update(versao="19"), "Versão do formulário '19'"),
+    ],
+)
+def test_v18_invalid_payloads_return_clear_400(db_session, change, message, caplog):
+    from fastapi import HTTPException
+
+    caplog.set_level(20, logger="app.api.routes_imports")
+    fixture = json.loads(_v18_fixture_bytes())
+    change(fixture)
+    with pytest.raises(HTTPException) as error:
+        _call_preview_endpoint(
+            db_session,
+            filename="v18-invalido.json",
+            content=json.dumps(fixture).encode(),
+        )
+    assert error.value.status_code == 400
+    assert message in error.value.detail
+    assert "Preview de notas iniciais recusado por dados inválidos." in caplog.text
+
+
+@pytest.mark.parametrize(
+    ("change", "message"),
+    [
+        (lambda payload: payload["calculado"].update(potencia_pico_kwp=39.9), "potenciaKwpCalculada"),
+        (lambda payload: payload["campos"]["coordenadas"].update(valor="91, 0"), "coordenadas"),
+        (
+            lambda payload: payload["campos"].update(
+                om_anos={
+                    "rotulo": "Quantos anos de O&M", "tipo": "numero", "valor": "51",
+                    "seccao": "comercial", "estado": "respondido", "obrigatorio": True,
+                }
+            ),
+            "om_anos",
+        ),
+        (lambda payload: payload.update(versao="19"), "Versão do formulário '19'"),
+    ],
+)
+def test_v18_invalid_payloads_are_rejected_by_service(change, message):
+    payload = json.loads(_v18_fixture_bytes())
+    change(payload)
+    with pytest.raises(NotesImportError, match=message):
+        validate_payload(payload)
+
+
+def test_v18_unknown_field_without_value_is_rejected_without_echo(db_session, caplog):
+    from fastapi import HTTPException
+
+    caplog.set_level(20, logger="app.api.routes_imports")
+    payload = json.loads(_v18_fixture_bytes())
+    payload["campos"]["campo_futuro_xyz"] = {
+        "rotulo": "Campo futuro xyz",
+        "tipo": "texto",
+    }
+
+    with pytest.raises(HTTPException) as error:
+        _call_preview_endpoint(
+            db_session,
+            filename="v18-campo-desconhecido.json",
+            content=json.dumps(payload).encode(),
+        )
+
+    assert error.value.status_code == 400
+    assert "valor em falta" in error.value.detail
+    assert "campo_futuro_xyz" not in error.value.detail
+    assert "campo_futuro_xyz" not in caplog.text
+
+
+def test_v18_original_json_depth_is_checked_before_normalization(db_session):
+    from fastapi import HTTPException
+
+    payload = json.loads(_v18_fixture_bytes())
+    nested = "campo ignorado"
+    for _ in range(40):
+        nested = {"x": nested}
+    payload["campo_ignorado"] = nested
+
+    with pytest.raises(HTTPException) as error:
+        _call_preview_endpoint(
+            db_session,
+            filename="v18-profundo.json",
+            content=json.dumps(payload).encode(),
+        )
+
+    assert error.value.status_code == 400
+    assert "estrutura demasiado profunda" in error.value.detail
+    assert "campo_ignorado" not in error.value.detail
+
+
+def test_v18_nested_attachment_data_uses_generic_string_limit():
+    payload = json.loads(_v18_fixture_bytes("notas_v18_com_anexos.json"))
+    payload["campos"]["anexos"]["valor"][0]["extra"] = {"dados": "x" * 10_001}
+
+    with pytest.raises(NotesImportError, match="máximo 10000 caracteres"):
+        validate_payload(payload)
+
+
+@pytest.fixture()
+def notes_import_photo_dir(monkeypatch, tmp_path):
+    from app.config import get_settings
+
+    photo_dir = tmp_path / "project_photos"
+    monkeypatch.setenv("PROJECT_PHOTO_DIR", str(photo_dir))
+    get_settings.cache_clear()
+    yield photo_dir
+    get_settings.cache_clear()
+
+
+def _v18_image_bytes() -> bytes:
+    payload = json.loads(_v18_fixture_bytes("notas_v18_com_anexos.json"))
+    data_url = payload["campos"]["anexos"]["valor"][2]["dados"]
+    return base64.b64decode(data_url.split(",", 1)[1])
+
+
+def _apply_v18_batch_as(db, *, email: str, photo_dir: Path):
+    from app.api.routes_imports import apply_notes_endpoint
+    from app.config import Settings
+    from app.models.identity import User
+    from app.schemas.imports import ApplyImportRequest
+    from app.security.permissions import load_auth_context
+
+    user = db.query(User).filter(User.email == email).one()
+    ctx = load_auth_context(db, user)
+    batch = preview_notes_import(
+        db,
+        filename="v18-com-foto.json",
+        content=_v18_fixture_bytes("notas_v18_com_anexos.json"),
+        uploaded_by_person_id=ctx.person_id,
+    )
+    db.flush()
+    settings = Settings(app_env="test", project_photo_dir=photo_dir)
+    result = apply_notes_endpoint(
+        ApplyImportRequest(batch_id=batch.id, confirm=True),
+        db,
+        ctx,
+        settings,
+    )
+    return batch, result
+
+
+def _call_apply_notes_endpoint(db, batch_id, photo_dir: Path):
+    from app.api.routes_imports import apply_notes_endpoint
+    from app.config import Settings
+    from app.models.identity import User
+    from app.schemas.imports import ApplyImportRequest
+    from app.security.permissions import load_auth_context
+
+    user = db.query(User).filter(User.email == "admin.sintetico@example.invalid").one()
+    ctx = load_auth_context(db, user)
+    return apply_notes_endpoint(
+        ApplyImportRequest(batch_id=batch_id, confirm=True),
+        db,
+        ctx,
+        Settings(app_env="test", project_photo_dir=photo_dir),
+    )
+
+
+def test_v18_rejected_batch_discards_photo_candidate(db_session, notes_import_photo_dir):
+    from fastapi import HTTPException
+
+    batch = preview_notes_import(
+        db_session,
+        filename="v18-rejeitado.json",
+        content=_v18_fixture_bytes("notas_v18_com_anexos.json"),
+        uploaded_by_person_id=None,
+    )
+    batch.status = BATCH_STATUS_REJECTED
+    db_session.commit()
+
+    with pytest.raises(HTTPException) as error:
+        _call_apply_notes_endpoint(db_session, batch.id, notes_import_photo_dir)
+
+    assert error.value.status_code == 400
+    db_session.refresh(batch)
+    assert batch.photo_candidate_bytes is None
+
+
+def test_v18_keep_old_conflict_discards_photo_candidate(db_session):
+    batch = preview_notes_import(
+        db_session,
+        filename="v18-conflito-rejeitado.json",
+        content=_v18_fixture_bytes("notas_v18_com_anexos.json"),
+        uploaded_by_person_id=None,
+    )
+    record = db_session.query(FieldImportRecord).filter_by(batch_id=batch.id).one()
+    conflict = FieldImportConflict(
+        record_id=record.id,
+        target_entity="project",
+        field_name="client_name",
+        old_value="Nome antigo",
+        new_value="Nome novo",
+    )
+    db_session.add(conflict)
+    db_session.flush()
+
+    resolve_conflict(
+        db_session,
+        conflict=conflict,
+        resolution=CONFLICT_RESOLUTION_KEEP_OLD,
+        resolved_by_person_id=None,
+    )
+    db_session.commit()
+    db_session.refresh(batch)
+
+    assert batch.photo_candidate_bytes is None
+
+
+def test_v18_preview_expires_old_pending_photo_candidates(db_session):
+    batch = preview_notes_import(
+        db_session,
+        filename="v18-foto-antiga.json",
+        content=_v18_fixture_bytes("notas_v18_com_anexos.json"),
+        uploaded_by_person_id=None,
+    )
+    batch.started_at = dt.datetime.now(dt.timezone.utc) - dt.timedelta(days=8)
+    db_session.commit()
+
+    preview_notes_import(
+        db_session,
+        filename="v18-preview-para-expirar.json",
+        content=_v18_fixture_bytes("notas_v18_sem_anexos.json"),
+        uploaded_by_person_id=None,
+    )
+    db_session.refresh(batch)
+
+    assert batch.photo_candidate_bytes is None
+
+
+def test_v18_apply_failure_preserves_photo_candidate_and_caller_session(db_session, notes_import_photo_dir):
+    from fastapi import HTTPException
+
+    project = Project(
+        name="Projeto Sintético preservado após falha",
+        client_email="preservado@example.invalid",
+        power_kwp=12.5,
+    )
+    db_session.add(project)
+    db_session.commit()
+    original_project_count = db_session.query(Project).count()
+
+    batch = preview_notes_import(
+        db_session,
+        filename="v18-correspondencia-indisponivel.json",
+        content=_v18_fixture_bytes("notas_v18_com_anexos.json"),
+        uploaded_by_person_id=None,
+    )
+    record = db_session.query(FieldImportRecord).filter_by(batch_id=batch.id).one()
+    record.match_strategy = "unavailable"
+    db_session.commit()
+
+    with pytest.raises(HTTPException) as error:
+        _call_apply_notes_endpoint(db_session, batch.id, notes_import_photo_dir)
+
+    assert error.value.status_code == 400
+    assert "Correspondência indisponível" in error.value.detail
+
+    # A failed apply must not roll back/commit through this caller's session.
+    db_session.refresh(project)
+    assert project.name == "Projeto Sintético preservado após falha"
+    assert project.power_kwp == 12.5
+    assert db_session.query(Project).count() == original_project_count
+    db_session.refresh(batch)
+    assert batch.status == BATCH_STATUS_PENDING_CONFIRMATION
+    assert batch.photo_candidate_bytes is not None
+
+
+def test_v18_apply_to_deleted_project_preserves_photo_candidate_on_failure(db_session, notes_import_photo_dir):
+    from fastapi import HTTPException
+
+    project = Project(
+        name="Projeto Sintético com alvo eliminado",
+        client_name="Condominio Exemplo Ficticio",
+        client_email="ana@example.com",
+        address="Rua Ficticia 1, 1000-000 Lisboa",
+    )
+    db_session.add(project)
+    db_session.flush()
+    batch = preview_notes_import(
+        db_session,
+        filename="v18-alvo-eliminado.json",
+        content=_v18_fixture_bytes("notas_v18_com_anexos.json"),
+        uploaded_by_person_id=None,
+    )
+    record = db_session.query(FieldImportRecord).filter_by(batch_id=batch.id).one()
+    assert record.target_project_id == project.id
+    project.deleted_at = dt.datetime.now(dt.timezone.utc)
+    db_session.commit()
+
+    with pytest.raises(HTTPException) as error:
+        _call_apply_notes_endpoint(db_session, batch.id, notes_import_photo_dir)
+
+    assert error.value.status_code == 400
+    assert "Projeto alvo não encontrado" in error.value.detail
+    db_session.refresh(batch)
+    assert batch.photo_candidate_bytes is not None
+
+
+def test_v18_apply_uses_image_as_primary_project_photo(
+    db_session, notes_import_photo_dir
+):
+    batch, applied = _apply_v18_batch_as(
+        db_session, email="admin.sintetico@example.invalid", photo_dir=notes_import_photo_dir
+    )
+    assert applied.warnings == []
+    project = db_session.get(Project, applied.project_id)
+    assert project is not None and project.primary_photo_storage_name
+    photo_path = notes_import_photo_dir / project.primary_photo_storage_name
+    assert photo_path.read_bytes() == _v18_image_bytes()
+    assert batch.photo_candidate_bytes is None
+
+
+def test_v18_apply_does_not_replace_existing_project_photo(
+    db_session, notes_import_photo_dir
+):
+    project = Project(
+        name="Projeto Sintético com foto existente",
+        client_name="Condominio Exemplo Ficticio",
+        client_contact="Ana Exemplo",
+        client_email="ana@example.com",
+        address="Rua Ficticia 1, 1000-000 Lisboa",
+        lat=38.71234567890123,
+        lon=-9.123456789012344,
+        power_kwp=40.3,
+        role="Gerente / administrador",
+        injection_notes="Com injeção",
+        om_notes="Não",
+        commercial_assumptions="Pressupostos de exemplo.",
+    )
+    db_session.add(project)
+    db_session.flush()
+    original_photo = _v18_image_bytes()
+    from app.services.file_storage import write_private_file
+
+    original_name = f"{uuid.uuid4().hex}.png"
+    write_private_file(notes_import_photo_dir, original_name, original_photo)
+    project.primary_photo_storage_name = original_name
+    project.primary_photo_content_type = "image/png"
+    db_session.commit()
+    original_name = project.primary_photo_storage_name
+    preview = preview_notes_import(
+        db_session,
+        filename="v18-foto-projeto-existente.json",
+        content=_v18_fixture_bytes("notas_v18_com_anexos.json"),
+        uploaded_by_person_id=None,
+    )
+    record = db_session.query(FieldImportRecord).filter_by(batch_id=preview.id).one()
+    preview_fields = json.loads(record.mapped_fields_json)["import"]
+    assert "já tem foto principal" in preview_fields["fotografia_principal"]
+    from app.api.routes_imports import apply_notes_endpoint
+    from app.config import Settings
+    from app.models.identity import User
+    from app.schemas.imports import ApplyImportRequest
+    from app.security.permissions import load_auth_context
+
+    user = db_session.query(User).filter(User.email == "admin.sintetico@example.invalid").one()
+    ctx = load_auth_context(db_session, user)
+    conflicts = db_session.query(FieldImportConflict).filter_by(record_id=record.id).all()
+    for conflict in conflicts:
+        resolve_conflict(
+            db_session,
+            conflict=conflict,
+            resolution="use_new",
+            resolved_by_person_id=ctx.person_id,
+        )
+    applied = apply_notes_endpoint(
+        ApplyImportRequest(batch_id=preview.id, confirm=True),
+        db_session,
+        ctx,
+        Settings(app_env="test", project_photo_dir=notes_import_photo_dir),
+    )
+    db_session.refresh(project)
+    assert project.primary_photo_storage_name == original_name
+    assert (notes_import_photo_dir / str(original_name)).read_bytes() == original_photo
+    assert any("já tem foto principal" in warning for warning in applied.warnings)
+
+
+def test_write_private_file_removes_partial_file_when_write_fails(tmp_path, monkeypatch):
+    from app.services.file_storage import write_private_file
+
+    directory = tmp_path / "private"
+    storage_name = f"{uuid.uuid4().hex}.png"
+    target = directory / storage_name
+    real_open = Path.open
+
+    class PartialWriter:
+        def __init__(self, path):
+            self.path = path
+            self.handle = None
+
+        def __enter__(self):
+            self.handle = real_open(self.path, "xb")
+            return self
+
+        def write(self, content):
+            self.handle.write(content[:4])
+            raise OSError("synthetic write failure")
+
+        def __exit__(self, *exc_info):
+            return self.handle.__exit__(*exc_info)
+
+    def failing_open(path, *args, **kwargs):
+        if path == target and args == ("xb",):
+            return PartialWriter(path)
+        return real_open(path, *args, **kwargs)
+
+    monkeypatch.setattr(Path, "open", failing_open)
+
+    with pytest.raises(OSError, match="synthetic write failure"):
+        write_private_file(directory, storage_name, b"complete image bytes")
+
+    assert not target.exists()
+
+
+def test_v18_apply_without_photo_permission_still_applies(db_session, notes_import_photo_dir):
+    _, applied = _apply_v18_batch_as(
+        db_session, email="comercial.sintetico@example.invalid", photo_dir=notes_import_photo_dir
+    )
+    assert any("falta de permissão" in warning for warning in applied.warnings)
+    project = db_session.get(Project, applied.project_id)
+    assert project is not None and project.primary_photo_storage_name is None
+    assert list(notes_import_photo_dir.glob("*")) == []
 
 
 # --- v15/v16: Painéis só com marcador, sem nenhum número ---------------------

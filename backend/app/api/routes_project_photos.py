@@ -12,11 +12,15 @@ from app.db import get_db
 from app.models.project import Project, ProjectHistory
 from app.security.current_user import get_auth_context
 from app.security.permissions import AuthContext, can_edit_project
-from app.services.file_storage import detect_image_type, safe_stored_file_path, write_private_file
+from app.services.file_storage import (
+    MAX_PROJECT_PHOTO_BYTES,
+    detect_image_type,
+    safe_stored_file_path,
+    write_private_file,
+)
 from app.api.deps import get_visible_project_or_404
 
 router = APIRouter(prefix="/api/projects", tags=["project-photos"])
-MAX_PROJECT_PHOTO_BYTES = 10 * 1024 * 1024
 _ALLOWED_MIME_TYPES = {
     "jpeg": ("image/jpeg", ".jpg"),
     "png": ("image/png", ".png"),
@@ -57,6 +61,7 @@ def _write_history(
     old_value: str | None,
     new_value: str | None,
     note: str,
+    source: str = "ui",
 ) -> None:
     db.add(
         ProjectHistory(
@@ -65,10 +70,42 @@ def _write_history(
             old_value=old_value,
             new_value=new_value,
             changed_by_person_id=ctx.person_id,
-            source="ui",
+            source=source,
             note=note,
         )
     )
+
+
+def attach_imported_project_photo(db: Session, project: Project, ctx: AuthContext, content: bytes, settings: Settings):
+    """Use a validated notes attachment as the primary photo without replacing one."""
+    if project.primary_photo_storage_name:
+        return None, "O projeto já tem foto principal; a imagem do anexo foi ignorada."
+    if not can_edit_project(ctx, project):
+        return None, "A importação foi aplicada, mas a foto foi ignorada por falta de permissão para alterar a fotografia do projeto."
+    if len(content) > MAX_PROJECT_PHOTO_BYTES:
+        return None, "A importação foi aplicada, mas a imagem excede o limite de 10 MB e foi ignorada."
+    detected = _detect_image_type(content)
+    if detected is None:
+        return None, "A importação foi aplicada, mas a imagem não tem um formato JPEG, PNG ou WebP válido."
+    content_type, extension = detected
+    new_name = f"{uuid.uuid4().hex}{extension}"
+    try:
+        new_path = write_private_file(settings.project_photo_dir, new_name, content)
+    except OSError:
+        return None, "A importação foi aplicada, mas não foi possível guardar a foto do projeto."
+
+    project.primary_photo_storage_name = new_name
+    project.primary_photo_content_type = content_type
+    _write_history(
+        db,
+        project=project,
+        ctx=ctx,
+        old_value=None,
+        new_value="fotografia principal importada",
+        note="Fotografia principal importada das notas iniciais.",
+        source="import_notes",
+    )
+    return new_path, None
 
 
 @router.post("/{project_id}/photo")

@@ -14,9 +14,12 @@ Regras de segurança inegociáveis:
 from __future__ import annotations
 
 import datetime as dt
+import base64
+import binascii
 import hashlib
 import html
 import json
+import logging
 import math
 import re
 import unicodedata
@@ -24,7 +27,7 @@ import uuid
 from html.parser import HTMLParser
 from urllib.parse import unquote, unquote_to_bytes
 
-from sqlalchemy import select, text, update
+from sqlalchemy import or_, select, text, update
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
@@ -53,19 +56,22 @@ from app.security.permissions import (
 )
 from app.security.project_fields import PM_EDITABLE_PROJECT_FIELDS
 from app.services.project_data import upsert_installation_data, upsert_licensing_data
+from app.services.file_storage import IMAGE_MIME_TYPES, MAX_PROJECT_PHOTO_BYTES, detect_image_type
 from app.utils.text import strip_accents
+
+logger = logging.getLogger(__name__)
 
 # Versões do formulário aceites — "v11" no nome do ficheiro pode conter
 # conteúdo já na versão 12 (o nome do ficheiro nunca é a fonte de
 # verdade); qualquer versão fora desta lista é rejeitada explicitamente.
-COMPATIBLE_FORM_VERSIONS: frozenset[str] = frozenset({"10", "11", "12", "15", "16"})
+COMPATIBLE_FORM_VERSIONS: frozenset[str] = frozenset({"10", "11", "12", "15", "16", "18"})
 
 # Versões cujo conteúdo é validado semanticamente (estrutura e valores) além
 # do número: o rodapé/`formVersion` sozinho nunca garante o formato. As
 # versões 13 e 14 não foram observadas e continuam rejeitadas.
-STRUCTURED_FORM_VERSIONS: frozenset[str] = frozenset({"15", "16"})
+STRUCTURED_FORM_VERSIONS: frozenset[str] = frozenset({"15", "16", "18"})
 
-MAX_UPLOAD_BYTES = 5 * 1024 * 1024  # 5 MB
+MAX_UPLOAD_BYTES = 20 * 1024 * 1024  # 20 MB
 MAX_FILENAME_LENGTH = 512
 ALLOWED_EXTENSIONS: frozenset[str] = frozenset({".html", ".htm", ".json"})
 
@@ -96,6 +102,10 @@ class _SensitiveValueBudgetExceeded(NotesImportError):
 
 class ImportPendingStateError(NotesImportError):
     """The request changed staging state that the route must commit."""
+
+
+class ImportTargetUnavailableError(NotesImportError):
+    """O alvo deixou de estar disponível para aplicar o lote."""
 
 
 class DuplicateImportError(NotesImportError):
@@ -720,7 +730,7 @@ def _parse_boolean(value: str) -> bool | str:
     normalized = _normalize_label(value)
     if normalized in {"sim", "yes", "true", "1", "incluido", "tem", "com"}:
         return True
-    if normalized in {"nao", "no", "false", "0", "sem", "nao incluido", "não"}:
+    if normalized in {"nao", "no", "false", "0", "sem", "nenhum", "nenhuma", "nao incluido", "não"}:
         return False
     return value.strip()
 
@@ -758,6 +768,32 @@ def _attachment_from_url(url: str) -> tuple[str | None, int | None]:
     return mime, size
 
 
+def _decode_photo_data_url(url: str, *, image_flag: bool = False) -> tuple[bytes, str] | None:
+    """Decode only a small, magic-byte-verified image data URL."""
+    if not url.lower().startswith("data:"):
+        return None
+    mime, estimated_size = _attachment_from_url(url)
+    allowed_mimes = {value[0] for value in IMAGE_MIME_TYPES.values()}
+    if not image_flag and mime not in allowed_mimes:
+        return None
+    if estimated_size is None or estimated_size > MAX_PROJECT_PHOTO_BYTES:
+        return None
+    header, separator, data = url.partition(",")
+    if not separator:
+        return None
+    try:
+        if ";base64" in header.lower():
+            content = base64.b64decode(data, validate=True)
+        else:
+            content = unquote_to_bytes(data)
+    except (binascii.Error, ValueError):
+        return None
+    if len(content) > MAX_PROJECT_PHOTO_BYTES:
+        return None
+    detected = detect_image_type(content)
+    return (content, detected[0]) if detected is not None else None
+
+
 class _LegacyFieldExtractor(HTMLParser):
     """Extrai o export estrutural legado sem executar HTML ou JavaScript.
 
@@ -779,6 +815,7 @@ class _LegacyFieldExtractor(HTMLParser):
         self._current_row: list[str] | None = None
         self._current_cell: list[str] | None = None
         self._dd_attachments: list[dict[str, object | None]] = []
+        self.photo_candidate_bytes: bytes | None = None
         self._footer_parts: list[str] = []
         self._in_footer = False
         self._form_field: str | None = None
@@ -843,6 +880,25 @@ class _LegacyFieldExtractor(HTMLParser):
                     if tag == "a":
                         self._dd_link_values.append(url)
                     mime, size = _attachment_from_url(url)
+                    attachment_name = (
+                        attrs_map.get("download")
+                        or attrs_map.get("data-filename")
+                        or attrs_map.get("data-name")
+                        or attrs_map.get("title")
+                        or attrs_map.get("alt")
+                        or ""
+                    )
+                    is_text_attachment = mime == "text/plain" or attachment_name.lower().endswith(".txt")
+                    is_attachment_field = _normalize_label(self._current_label) in {
+                        "anexos",
+                        "anexo",
+                        "ficheiros",
+                        "ficheiros anexos",
+                    }
+                    if self.photo_candidate_bytes is None and is_attachment_field:
+                        candidate = None if is_text_attachment else _decode_photo_data_url(url)
+                        if candidate is not None:
+                            self.photo_candidate_bytes = candidate[0]
                     is_download_link = tag == "a" and any(
                         attrs_map.get(key) for key in ("download", "data-filename", "data-name")
                     )
@@ -855,6 +911,7 @@ class _LegacyFieldExtractor(HTMLParser):
                                     or attrs_map.get("data-filename")
                                     or attrs_map.get("data-name")
                                     or attrs_map.get("title")
+                                    or attrs_map.get("alt")
                                 ),
                                 "tipo": attrs_map.get("data-mime") or attrs_map.get("type") or mime,
                                 "tamanho": _parse_number(attrs_map["data-size"] or "")
@@ -1102,6 +1159,8 @@ class _LegacyFieldExtractor(HTMLParser):
             pair = _extract_pair(" ".join([value, *(link_values or [])]))
             if pair:
                 self.fields["lat"], self.fields["lon"] = pair
+            else:
+                self.fields["coordenadasRaw"] = value
         elif normalized_label in {"paineis", "painel"}:
             self._panel_description = value
             self._merge_panel_data(value)
@@ -1157,6 +1216,11 @@ class _LegacyFieldExtractor(HTMLParser):
             self.fields["urgencia"] = value
         elif normalized_label == "observacoes" or normalized_label.startswith("observacoes "):
             self.fields["observacoes"] = value
+        elif normalized_label in {
+            "o dimensionamento tem alguma coisa que nao corresponde ao vendido",
+            "o dimensionamento tem alguma coisa que nao corresponde ao vendido?",
+        }:
+            self.fields["divergenciasHelioscope"] = value
         elif "helioscope" in normalized_label and any(word in normalized_label for word in ("corresponde", "divergencia", "discrepancia")):
             self.fields["divergenciasHelioscope"] = value
         elif "helioscope" in normalized_label:
@@ -1339,6 +1403,17 @@ class _LegacyFieldExtractor(HTMLParser):
         elif role and qualifier and _normalize_label(str(role)) != _normalize_label(str(qualifier)):
             self.fields["funcao"] = f"{role} — {qualifier}"
 
+        if self.form_version == "18":
+            om_years = self.fields.get("omAnos")
+            if om_years and self.fields.get("om"):
+                self.fields["om"] = f"{self.fields['om'].rstrip()}, {om_years} anos"
+            divergence_detail = self.fields.pop("helioscopeIgnorar", None)
+            if divergence_detail:
+                divergence = self.fields.get("divergenciasHelioscope")
+                self.fields["divergenciasHelioscope"] = (
+                    f"{divergence.rstrip()} — {divergence_detail}" if divergence else divergence_detail
+                )
+
         if self.form_version in STRUCTURED_FORM_VERSIONS and self._inverter_table is not None:
             headers_valid, raw_inverters, inverter_rows = self._inverter_table
             if not headers_valid:
@@ -1362,6 +1437,17 @@ class _LegacyFieldExtractor(HTMLParser):
                 self._panel_data.update(self._panel_labeled_data)
             self.fields["paineis"] = {**self._panel_data, **self._panel_labeled_text, **self._panel_text}
 
+        if self._panel_description:
+            total_match = re.search(
+                r"pot[eê]ncia\s+pico\s+total\s*:?\s*([-+]?\d[\d.,]*)\s*k\s*wp\b",
+                self._panel_description,
+                re.IGNORECASE,
+            )
+            if total_match:
+                displayed_total = _parse_number(total_match.group(1))
+                if displayed_total is not None:
+                    self.fields["potenciaKwpCalculada"] = displayed_total
+
         panel = self.fields.get("paineis")
         if isinstance(panel, dict) and panel.get("quantidade") is not None and panel.get("potenciaWp") is not None:
             calculated = float(panel["quantidade"]) * float(panel["potenciaWp"]) / 1000
@@ -1377,22 +1463,392 @@ def compute_file_hash(content: bytes) -> str:
     return hashlib.sha256(content).hexdigest()
 
 
-def extract_payload(*, filename: str, content: bytes) -> dict:
-    """Devolve o payload JSON normalizado a partir de um `.json` solto ou
-    de um `.html` com o bloco `<script id="notas-iniciais-data">`.
-    Nunca executa o conteúdo — só extrai texto e faz `json.loads`."""
+_V18_FIELD_KEYS = frozenset(
+    {
+        "cliente",
+        "nif",
+        "tipo_empresa",
+        "tipo_empresa_outra",
+        "contacto_nome",
+        "contacto_funcao",
+        "contacto_funcao_outra",
+        "contacto_tel",
+        "contacto_email",
+        "morada",
+        "coordenadas",
+        "cpe",
+        "paineis",
+        "inversores",
+        "bateria",
+        "backup",
+        "extras",
+        "injecao",
+        "om",
+        "om_anos",
+        "rgpd",
+        "upac",
+        "urgencia",
+        "observacoes",
+        "anexos",
+        "pasta_projeto",
+        "divergencia",
+        "divergencia_det",
+        "pressupostos",
+    }
+)
+
+
+def _v18_field_value(fields: dict, key: str) -> object:
+    field = fields.get(key)
+    if field is None:
+        return None
+    if not isinstance(field, dict):
+        raise NotesImportError(f"Formulário v18 inválido — campo '{key}': esperado objeto com valor e metadados.")
+    for metadata in ("rotulo", "tipo", "seccao", "estado"):
+        if not isinstance(field.get(metadata), str):
+            raise NotesImportError(f"Formulário v18 inválido — campo '{key}.{metadata}': esperado texto.")
+        maximum = 256 if metadata == "rotulo" else 128
+        if len(field[metadata]) > maximum:
+            raise NotesImportError(f"Formulário v18 inválido — campo '{key}.{metadata}': texto demasiado longo.")
+    if not isinstance(field.get("obrigatorio"), bool) or "valor" not in field:
+        raise NotesImportError(f"Formulário v18 inválido — campo '{key}': metadados incompletos.")
+    return field["valor"]
+
+
+def _validate_v18_unknown_field(field: object) -> None:
+    """Check only the minimum shape needed to safely discard a future field."""
+    if not isinstance(field, dict):
+        raise NotesImportError("Formulário v18 inválido — campo desconhecido: esperado objeto.")
+    if "valor" not in field:
+        raise NotesImportError("Formulário v18 inválido — campo desconhecido: valor em falta.")
+
+
+def _v18_number(value: object, field: str, *, integer: bool = False) -> int | float | None:
+    if value in (None, ""):
+        return None
+    if isinstance(value, bool) or not isinstance(value, (str, int, float)):
+        raise NotesImportError(f"Formulário v18 inválido — campo '{field}': esperado número.")
+    parsed = _parse_number(str(value))
+    if parsed is None or (integer and not parsed.is_integer()):
+        expectation = "número inteiro" if integer else "número"
+        raise NotesImportError(f"Formulário v18 inválido — campo '{field}': esperado {expectation}.")
+    return int(parsed) if integer else parsed
+
+
+def _v18_om_years(value: object) -> int | None:
+    years = _v18_number(value, "om_anos", integer=True)
+    if years is not None and not 0 <= years <= 50:
+        raise NotesImportError("Formulário v18 inválido — campo 'om_anos': tem de estar entre 0 e 50.")
+    return years
+
+
+def _v18_coordinates(value: object) -> tuple[float, float] | None:
+    if value in (None, ""):
+        return None
+    if not isinstance(value, str):
+        raise NotesImportError("Formulário v18 inválido — campo 'coordenadas': esperado texto no formato latitude, longitude.")
+    match = re.fullmatch(r"\s*([-+]?\d+(?:\.\d+)?)\s*,\s*([-+]?\d+(?:\.\d+)?)\s*", value)
+    if match is None:
+        raise NotesImportError("Formulário v18 inválido — campo 'coordenadas': use o formato latitude, longitude.")
+    lat, lon = (float(match.group(index)) for index in (1, 2))
+    if not math.isfinite(lat) or not math.isfinite(lon) or not -90 <= lat <= 90 or not -180 <= lon <= 180:
+        raise NotesImportError("Formulário v18 inválido — campo 'coordenadas': latitude ou longitude fora dos limites válidos.")
+    return lat, lon
+
+
+def _normalize_v18_payload(payload: dict) -> tuple[dict, bytes | None]:
+    version = payload.get("versao")
+    if not isinstance(version, str) or not version.strip():
+        raise NotesImportError("O payload não indica 'versao' — versão do formulário desconhecida.")
+    version = version.strip()
+    if version != "18":
+        safe_version = version if re.fullmatch(r"\d+(?:\.\d+)*", version) else "desconhecida"
+        raise NotesImportError(
+            f"Versão do formulário {safe_version!r} não é compatível com este importador "
+            f"(versões aceites: {', '.join(sorted(COMPATIBLE_FORM_VERSIONS))})."
+        )
+    fields = payload.get("campos")
+    if not isinstance(fields, dict):
+        raise NotesImportError("Formulário v18 inválido — campo 'campos': esperado objeto.")
+    if len(fields) > 1000 or any(not isinstance(key, str) or len(key) > 128 for key in fields):
+        raise NotesImportError("Formulário v18 inválido — campo 'campos': demasiados campos ou nomes inválidos.")
+    generated_at = payload.get("gerado_em")
+    if generated_at is not None and (not isinstance(generated_at, str) or len(generated_at) > 64):
+        raise NotesImportError("Formulário v18 inválido — campo 'gerado_em': esperado data ISO em texto.")
+    pending = payload.get("pendencias")
+    if pending is not None:
+        if not isinstance(pending, dict):
+            raise NotesImportError("Formulário v18 inválido — campo 'pendencias': esperado objeto.")
+        for key in ("conf", "falta", "erros"):
+            items = pending.get(key, [])
+            if not isinstance(items, list) or len(items) > 1000 or any(
+                not isinstance(item, str) or len(item) > 512 for item in items
+            ):
+                raise NotesImportError(f"Formulário v18 inválido — campo 'pendencias.{key}': esperada lista de textos curtos.")
+
+    values = {}
+    for key, field in fields.items():
+        if key in _V18_FIELD_KEYS:
+            values[key] = _v18_field_value(fields, key)
+        else:
+            _validate_v18_unknown_field(field)
+    calculated = payload.get("calculado")
+    if not isinstance(calculated, dict):
+        raise NotesImportError("Formulário v18 inválido — campo 'calculado': esperado objeto.")
+    power_value = calculated.get("potencia_pico_kwp")
+    if power_value is not None and (
+        isinstance(power_value, bool) or not isinstance(power_value, (int, float))
+    ):
+        raise NotesImportError("Formulário v18 inválido — campo 'calculado.potencia_pico_kwp': esperado número ou nulo.")
+    capacity = calculated.get("capacidade_total_kwh")
+    if capacity is not None and (isinstance(capacity, bool) or not isinstance(capacity, (int, float))):
+        raise NotesImportError("Formulário v18 inválido — campo 'calculado.capacidade_total_kwh': esperado número ou nulo.")
+    if isinstance(capacity, (int, float)) and (not math.isfinite(float(capacity)) or capacity < 0):
+        raise NotesImportError("Formulário v18 inválido — campo 'calculado.capacidade_total_kwh': número fora dos limites válidos.")
+
+    normalized: dict = {"formVersion": "18"}
+    direct_fields = {
+        "cliente": "cliente",
+        "nif": "nif",
+        "contacto_nome": "contacto",
+        "contacto_funcao": "funcao",
+        "contacto_tel": "telefone",
+        "contacto_email": "email",
+        "morada": "morada",
+        "cpe": "cpe",
+        "injecao": "injecao",
+        "om": "om",
+        "rgpd": "rgpd",
+        "upac": "upacExistente",
+        "urgencia": "urgencia",
+        "observacoes": "observacoes",
+        "pasta_projeto": "pastaProjeto",
+        "divergencia": "divergenciasHelioscope",
+        "pressupostos": "pressupostosProposta",
+    }
+    unknown_fields: list[dict[str, str]] = []
+    for source, target in direct_fields.items():
+        value = values.get(source)
+        if value not in (None, ""):
+            if source not in {"rgpd", "upac"} and not isinstance(value, str):
+                raise NotesImportError(f"Formulário v18 inválido — campo '{source}': esperado texto.")
+            if source in {"rgpd", "upac"} and not isinstance(value, (str, bool)):
+                raise NotesImportError(f"Formulário v18 inválido — campo '{source}': esperado texto ou booleano.")
+            normalized[target] = value
+
+    role_detail = values.get("contacto_funcao_outra")
+    if role_detail not in (None, ""):
+        if not isinstance(role_detail, str):
+            raise NotesImportError("Formulário v18 inválido — campo 'contacto_funcao_outra': esperado texto.")
+        role = normalized.get("funcao")
+        if role:
+            if _normalize_label(role) == "outra":
+                normalized["funcao"] = f"Outra — {role_detail}"
+            elif _normalize_label(role) != _normalize_label(role_detail):
+                normalized["funcao"] = f"{role} — {role_detail}"
+        else:
+            normalized["funcao"] = role_detail
+
+    om_years = _v18_om_years(values.get("om_anos"))
+    if om_years is not None:
+        normalized["omAnos"] = str(om_years)
+        om_value = normalized.get("om")
+        if om_value:
+            normalized["om"] = f"{om_value.rstrip()}, {om_years} anos"
+
+    divergence_detail = values.get("divergencia_det")
+    if divergence_detail not in (None, ""):
+        if not isinstance(divergence_detail, str):
+            raise NotesImportError("Formulário v18 inválido — campo 'divergencia_det': esperado texto.")
+        divergence = normalized.get("divergenciasHelioscope")
+        normalized["divergenciasHelioscope"] = (
+            f"{divergence.rstrip()} — {divergence_detail}" if divergence else divergence_detail
+        )
+    for source, label in (("tipo_empresa", "Tipo de empresa"), ("tipo_empresa_outra", "Outro tipo de empresa"), ("cpe", "CPE")):
+        value = values.get(source)
+        if value not in (None, ""):
+            if not isinstance(value, str):
+                raise NotesImportError(f"Formulário v18 inválido — campo '{source}': esperado texto.")
+            unknown_fields.append({"label": label, "value": value})
+
+    coordinates = _v18_coordinates(values.get("coordenadas"))
+    if coordinates is not None:
+        normalized["lat"], normalized["lon"] = coordinates
+
+    panels = values.get("paineis")
+    if panels not in (None, ""):
+        if not isinstance(panels, dict):
+            raise NotesImportError("Formulário v18 inválido — campo 'paineis': esperado objeto com qtd e wp.")
+        panel_values = {}
+        try:
+            quantity = _v18_number(panels.get("qtd"), "paineis.qtd", integer=True)
+        except NotesImportError:
+            if isinstance(panels.get("qtd"), str) and _normalize_label(panels["qtd"]) in _PENDING_VALUE_LABELS:
+                panel_values["quantidadeTexto"] = panels["qtd"]
+                quantity = None
+            else:
+                raise
+        try:
+            unit_power = _v18_number(panels.get("wp"), "paineis.wp")
+        except NotesImportError:
+            if isinstance(panels.get("wp"), str) and _normalize_label(panels["wp"]) in _PENDING_VALUE_LABELS:
+                panel_values["potenciaWpTexto"] = panels["wp"]
+                unit_power = None
+            else:
+                raise
+        if quantity is not None:
+            panel_values["quantidade"] = quantity
+        if unit_power is not None:
+            panel_values["potenciaWp"] = unit_power
+        normalized["paineis"] = panel_values
+
+    inverters = values.get("inversores")
+    if inverters not in (None, ""):
+        if not isinstance(inverters, list):
+            raise NotesImportError("Formulário v18 inválido — campo 'inversores': esperada lista.")
+        if len(inverters) > 1000:
+            raise NotesImportError("Formulário v18 inválido — campo 'inversores': demasiados itens.")
+        normalized_inverters = []
+        for index, item in enumerate(inverters):
+            field_name = f"inversores[{index}]"
+            if not isinstance(item, dict):
+                raise NotesImportError(f"Formulário v18 inválido — campo '{field_name}': esperado objeto.")
+            model = item.get("modelo")
+            category = item.get("cat")
+            if not isinstance(model, str) or not isinstance(category, str):
+                raise NotesImportError(f"Formulário v18 inválido — campo '{field_name}': modelo e categoria têm de ser texto.")
+            model = f"{category.strip()} — {model.strip()}" if category.strip() else model.strip()
+            inverter = {"modelo": model}
+            try:
+                quantity = _v18_number(item.get("qtd"), f"{field_name}.qtd", integer=True)
+            except NotesImportError:
+                raw_quantity = item.get("qtd")
+                if isinstance(raw_quantity, str) and _normalize_label(raw_quantity) in _PENDING_VALUE_LABELS:
+                    inverter["quantidadeTexto"] = raw_quantity
+                    quantity = None
+                else:
+                    raise
+            if quantity is not None:
+                inverter["quantidade"] = quantity
+            elif item.get("qtd") not in (None, "") and "quantidadeTexto" not in inverter:
+                inverter["quantidadeTexto"] = str(item["qtd"])
+            normalized_inverters.append(inverter)
+        normalized["inversores"] = normalized_inverters
+
+    for source, target in (("bateria", "baterias"), ("backup", "backup")):
+        value = values.get(source)
+        if value in (None, ""):
+            continue
+        if not isinstance(value, dict) or not isinstance(value.get("modelo"), str):
+            raise NotesImportError(f"Formulário v18 inválido — campo '{source}': esperado objeto com modelo textual.")
+        model = value["modelo"].strip()
+        if len(model) > 256:
+            raise NotesImportError(f"Formulário v18 inválido — campo '{source}.modelo': texto demasiado longo.")
+        quantity = value.get("qtd")
+        if quantity not in (None, "") and (not isinstance(quantity, str) or len(quantity) > 64):
+            raise NotesImportError(f"Formulário v18 inválido — campo '{source}.qtd': esperado texto.")
+        detail = f"{quantity.strip()} × {model}" if isinstance(quantity, str) and quantity.strip() else model
+        if source == "bateria":
+            normalized[target] = detail
+        else:
+            normalized[target] = _parse_boolean(model)
+            if model:
+                unknown_fields.append({"label": "Backup box", "value": detail})
+
+    extras = values.get("extras")
+    if extras not in (None, ""):
+        if not isinstance(extras, list):
+            raise NotesImportError("Formulário v18 inválido — campo 'extras': esperada lista.")
+        if len(extras) > 1000:
+            raise NotesImportError("Formulário v18 inválido — campo 'extras': demasiados itens.")
+        rendered_extras = []
+        for index, item in enumerate(extras):
+            if not isinstance(item, dict) or not isinstance(item.get("modelo"), str):
+                raise NotesImportError(f"Formulário v18 inválido — campo 'extras[{index}]': esperado modelo textual.")
+            if (
+                len(item["modelo"]) > 256
+                or (item.get("cat") is not None and not isinstance(item["cat"], str))
+                or (isinstance(item.get("cat"), str) and len(item["cat"]) > 256)
+            ):
+                raise NotesImportError(f"Formulário v18 inválido — campo 'extras[{index}]': modelo ou categoria inválidos.")
+            quantity = item.get("qtd")
+            if quantity is not None and (not isinstance(quantity, str) or len(quantity) > 64):
+                raise NotesImportError(f"Formulário v18 inválido — campo 'extras[{index}].qtd': esperado texto curto.")
+            category = item.get("cat") or ""
+            model = f"{category.strip()} — {item['modelo'].strip()}" if category.strip() else item["modelo"].strip()
+            rendered_extras.append(f"{quantity} × {model}" if quantity else model)
+        if rendered_extras:
+            normalized["outroEquipamento"] = "; ".join(rendered_extras)
+
+    effective_power = power_value
+    normalized_panels = normalized.get("paineis")
+    if (
+        effective_power is None
+        and isinstance(normalized_panels, dict)
+        and normalized_panels.get("quantidade") is not None
+        and normalized_panels.get("potenciaWp") is not None
+    ):
+        effective_power = normalized_panels["quantidade"] * normalized_panels["potenciaWp"] / 1000
+    if effective_power is not None:
+        normalized["potenciaKwp"] = float(effective_power)
+        normalized["potenciaKwpCalculada"] = float(effective_power)
+
+    attachments = values.get("anexos")
+    photo_candidate: bytes | None = None
+    attachment_metadata: list[dict[str, object]] = []
+    if attachments not in (None, ""):
+        if not isinstance(attachments, list):
+            raise NotesImportError("Formulário v18 inválido — campo 'anexos': esperada lista.")
+        if len(attachments) > 1000:
+            raise NotesImportError("Formulário v18 inválido — campo 'anexos': demasiados itens.")
+        for index, item in enumerate(attachments):
+            if not isinstance(item, dict) or not isinstance(item.get("nome"), str):
+                raise NotesImportError(f"Formulário v18 inválido — campo 'anexos[{index}]': esperado nome textual.")
+            if len(item["nome"]) > 512:
+                raise NotesImportError(f"Formulário v18 inválido — campo 'anexos[{index}].nome': texto demasiado longo.")
+            data_url = item.get("dados")
+            if data_url is not None and not isinstance(data_url, str):
+                raise NotesImportError(f"Formulário v18 inválido — campo 'anexos[{index}].dados': esperado texto.")
+            mime, size = _attachment_from_url(data_url or "")
+            declared_size = item.get("tamanho")
+            if declared_size is not None:
+                _validate_integer(declared_size, f"anexos[{index}].tamanho", maximum=100_000_000)
+                size = declared_size
+            metadata = {"nome": _safe_text(item["nome"]), "tipo": mime}
+            if size is not None:
+                metadata["tamanho"] = size
+            attachment_metadata.append(metadata)
+            image_flag = item.get("img")
+            if image_flag is not None and not isinstance(image_flag, bool):
+                raise NotesImportError(f"Formulário v18 inválido — campo 'anexos[{index}].img': esperado booleano.")
+            if photo_candidate is None and data_url and (image_flag is True or mime in {"image/jpeg", "image/png", "image/webp"}):
+                is_text_attachment = mime == "text/plain" or item["nome"].lower().endswith(".txt")
+                decoded = None if is_text_attachment else _decode_photo_data_url(data_url, image_flag=image_flag is True)
+                if decoded is not None:
+                    photo_candidate = decoded[0]
+                    metadata["tipo"] = decoded[1]
+
+    normalized["anexos"] = attachment_metadata
+    if unknown_fields:
+        normalized["camposDesconhecidos"] = unknown_fields
+    return normalized, photo_candidate
+
+
+def _extract_payload_and_photo(*, filename: str, content: bytes) -> tuple[dict, bytes | None]:
+    """Parse an export, extracting only a validated project-photo candidate."""
     lower_name = filename.lower()
+    payload: object
+    photo_candidate: bytes | None = None
     if lower_name.endswith(".json"):
         try:
-            text = content.decode("utf-8")
+            # json.loads decodes UTF-8 bytes itself, avoiding an extra full-size
+            # text copy while the upload buffer is still alive.
+            payload = json.loads(content)
         except UnicodeDecodeError as exc:
             raise NotesImportError("Ficheiro JSON com encoding inválido (esperado UTF-8).") from exc
-        try:
-            return json.loads(text)
         except (json.JSONDecodeError, ValueError, OverflowError, RecursionError) as exc:
             raise NotesImportError("JSON inválido ou demasiado complexo.") from exc
-
-    if lower_name.endswith(".html") or lower_name.endswith(".htm"):
+    elif lower_name.endswith(".html") or lower_name.endswith(".htm"):
         try:
             html_text = content.decode("utf-8")
         except UnicodeDecodeError as exc:
@@ -1404,9 +1860,9 @@ def extract_payload(*, filename: str, content: bytes) -> dict:
         except (ValueError, RecursionError) as exc:
             raise NotesImportError("HTML inválido ou demasiado complexo.") from exc
         if not extractor.captured or not extractor.captured.strip():
-            legacy_payload = _extract_legacy_html_payload(html_text)
+            legacy_payload, photo_candidate = _extract_legacy_html_payload_with_photo(html_text)
             if legacy_payload is not None:
-                return legacy_payload
+                return legacy_payload, photo_candidate
             raise NotesImportError(
                 "Não foi encontrado o bloco de dados estruturados "
                 f'(<script type="application/json" id="{SCRIPT_TAG_ID}">) no HTML. '
@@ -1414,11 +1870,27 @@ def extract_payload(*, filename: str, content: bytes) -> dict:
                 "ou envie o JSON em separado."
             )
         try:
-            return json.loads(extractor.captured)
+            payload = json.loads(extractor.captured)
         except (json.JSONDecodeError, ValueError, OverflowError, RecursionError) as exc:
             raise NotesImportError("O bloco de dados estruturados não é JSON válido ou é demasiado complexo.") from exc
+    else:
+        raise NotesImportError("Extensão de ficheiro não suportada (use .html, .htm ou .json).")
 
-    raise NotesImportError(f"Extensão de ficheiro não suportada: {filename!r} (use .html, .htm ou .json).")
+    # Enforce structural limits on the submitted JSON, before v18 fields and
+    # unknown members are discarded during normalization.
+    _validate_json_tree(payload)
+    if not isinstance(payload, dict):
+        return payload, None  # validate_payload emite a mensagem estrutural segura.
+    if "versao" in payload or "campos" in payload:
+        normalized, photo_candidate = _normalize_v18_payload(payload)
+        return normalized, photo_candidate
+    return payload, None
+
+
+def extract_payload(*, filename: str, content: bytes) -> dict:
+    """Devolve os campos normalizados sem conservar conteúdo dos anexos."""
+    payload, _ = _extract_payload_and_photo(filename=filename, content=content)
+    return payload
 
 
 def sanitize_document_for_read(*, filename: str, raw_document_text: object) -> str:
@@ -1442,7 +1914,7 @@ def sanitize_document_for_read(*, filename: str, raw_document_text: object) -> s
         return DOCUMENT_OMITTED_PLACEHOLDER
 
 
-def _extract_legacy_html_payload(html_text: str) -> dict | None:
+def _extract_legacy_html_payload_with_photo(html_text: str) -> tuple[dict | None, bytes | None]:
     """Extrai um export estrutural v10/v11/v12 sem nomes de cliente.
 
     A versão é lida do rodapé quando existe. Um HTML estrutural sem versão
@@ -1457,39 +1929,136 @@ def _extract_legacy_html_payload(html_text: str) -> dict | None:
     except (ValueError, RecursionError) as exc:
         raise NotesImportError("HTML inválido ou demasiado complexo.") from exc
     if not parser.fields.get("cliente"):
-        return None
+        return None, parser.photo_candidate_bytes
     payload = {
         "formVersion": parser.form_version,
         **{key: value for key, value in parser.fields.items() if value not in (None, "")},
     }
     if parser.unknown_fields:
-        payload["camposDesconhecidos"] = [
-            {
-                "label": label if parser.form_version != "10" else label.lower(),
-                "value": value,
-            }
-            for label, value in parser.unknown_fields
-        ]
+        if parser.form_version != "18":
+            payload["camposDesconhecidos"] = [
+                {
+                    "label": label if parser.form_version != "10" else label.lower(),
+                    "value": value,
+                }
+                for label, value in parser.unknown_fields
+            ]
+    raw_coordinates = payload.pop("coordenadasRaw", None)
+    if parser.form_version == "18":
+        if raw_coordinates is not None:
+            raise NotesImportError("Formulário v18 inválido — campo 'coordenadas': use o formato latitude, longitude.")
+        if payload.get("potenciaKwpCalculada") is not None:
+            payload["potenciaKwp"] = payload["potenciaKwpCalculada"]
+    return payload, parser.photo_candidate_bytes if parser.form_version == "18" else None
+
+
+def _extract_legacy_html_payload(html_text: str) -> dict | None:
+    """Compatibilidade de chamada interna para os testes e parsers antigos."""
+    payload, _ = _extract_legacy_html_payload_with_photo(html_text)
     return payload
 
 
 _MAX_GENERIC_STRING_LENGTH = 10_000
 _MAX_GENERIC_ITEMS = 10_000
 _MAX_JSON_DEPTH = 32
+_SAFE_JSON_FIELD_KEYS = frozenset(
+    {
+        *_V18_FIELD_KEYS,
+        "versao",
+        "gerado_em",
+        "pendencias",
+        "calculado",
+        "campos",
+        "rotulo",
+        "tipo",
+        "seccao",
+        "estado",
+        "obrigatorio",
+        "valor",
+        "conf",
+        "falta",
+        "erros",
+        "potencia_pico_kwp",
+        "capacidade_total_kwh",
+        "qtd",
+        "wp",
+        "cat",
+        "modelo",
+        "nome",
+        "img",
+        "dados",
+        "tamanho",
+        "formVersion",
+        "cliente",
+        "nif",
+        "contacto",
+        "funcao",
+        "telefone",
+        "email",
+        "morada",
+        "distrito",
+        "concelho",
+        "potenciaKwpRaw",
+        "paineis",
+        "quantidade",
+        "potenciaWp",
+        "descricao",
+        "inversores",
+        "baterias",
+        "carregadoresVe",
+        "tipoInstalacao",
+        "injecao",
+        "om",
+        "controlador",
+        "omAnos",
+        "pastaProjeto",
+        "urgencia",
+        "observacoes",
+        "divergenciasHelioscope",
+        "helioscopeIgnorar",
+        "pressupostosProposta",
+        "contactos",
+        "anexos",
+        "camposDesconhecidos",
+        "label",
+        "value",
+        "mime",
+        "prioridade",
+        "lat",
+        "lon",
+        "potenciaKwp",
+        "potenciaKwpCalculada",
+        "potenciaKwpDeclarada",
+        "tipoEmpresa",
+        "upacExistente",
+        "rgpd",
+        "backup",
+        "extras",
+        "outroEquipamento",
+        "cpe",
+    }
+)
 
 
 def _validation_error(field: str, message: str) -> NotesImportError:
     return NotesImportError(f"Campo '{field}' inválido: {message}.")
 
 
-def _validate_json_tree(value: object, *, path: str = "$", depth: int = 0) -> None:
+def _validate_json_tree(
+    value: object,
+    *,
+    path: str = "$",
+    depth: int = 0,
+    context: str = "root",
+) -> None:
     if depth > _MAX_JSON_DEPTH:
         raise _validation_error(path, "estrutura demasiado profunda")
     if isinstance(value, float) and not math.isfinite(value):
         raise _validation_error(path, "o número tem de ser finito")
     if isinstance(value, str):
-        if len(value) > _MAX_GENERIC_STRING_LENGTH:
-            raise _validation_error(path, f"texto demasiado longo (máximo {_MAX_GENERIC_STRING_LENGTH} caracteres)")
+        maximum = MAX_UPLOAD_BYTES if context == "v18_attachment_data" else _MAX_GENERIC_STRING_LENGTH
+        if len(value) > maximum:
+            raise _validation_error(path, f"texto demasiado longo (máximo {maximum} caracteres)")
         return
     if isinstance(value, dict):
         if len(value) > _MAX_GENERIC_ITEMS:
@@ -1497,12 +2066,34 @@ def _validate_json_tree(value: object, *, path: str = "$", depth: int = 0) -> No
         for key, child in value.items():
             if not isinstance(key, str):
                 raise _validation_error(path, "os nomes dos campos têm de ser texto")
-            _validate_json_tree(child, path=f"{path}.{key}", depth=depth + 1)
+            child_path = f"{path}.{key if key in _SAFE_JSON_FIELD_KEYS else 'campo não reconhecido'}"
+            child_context = context
+            if context == "v18_attachment_data":
+                # The large allowance applies to the direct string value only.
+                child_context = "generic"
+            elif context == "root" and key == "campos":
+                child_context = "v18_fields"
+            elif context == "v18_fields" and key == "anexos":
+                child_context = "v18_attachment_field"
+            elif context == "v18_attachment_field" and key == "valor":
+                child_context = "v18_attachment_list"
+            elif context == "v18_attachment_item":
+                # Only the item's direct `dados` value may use the upload-sized
+                # allowance. Nested fields named `dados` remain generic JSON.
+                child_context = "v18_attachment_data" if key == "dados" else "generic"
+            _validate_json_tree(child, path=child_path, depth=depth + 1, context=child_context)
     elif isinstance(value, list):
         if len(value) > _MAX_GENERIC_ITEMS:
             raise _validation_error(path, "demasiados itens")
         for index, child in enumerate(value):
-            _validate_json_tree(child, path=f"{path}[{index}]", depth=depth + 1)
+            child_context = (
+                "v18_attachment_item"
+                if context == "v18_attachment_list"
+                else "generic"
+                if context == "v18_attachment_data"
+                else context
+            )
+            _validate_json_tree(child, path=f"{path}[{index}]", depth=depth + 1, context=child_context)
 
 
 def _validate_text_field(payload: dict, key: str, maximum: int) -> None:
@@ -1575,6 +2166,9 @@ def _validate_payload_types(payload: object) -> None:
     }
     for key, maximum in text_limits.items():
         _validate_text_field(payload, key, maximum)
+
+    if payload.get("formVersion") == "18":
+        _v18_om_years(payload.get("omAnos"))
 
     for key, minimum, maximum in (
         ("lat", -90.0, 90.0),
@@ -1788,6 +2382,9 @@ def _validate_structured_form_semantics(payload: dict, form_version: str) -> Non
 
 def validate_payload(payload: dict) -> str:
     """Valida tipos, limites e mínimos e devolve a versão do formulário."""
+    if isinstance(payload, dict) and ("versao" in payload or "campos" in payload):
+        _validate_json_tree(payload)
+        payload, _ = _normalize_v18_payload(payload)
     _validate_payload_types(payload)
 
     form_version = payload.get("formVersion")
@@ -1795,8 +2392,9 @@ def validate_payload(payload: dict) -> str:
         raise NotesImportError("O payload não indica 'formVersion' — versão do formulário desconhecida.")
     form_version = form_version.strip()
     if form_version not in COMPATIBLE_FORM_VERSIONS:
+        safe_version = form_version if re.fullmatch(r"\d+(?:\.\d+)*", form_version) else "desconhecida"
         raise NotesImportError(
-            f"Versão do formulário {form_version!r} não é compatível com este importador "
+            f"Versão do formulário {safe_version!r} não é compatível com este importador "
             f"(versões aceites: {', '.join(sorted(COMPATIBLE_FORM_VERSIONS))})."
         )
 
@@ -2097,10 +2695,39 @@ def find_matching_projects(db: Session, mapped: dict) -> tuple[list[Project], st
     return active_candidates, strategy, deleted_match
 
 
+def _expire_photo_candidates(db: Session) -> None:
+    """Opportunistically discard stale or non-pending photo candidates."""
+    cutoff = dt.datetime.now(dt.timezone.utc) - dt.timedelta(days=7)
+    old_candidates = (
+        select(FieldImportBatch.id)
+        .where(
+            FieldImportBatch.photo_candidate_bytes.is_not(None),
+            or_(
+                FieldImportBatch.status != BATCH_STATUS_PENDING_CONFIRMATION,
+                FieldImportBatch.started_at < cutoff,
+            ),
+        )
+        .order_by(FieldImportBatch.started_at.asc())
+        .limit(100)
+    )
+    try:
+        db.execute(
+            update(FieldImportBatch)
+            .where(FieldImportBatch.id.in_(old_candidates))
+            .values(photo_candidate_bytes=None)
+            .execution_options(synchronize_session=False)
+        )
+        db.commit()
+    except Exception:
+        db.rollback()
+        logger.warning("Não foi possível expirar candidatas antigas de fotografia dos lotes.")
+
+
 def preview_notes_import(
     db: Session, *, filename: str, content: bytes, uploaded_by_person_id: uuid.UUID | None
 ) -> FieldImportBatch:
     _ensure_clean_import_session(db)
+    _expire_photo_candidates(db)
     if len(content) > MAX_UPLOAD_BYTES:
         raise NotesImportError(f"Ficheiro demasiado grande (máximo {MAX_UPLOAD_BYTES // (1024 * 1024)} MB).")
     _validate_filename(filename)
@@ -2120,7 +2747,7 @@ def preview_notes_import(
         # pelo hash do ficheiro.
         return existing
 
-    payload = extract_payload(filename=filename, content=content)
+    payload, photo_candidate = _extract_payload_and_photo(filename=filename, content=content)
     try:
         form_version = validate_payload(payload)
         sanitized_payload = _sanitize_payload(payload)
@@ -2138,6 +2765,28 @@ def preview_notes_import(
     except (ValueError, OverflowError, RecursionError, TypeError) as exc:
         raise NotesImportError("Dados importados inválidos ou demasiado complexos.") from exc
     candidates, strategy, deleted_match = find_matching_projects(db, mapped)
+    if form_version == "18":
+        import_preview: dict[str, str] = {}
+        attachments = sanitized_payload.get("anexos") or []
+        if attachments:
+            details = "; ".join(_format_attachment_metadata(item) for item in attachments)
+            import_preview["anexos"] = f"Anexos não importados: {details}"
+        if photo_candidate is not None:
+            single_target = candidates[0] if len(candidates) == 1 and not deleted_match else None
+            if single_target is not None and single_target.primary_photo_storage_name:
+                import_preview["fotografia_principal"] = (
+                    "O projeto já tem foto principal; a imagem do anexo não será usada nem substituirá a existente."
+                )
+            elif len(candidates) > 1:
+                import_preview["fotografia_principal"] = (
+                    "A primeira imagem válida será usada como foto do projeto se o alvo escolhido ainda não tiver foto principal."
+                )
+            else:
+                import_preview["fotografia_principal"] = (
+                    "A primeira imagem válida será usada como foto do projeto ao aplicar."
+                )
+        if import_preview:
+            mapped["import"] = import_preview
 
     source_type = SOURCE_TYPE_NOTES_JSON if lower_name.endswith(".json") else SOURCE_TYPE_NOTES_HTML
     batch = FieldImportBatch(
@@ -2147,6 +2796,7 @@ def preview_notes_import(
         form_version=form_version,
         raw_payload_json=raw_payload_json,
         raw_document_text=raw_document_text,
+        photo_candidate_bytes=photo_candidate,
         status=BATCH_STATUS_PENDING_CONFIRMATION,
         started_by_person_id=uploaded_by_person_id,
     )
@@ -2372,7 +3022,7 @@ def resolve_conflict(
     batch_id = db.query(FieldImportRecord.batch_id).filter(FieldImportRecord.id == conflict.record_id).scalar()
     if batch_id is None:
         raise NotesImportError("Conflito sem lote de importação.")
-    _lock_pending_batch(db, batch_id)
+    batch = _lock_pending_batch(db, batch_id)
     conflict_query = db.query(FieldImportConflict).populate_existing().filter(FieldImportConflict.id == conflict.id)
     if db.get_bind().dialect.name == "postgresql":
         conflict_query = conflict_query.with_for_update()
@@ -2384,6 +3034,8 @@ def resolve_conflict(
     conflict.resolution = resolution
     conflict.resolved_by_person_id = resolved_by_person_id
     conflict.resolved_at = dt.datetime.now(dt.timezone.utc)
+    if resolution == CONFLICT_RESOLUTION_KEEP_OLD:
+        batch.photo_candidate_bytes = None
     db.flush()
     db.refresh(conflict)
     return conflict
@@ -2413,7 +3065,6 @@ def apply_notes_import(
     if record is None:
         db.flush()
         raise NotesImportError("Lote sem registo — nada para aplicar.")
-
     try:
         candidate_ids = {uuid.UUID(value) for value in json.loads(record.candidate_project_ids_json or "[]")}
         mapped = json.loads(record.mapped_fields_json)
@@ -2422,7 +3073,7 @@ def apply_notes_import(
     if not isinstance(mapped, dict):
         raise NotesImportError("Dados de staging inválidos — o mapeamento não é um objeto.")
     if record.match_strategy == "unavailable":
-        raise NotesImportError("Correspondência indisponível — faça novo preview.")
+        raise ImportTargetUnavailableError("Correspondência indisponível — faça novo preview.")
 
     if target_project_id is not None and target_project_id not in candidate_ids:
         db.flush()
@@ -2449,7 +3100,7 @@ def apply_notes_import(
                 .one_or_none()
             )
             if target_project is None:
-                raise NotesImportError("Projeto alvo não encontrado.")
+                raise ImportTargetUnavailableError("Projeto alvo não encontrado.")
             record.target_project_id = selected_target
             _create_conflicts_for_record(db, record=record, target_project=target_project, mapped=mapped)
             db.flush()
@@ -2464,7 +3115,9 @@ def apply_notes_import(
         current_candidates, _, deleted_match = find_matching_projects(db, mapped)
         if current_candidates or deleted_match:
             db.flush()
-            raise NotesImportError("A correspondência mudou desde o preview — faça novo preview antes de aplicar.")
+            raise ImportTargetUnavailableError(
+                "A correspondência mudou desde o preview — faça novo preview antes de aplicar."
+            )
         project = Project(name=mapped["project"].get("client_name") or "Projeto sem nome (importação)")
         for field_name, value in mapped["project"].items():
             setattr(project, field_name, value)
@@ -2473,7 +3126,7 @@ def apply_notes_import(
     else:
         if selected_target is None:
             db.flush()
-            raise NotesImportError("Projeto alvo não encontrado.")
+            raise ImportTargetUnavailableError("Projeto alvo não encontrado.")
         project_query = (
             db.query(Project)
             .populate_existing()
@@ -2484,7 +3137,7 @@ def apply_notes_import(
         project = project_query.one_or_none()
         if project is None:
             db.flush()
-            raise NotesImportError("Projeto alvo não encontrado.")
+            raise ImportTargetUnavailableError("Projeto alvo não encontrado.")
 
         _revalidate_record_target(db, record=record, target_project=project, mapped=mapped)
         db.flush()
@@ -2565,6 +3218,7 @@ def apply_notes_import(
     batch.status = BATCH_STATUS_APPLIED
     batch.applied_by_person_id = applied_by_person_id
     batch.applied_at = dt.datetime.now(dt.timezone.utc)
+    batch.photo_candidate_bytes = None
     db.flush()
     db.refresh(project)
     return project
