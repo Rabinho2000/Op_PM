@@ -126,6 +126,25 @@ describe("Metas e indicadores", () => {
     );
   });
 
+  it("mostra a tabela e o seletor de anos com a lista recebida da API", async () => {
+    const yearly = Array.from({ length: 8 }, (_, index) => ({
+      year: 2019 + index,
+      installations: String(index),
+      kwp: `${index}.000`,
+    }));
+    api.getPerformanceSummary.mockResolvedValueOnce(summary({ yearly }));
+    renderWithProviders(<Performance />, { me: makeMe({ permissions: ["performance.view_all"] }) });
+
+    const yearSelect = await screen.findByLabelText("Ano");
+    await screen.findByRole("cell", { name: "2019" });
+    expect(Array.from((yearSelect as HTMLSelectElement).options).map((option) => Number(option.value))).toEqual(
+      yearly.map((item) => item.year),
+    );
+    for (const item of yearly) {
+      expect(screen.getByRole("cell", { name: String(item.year) })).toBeInTheDocument();
+    }
+  });
+
   it("não gera valores inválidos quando o objetivo é zero", async () => {
     api.getPerformanceSummary.mockResolvedValueOnce(summary({
       goals: [goal({ target_value: "0", realized: "5", percent: 0, missing: "0", expected_pace: "0" })],

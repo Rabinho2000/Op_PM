@@ -95,6 +95,7 @@ export const PROJECT_FIELD_LABELS: Record<string, string> = {
   upac_registration: "Registo UPAC",
   m2m_card: "Cartão M2M",
   upac_connection_date_raw: "Data de ligação",
+  clickup_task_id: "ID da tarefa ClickUp",
   award_year_raw: "Ano de adjudicação",
   "payment.adjudicacao": "Pagamento recebido — Adjudicação",
   "payment.entrada_obra": "Pagamento recebido — Entrada de Obra",

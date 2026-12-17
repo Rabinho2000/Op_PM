@@ -107,6 +107,7 @@ const TEXT_FIELDS: { key: keyof Project; multiline?: boolean; type?: string }[] 
   { key: "address" },
   { key: "start_date", type: "date" },
   { key: "upac_connection_date_raw", type: "date" },
+  { key: "clickup_task_id" },
   { key: "role" },
   { key: "equipment_notes", multiline: true },
   { key: "injection_notes", multiline: true },

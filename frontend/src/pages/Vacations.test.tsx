@@ -13,6 +13,8 @@ const api = vi.hoisted(() => ({
   createHoliday: vi.fn(),
   updateHoliday: vi.fn(),
   deleteHoliday: vi.fn(),
+  createAbsence: vi.fn(),
+  listPeople: vi.fn(),
   listCollaboratorBirthdays: vi.fn(),
   listVacationBalances: vi.fn(),
   updateVacationBalance: vi.fn(),
@@ -39,6 +41,10 @@ function holiday(date: string) {
 beforeEach(() => {
   Object.values(api).forEach((fn) => fn.mockReset());
   api.listAbsences.mockResolvedValue([]);
+  api.createAbsence.mockResolvedValue({});
+  api.listPeople.mockResolvedValue([
+    { id: "person-target", display_name: "Pessoa Sintética", is_active: true },
+  ]);
   api.getDashboardSummary.mockResolvedValue(
     makeSummary({
       upcoming_birthdays: [
@@ -206,5 +212,50 @@ describe("Calendário de férias — erros do resumo", () => {
       }),
     );
     expect(api.setPersonBirthDate).not.toHaveBeenCalled();
+  });
+});
+
+describe("Registo de férias", () => {
+  const manager = makeMe({ permissions: ["absence.view_all", "absence.manage_all"] });
+
+  it("mostra dias úteis com feriado excluído e regista o intervalo para outra pessoa", async () => {
+    api.listHolidays.mockImplementation((from?: string) =>
+      Promise.resolve(from === "2031-06-09" ? [holiday("2031-06-10")] : []),
+    );
+    renderWithProviders(<Vacations />, { me: manager });
+    fireEvent.click(await screen.findByRole("button", { name: /registar ausência/i }));
+    await screen.findByRole("option", { name: "Pessoa Sintética" });
+    fireEvent.change(await screen.findByLabelText("Pessoa"), { target: { value: "person-target" } });
+    fireEvent.change(screen.getByLabelText(/^Início/), { target: { value: "2031-06-09" } });
+    fireEvent.change(screen.getByLabelText(/^Fim/), { target: { value: "2031-06-22" } });
+
+    expect(await screen.findByText("9 dias úteis")).toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: "Registar" }));
+    await waitFor(() => expect(api.createAbsence).toHaveBeenCalledWith({
+      person_id: "person-target",
+      start_date: "2031-06-09",
+      end_date: "2031-06-22",
+      type: "ferias",
+      note: "",
+    }));
+  });
+
+  it("permite enviar um único dia a outra pessoa e mostra o erro da API", async () => {
+    api.createAbsence.mockRejectedValue(new ApiError(400, "Não foi possível registar este dia."));
+    renderWithProviders(<Vacations />, { me: manager });
+    fireEvent.click(await screen.findByRole("button", { name: /registar ausência/i }));
+    await screen.findByRole("option", { name: "Pessoa Sintética" });
+    fireEvent.change(await screen.findByLabelText("Pessoa"), { target: { value: "person-target" } });
+    fireEvent.change(screen.getByLabelText(/^Início/), { target: { value: "2031-06-09" } });
+    fireEvent.click(screen.getByRole("button", { name: "Registar" }));
+
+    await waitFor(() => expect(api.createAbsence).toHaveBeenCalledWith({
+      person_id: "person-target",
+      start_date: "2031-06-09",
+      end_date: "2031-06-09",
+      type: "ferias",
+      note: "",
+    }));
+    expect(await screen.findByRole("alert")).toHaveTextContent("Não foi possível registar este dia.");
   });
 });

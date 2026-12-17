@@ -14,10 +14,16 @@ from app.models.inventory import (
     LOCATION_TYPE_PROJECT,
     InventoryCatalogHistory,
     InventoryItem,
+    InventoryItemDocument,
     InventoryLocation,
+    InventoryMovement,
     INVENTORY_OWNER_SOLCOR,
+    INVENTORY_OWNER_VERDE_MILENAR,
     INVENTORY_OWNERS,
+    MaterialRequestItem,
+    ProjectMaterialRequirement,
 )
+from app.models.document import Document
 from app.models.project import Project
 from app.models.supplier import Supplier
 from app.schemas.inventory_catalog import (
@@ -28,6 +34,7 @@ from app.schemas.inventory_catalog import (
     normalize_inventory_category_for_read,
 )
 from app.services.inventory_categories import resolve_inventory_category
+from app.services.inventory import physical_stock_by_location
 
 
 def inventory_item_section_label(item: InventoryItem) -> str:
@@ -55,6 +62,10 @@ class CatalogError(ValueError):
 
 
 class DuplicateCatalogValueError(CatalogError):
+    pass
+
+
+class InventoryItemHasHistoryError(CatalogError):
     pass
 
 
@@ -191,6 +202,71 @@ def deactivate_inventory_item(
         deactivate=True,
         actor_person_id=actor_person_id,
     )
+
+
+ITEM_HAS_HISTORY_MESSAGE = "Este artigo já tem histórico; desativa-o em vez de o apagar."
+
+
+def delete_inventory_item(
+    db: Session,
+    *,
+    item: InventoryItem,
+    actor_person_id: uuid.UUID | None,
+) -> tuple[str | None, list[str]]:
+    """Apaga apenas artigos sem histórico nem referências permanentes.
+
+    Os nomes dos ficheiros são devolvidos à rota para remoção depois do commit.
+    A linha de auditoria é gravada na mesma transação e não tem FK para o item.
+    """
+    locked_item = db.execute(
+        select(InventoryItem).where(InventoryItem.id == item.id).with_for_update()
+    ).scalar_one_or_none()
+    if locked_item is None:
+        raise CatalogError("O artigo de inventário não existe.")
+    item = locked_item
+
+    has_movement = db.query(InventoryMovement.id).filter(InventoryMovement.item_id == item.id).first() is not None
+    has_request_item = (
+        db.query(MaterialRequestItem.id).filter(MaterialRequestItem.item_id == item.id).first() is not None
+    )
+    has_requirement = (
+        db.query(ProjectMaterialRequirement.id)
+        .filter(ProjectMaterialRequirement.item_id == item.id)
+        .first()
+        is not None
+    )
+    has_document_reference = (
+        db.query(Document.id).filter(Document.material_item_id == item.id).first() is not None
+    )
+    has_stock = any(
+        row["physical_stock"] != 0
+        for owner in (INVENTORY_OWNER_SOLCOR, INVENTORY_OWNER_VERDE_MILENAR)
+        for row in physical_stock_by_location(db, item.id, owner)
+    )
+    if has_movement or has_request_item or has_requirement or has_document_reference or has_stock:
+        raise InventoryItemHasHistoryError(ITEM_HAS_HISTORY_MESSAGE)
+
+    documents = db.query(InventoryItemDocument).filter(InventoryItemDocument.item_id == item.id).all()
+    document_names = [document.stored_name for document in documents]
+    photo_name = item.photo_storage_name
+    try:
+        _history(
+            db,
+            entity_type="item",
+            entity_id=item.id,
+            action="delete",
+            changes={"sku": item.sku, "name": item.name},
+            actor_person_id=actor_person_id,
+        )
+        for document in documents:
+            db.delete(document)
+        db.delete(item)
+        db.commit()
+    except IntegrityError as exc:
+        db.rollback()
+        # Also protect references added concurrently or by a future model.
+        raise InventoryItemHasHistoryError(ITEM_HAS_HISTORY_MESSAGE) from exc
+    return photo_name, document_names
 
 
 def _resolve_category_change(db: Session, item: InventoryItem, requested: object) -> object:

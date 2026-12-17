@@ -307,6 +307,7 @@ export interface Project {
   upac_registration: string | null;
   m2m_card: string | null;
   upac_connection_date_raw: string | null;
+  clickup_task_id: string | null;
   award_year_raw: string | null;
   is_active: boolean;
   deleted_at: string | null;
@@ -1495,6 +1496,7 @@ export interface Absence {
   person_id: string;
   start_date: string;
   end_date: string;
+  working_days?: number | null;
   type: AbsenceType;
   note: string;
   status: AbsenceStatus;
@@ -1854,7 +1856,7 @@ export interface InventoryCatalogHistoryEntry {
   id: string;
   entity_type: "item" | "location";
   entity_id: string;
-  action: "create" | "edit" | "deactivate";
+  action: "create" | "edit" | "deactivate" | "delete";
   changes: Record<string, unknown>;
   changed_by_person_id: string | null;
   changed_by_person_name: string | null;
@@ -1908,6 +1910,9 @@ export const createInventoryItem = (payload: InventoryItemCreate) =>
 
 export const updateInventoryItem = (id: string, payload: InventoryItemUpdate) =>
   apiPatch<InventoryItem>(`/api/inventory/items/${id}`, payload);
+
+export const deleteInventoryItem = (id: string) =>
+  apiDelete<void>(`/api/inventory/items/${encodeURIComponent(id)}`);
 
 export const reactivateInventoryItem = (id: string) =>
   apiPatch<InventoryItem>(`/api/inventory/items/${id}`, { is_active: true });

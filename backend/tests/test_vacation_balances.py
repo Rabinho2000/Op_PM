@@ -40,6 +40,13 @@ def test_working_days_skip_weekends_and_holidays():
     assert working_days(dt.date(2026, 3, 2), dt.date(2026, 3, 8), {dt.date(2026, 3, 4)}) == 4
 
 
+def test_two_calendar_weeks_count_ten_working_days_and_exclude_a_holiday():
+    start = dt.date(2031, 6, 9)  # segunda-feira
+    end = dt.date(2031, 6, 22)  # domingo, duas semanas completas
+    assert working_days(start, end, set()) == 10
+    assert working_days(start, end, {dt.date(2031, 6, 10)}) == 9
+
+
 def test_approval_deducts_working_days_and_pending_shows_apart(db_session, api_client):
     pm = _pm(db_session)
     db_session.add(Holiday(date=dt.date(2031, 6, 10), name="Feriado sintético", scope="nacional", is_active=True))
@@ -62,6 +69,23 @@ def test_approval_deducts_working_days_and_pending_shows_apart(db_session, api_c
     assert approved.status_code == 200, approved.text
     after = _balance(api_client, pm, 2031)
     assert (after["used_days"], after["pending_days"], after["remaining_days"]) == (4, 0, 19)
+
+
+def test_vacation_list_and_balance_exclude_weekends_and_active_holiday(db_session, api_client):
+    pm = _pm(db_session)
+    db_session.add(Holiday(date=dt.date(2031, 6, 10), name="Feriado sintético", scope="nacional", is_active=True))
+    db_session.flush()
+    created = _create(api_client, pm, dt.date(2031, 6, 9), dt.date(2031, 6, 22))
+    assert created.status_code == 201, created.text
+    assert created.json()["working_days"] == 9
+
+    row = next(
+        absence
+        for absence in api_client.get("/api/absences", headers=_h(CHEFE)).json()
+        if absence["id"] == created.json()["id"]
+    )
+    assert row["working_days"] == 9
+    assert _balance(api_client, pm, 2031)["pending_days"] == 9
 
 
 def test_unused_days_carry_over_but_birthday_day_does_not(db_session, api_client):

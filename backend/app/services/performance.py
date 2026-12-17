@@ -3,12 +3,12 @@
 de listas completas (mesma regra já aplicada ao dashboard, D-041).
 
 Para metas históricas dependentes de datas e para os indicadores anuais
-(`yearly`) de instalações e kWp, uma instalação usa a primeira data disponível
-por esta ordem: data de ligação UPAC válida para projetos construídos,
-entregues ou certificados; tarefa de comissionamento concluída; ou etapa
-Comissionamento do Processo concluída com datas explícitas. Datas inferidas
-sem timestamp nunca são usadas; projetos concluídos sem qualquer destas datas
-são expostos separadamente no resumo.
+(`yearly`) de instalações e kWp, uma instalação usa a data de ligação UPAC
+válida para projetos construídos, entregues ou certificados. Na sua ausência,
+usa a primeira conclusão datada de uma tarefa de comissionamento. O progresso
+da etapa Comissionamento do Processo não é uma data de construção. Projetos
+concluídos sem data de ligação ou tarefa concluída são expostos separadamente
+no resumo.
 
 No estado derivado do portefólio, `compute_project_task_summary` também
 classifica como `concluido` os projetos com `lifecycle_status` igual a
@@ -31,11 +31,11 @@ from app.models.performance import GOAL_METRICS, PERIOD_TYPES, GoalPeriod, GoalP
 from app.models.project import Project, ProjectStageProgress, ProjectSubtaskProgress
 from app.models.project_data import ProjectLicensingData
 from app.models.task import STATUS_DONE, TASK_TYPE_COMISSIONAMENTO, Task
-from app.models.workflow import WorkflowStage, WorkflowSubtask
 from app.security.permissions import AuthContext
 from app.services.projects import visible_projects_query
 from app.services.tasks import visible_tasks_query
 from app.services.project_lifecycle import COMPLETED_LIFECYCLE_STATUSES
+from app.models.workflow import WorkflowStage, WorkflowSubtask
 from app.utils.timezones import LISBON_TZ, today_lisbon
 from app.security.perm import Perm
 
@@ -76,21 +76,7 @@ def _last_day_of_month(year: int, month: int) -> dt.date:
     return dt.date(year, month + 1, 1) - dt.timedelta(days=1)
 
 
-COMMISSIONING_LIFECYCLE_STATUSES = COMPLETED_LIFECYCLE_STATUSES | {"construido"}
-COMMISSIONING_STAGE_TITLE = "comissionamento"
-
-
-def _commissioning_stages(db: Session) -> list[WorkflowStage]:
-    """Etapas de Comissionamento do processo, pelo título da etapa.
-
-    O código (`etapa-NN`) é só a posição no catálogo e não identifica o
-    passo: no catálogo sintético `etapa-16` é outra etapa. Por isso a etapa
-    é escolhida pelo título, nunca apenas pelo código."""
-    return [
-        stage
-        for stage in db.query(WorkflowStage).all()
-        if (stage.title or "").strip().casefold() == COMMISSIONING_STAGE_TITLE
-    ]
+BUILT_LIFECYCLE_STATUSES = COMPLETED_LIFECYCLE_STATUSES | {"construido"}
 
 
 def _completed_project_dates(
@@ -106,7 +92,7 @@ def _completed_project_dates(
 
     # 1. A data de ligação é a data efetiva de construção no ClickUp.
     for project in projects:
-        if project.lifecycle_status not in COMMISSIONING_LIFECYCLE_STATUSES:
+        if project.lifecycle_status not in BUILT_LIFECYCLE_STATUSES:
             continue
         raw_date = project.upac_connection_date_raw
         if not isinstance(raw_date, str) or not raw_date.strip():
@@ -138,55 +124,6 @@ def _completed_project_dates(
         if current is None or day < current[0]:
             dates[task.project_id] = (day, by_id[task.project_id])
 
-    # 3. Processo: todas as subtarefas têm de estar marcadas e datadas.
-    # Sem subtarefas no catálogo, usa-se o checkpoint de contacto da etapa.
-    # Se houver mais de uma etapa "Comissionamento" completa, conta a primeira
-    # conclusão — o resultado não depende da ordem das etapas.
-    process_dates: dict[uuid.UUID, dt.date] = {}
-
-    def _offer(project_id: uuid.UUID, day: dt.date) -> None:
-        if project_id in dates:
-            return
-        current = process_dates.get(project_id)
-        if current is None or day < current:
-            process_dates[project_id] = day
-
-    for stage in _commissioning_stages(db):
-        subtask_ids = [row[0] for row in db.query(WorkflowSubtask.id).filter(WorkflowSubtask.stage_id == stage.id).all()]
-        if subtask_ids:
-            progress_rows = (
-                db.query(ProjectSubtaskProgress.project_id, ProjectSubtaskProgress.subtask_id, ProjectSubtaskProgress.done_at)
-                .filter(
-                    ProjectSubtaskProgress.project_id.in_(by_id) if by_id else false(),
-                    ProjectSubtaskProgress.subtask_id.in_(subtask_ids),
-                    ProjectSubtaskProgress.done.is_(True),
-                    ProjectSubtaskProgress.done_at.isnot(None),
-                )
-                .all()
-            )
-            progress_by_project: dict[uuid.UUID, dict[uuid.UUID, dt.datetime]] = {}
-            for project_id, subtask_id, done_at in progress_rows:
-                progress_by_project.setdefault(project_id, {})[subtask_id] = done_at
-            for project_id, progress in progress_by_project.items():
-                if set(progress) != set(subtask_ids):
-                    continue
-                _offer(project_id, max(_lisbon_date(value) for value in progress.values()))
-        else:
-            contacts = (
-                db.query(ProjectStageProgress.project_id, ProjectStageProgress.contact_done_at)
-                .filter(
-                    ProjectStageProgress.stage_id == stage.id,
-                    ProjectStageProgress.project_id.in_(by_id) if by_id else false(),
-                    ProjectStageProgress.contact_done.is_(True),
-                    ProjectStageProgress.contact_done_at.isnot(None),
-                )
-                .all()
-            )
-            for project_id, done_at in contacts:
-                _offer(project_id, _lisbon_date(done_at))
-
-    for project_id, day in process_dates.items():
-        dates[project_id] = (day, by_id[project_id])
     return dates
 
 
@@ -198,7 +135,7 @@ def _completed_projects_query(db: Session, *, start: dt.date, end: dt.date, pm_p
 def completed_without_date(db: Session, *, pm_person_id: uuid.UUID | None = None) -> tuple[int, Decimal]:
     query = db.query(Project).filter(
         Project.deleted_at.is_(None),
-        Project.lifecycle_status.in_(COMMISSIONING_LIFECYCLE_STATUSES),
+        Project.lifecycle_status.in_(BUILT_LIFECYCLE_STATUSES),
     )
     if pm_person_id is not None:
         query = query.filter(Project.pm_person_id == pm_person_id)
@@ -657,17 +594,30 @@ def compute_portfolio_breakdown(db: Session, ctx: AuthContext) -> PortfolioBreak
 def installations_and_kwp_by_year(
     db: Session, ctx: AuthContext, *, years_back: int = 5
 ) -> dict[int, dict[str, Decimal]]:
-    """`{ano: {"installations": N, "kwp": Decimal}}` para os últimos
-    `years_back` anos (incluindo o atual) — sem filtro de PM: é sempre o
-    indicador histórico da operação inteira, disponível a quem tem
-    `performance.view_all`/`view_own` (ver rota, que decide o âmbito)."""
+    """`{ano: {"installations": N, "kwp": Decimal}}` desde o primeiro ano
+    com construção datada até ao atual, incluindo anos sem instalações.
+    Nunca recua antes de 2000; sem datas, mantém a janela `years_back`.
+
+    Sem filtro de PM: é sempre o indicador histórico da operação inteira,
+    disponível a quem tem `performance.view_all`/`view_own`."""
     current_year = dt.date.today().year
+    dates = _completed_project_dates(db, pm_person_id=None)
+    dated_years = [day.year for day, _ in dates.values() if day.year <= current_year]
+    first_year = (
+        max(2000, min(dated_years))
+        if dated_years
+        else max(2000, current_year - years_back + 1)
+    )
+    rows_by_year: dict[int, list[Project]] = {}
+    for day, project in dates.values():
+        if first_year <= day.year <= current_year:
+            rows_by_year.setdefault(day.year, []).append(project)
+
     result: dict[int, dict[str, Decimal]] = {}
-    for year in range(current_year - years_back + 1, current_year + 1):
-        start, end = period_bounds(period_type="year", year=year, quarter=None, semester=None, month=None)
-        rows = _completed_projects_query(db, start=start, end=end, pm_person_id=None)
-        kwp_total = sum((Decimal(str(p.power_kwp)) for _, p in rows if p.power_kwp), start=ZERO)
-        result[year] = {"installations": Decimal(len(rows)), "kwp": kwp_total}
+    for year in range(first_year, current_year + 1):
+        projects = rows_by_year.get(year, [])
+        kwp_total = sum((Decimal(str(p.power_kwp)) for p in projects if p.power_kwp), start=ZERO)
+        result[year] = {"installations": Decimal(len(projects)), "kwp": kwp_total}
     return result
 
 
@@ -681,9 +631,10 @@ class CumulativePoint:
 
 
 def cumulative_built_by_day(db: Session, *, year: int) -> list[CumulativePoint]:
-    """kWp e instalações construídas (comissionamento concluído) acumulados ao
-    longo do ano — um ponto por dia com obras concluídas, pela mesma regra das
-    metas (`_completed_projects_query`)."""
+    """kWp e instalações construídas acumulados ao longo do ano — um ponto
+    por dia com obras concluídas, pela mesma regra das metas
+    (`_completed_projects_query`): data de ligação ou tarefa de comissionamento
+    concluída com timestamp."""
     start, end = period_bounds(period_type="year", year=year, quarter=None, semester=None, month=None)
     rows = _completed_projects_query(db, start=start, end=end, pm_person_id=None)
     by_day: dict[dt.date, list[Decimal]] = {}

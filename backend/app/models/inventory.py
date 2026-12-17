@@ -288,7 +288,7 @@ class InventoryCatalogHistory(UUIDPk, Base):
 
     entity_type: Mapped[str] = mapped_column(String(16), nullable=False)  # item | location
     entity_id: Mapped[uuid.UUID] = mapped_column(GUID(), nullable=False)
-    action: Mapped[str] = mapped_column(String(16), nullable=False)  # create | edit | deactivate
+    action: Mapped[str] = mapped_column(String(16), nullable=False)  # create | edit | deactivate | delete
     changes_json: Mapped[str] = mapped_column(Text, default="{}", nullable=False)
     changed_by_person_id: Mapped[uuid.UUID | None] = mapped_column(
         GUID(), ForeignKey("people.id"), nullable=True

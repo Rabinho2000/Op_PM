@@ -79,6 +79,7 @@ export function makeProject(overrides: Partial<Project> = {}): Project {
     upac_registration: null,
     m2m_card: null,
     upac_connection_date_raw: null,
+    clickup_task_id: null,
     award_year_raw: null,
     is_active: true,
     deleted_at: null,

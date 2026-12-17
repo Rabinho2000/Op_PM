@@ -7,6 +7,7 @@ from __future__ import annotations
 
 import datetime as dt
 import math
+import re
 import uuid
 from typing import Annotated
 
@@ -52,6 +53,7 @@ class ProjectRead(BaseModel):
     upac_registration: str | None
     m2m_card: str | None
     upac_connection_date_raw: str | None
+    clickup_task_id: str | None = None
     award_year_raw: str | None
     is_active: bool
     deleted_at: dt.datetime | None = None
@@ -178,6 +180,7 @@ class ProjectUpdate(BaseModel):
     upac_registration: UpacRegistration | None = None
     m2m_card: M2mCard | None = None
     upac_connection_date_raw: UpacConnectionDateRaw | None = None
+    clickup_task_id: str | None = None
     award_year_raw: AwardYearRaw | None = None
     notes: LongNote | None = None
     is_active: bool | None = None
@@ -210,6 +213,20 @@ class ProjectUpdate(BaseModel):
             raise ValueError("A data de ligação tem de estar no formato AAAA-MM-DD.") from exc
         if parsed.isoformat() != cleaned:
             raise ValueError("A data de ligação tem de estar no formato AAAA-MM-DD.")
+        return cleaned
+
+    @field_validator("clickup_task_id", mode="before")
+    @classmethod
+    def validate_clickup_task_id(cls, value: object) -> object:
+        if value is None:
+            return None
+        if not isinstance(value, str):
+            raise ValueError("O ID da tarefa ClickUp tem de ser texto.")
+        cleaned = value.strip()
+        if not cleaned:
+            return None
+        if len(cleaned) > 64 or re.fullmatch(r"[A-Za-z0-9_-]+", cleaned) is None:
+            raise ValueError("O ID da tarefa ClickUp tem de ter 1 a 64 caracteres: letras, números, _ ou -.")
         return cleaned
 
 

@@ -7,6 +7,7 @@ import {
   createInventoryLocation,
   deactivateInventoryItem,
   deactivateInventoryLocation,
+  deleteInventoryItem,
   InventoryItem,
   InventoryLocation,
   InventoryMovement,
@@ -34,6 +35,7 @@ import { formatQuantity } from "../utils/quantities";
 import CategoryIllustration from "./CategoryIllustration";
 import { searchInventoryItems } from "./inventorySearch";
 import { normalizeSearchText } from "../utils/text";
+import { compareNatural } from "../utils/naturalSort";
 
 const MOVEMENT_TYPE_LABELS: Record<string, string> = {
   entrada: "Entrada",
@@ -187,7 +189,7 @@ function sectionedInventoryGroups(items: InventoryItem[]): Array<{ section: stri
   const hasSectionData = items.some((item) => Boolean(item.section_label?.trim()));
   if (!hasSectionData) return [{ section: null, items }];
   return Array.from(groups, ([section, sectionItems]) => ({ section, items: sectionItems }))
-    .sort((left, right) => left.section!.localeCompare(right.section!, "pt-PT"));
+    .sort((left, right) => compareNatural(left.section!, right.section!));
 }
 
 function InventoryArticleList({
@@ -212,8 +214,8 @@ function InventoryArticleList({
   onReactivate: (item: InventoryItem) => void;
 }) {
   const sortedItems = [...group.items].sort((left, right) => sort === "stock"
-    ? Number(right.physical_stock) - Number(left.physical_stock) || left.name.localeCompare(right.name, "pt-PT")
-    : left.name.localeCompare(right.name, "pt-PT"));
+    ? Number(right.physical_stock) - Number(left.physical_stock) || compareNatural(left.name, right.name)
+    : compareNatural(left.name, right.name));
   const panelTable = group.label === "Painéis";
   const actions = (item: InventoryItem) => (canManageCatalog || canManageCentral) ? (
     <div className="cluster inventory-item-actions">
@@ -275,13 +277,17 @@ function InventoryArticleList({
 function ItemFormModal({
   item,
   categories,
+  canManageCatalog,
   onClose,
   onSaved,
+  onDeleted,
 }: {
   item: InventoryItem | null;
   categories: string[];
+  canManageCatalog: boolean;
   onClose: () => void;
   onSaved: (saved: InventoryItem, created: boolean) => void;
+  onDeleted?: (deleted: InventoryItem) => void;
 }) {
   const [sku, setSku] = useState(item?.sku ?? "");
   const [name, setName] = useState(item?.name ?? "");
@@ -296,6 +302,7 @@ function ItemFormModal({
   const [leadTime, setLeadTime] = useState(item?.lead_time_days === null || item?.lead_time_days === undefined ? "" : String(item.lead_time_days));
   const [error, setError] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
+  const [deleting, setDeleting] = useState(false);
   const canonicalCategory = canonicalInventoryCategory(category);
   const equipmentCategory = ["Painéis", "Inversores", "Baterias"].includes(canonicalCategory);
   const showManufacturerModel = equipmentCategory || Boolean(item?.manufacturer || item?.model);
@@ -337,6 +344,20 @@ function ItemFormModal({
     }
   }
 
+  async function handleDelete() {
+    if (!item || deleting || saving || !window.confirm("Tens a certeza?")) return;
+    setError(null);
+    setDeleting(true);
+    try {
+      await deleteInventoryItem(item.id);
+      onDeleted?.(item);
+    } catch (err) {
+      setError(errorMessage(err, "Não foi possível apagar o artigo."));
+    } finally {
+      setDeleting(false);
+    }
+  }
+
   const editing = item !== null;
   return (
     <Modal
@@ -347,7 +368,10 @@ function ItemFormModal({
           <button type="button" className="btn" onClick={onClose}>
             Cancelar
           </button>
-          <button type="submit" form="item-form" className="btn btn--primary" disabled={saving}>
+          {editing && canManageCatalog && <button type="button" className="btn btn--ghost" onClick={() => void handleDelete()} disabled={saving || deleting}>
+            {deleting ? "A apagar…" : "Apagar"}
+          </button>}
+          <button type="submit" form="item-form" className="btn btn--primary" disabled={saving || deleting}>
             {saving ? "A guardar…" : editing ? "Guardar alterações" : "Criar artigo"}
           </button>
         </>
@@ -1267,6 +1291,7 @@ export default function Inventory() {
         <ItemFormModal
           item={null}
           categories={categories}
+          canManageCatalog={canManageCatalog}
           onClose={() => setCreatingItem(false)}
           onSaved={(saved) => {
             setCreatingItem(false);
@@ -1279,10 +1304,17 @@ export default function Inventory() {
         <ItemFormModal
           item={editingItem}
           categories={categories}
+          canManageCatalog={canManageCatalog}
           onClose={() => setEditingItem(null)}
           onSaved={(saved) => {
             setEditingItem(null);
             notify(`Artigo «${saved.name}» atualizado.`, "success");
+            load();
+          }}
+          onDeleted={(deleted) => {
+            setEditingItem(null);
+            setViewingItem((current) => current?.item.id === deleted.id ? null : current);
+            notify(`Artigo «${deleted.name}» apagado.`, "success");
             load();
           }}
         />

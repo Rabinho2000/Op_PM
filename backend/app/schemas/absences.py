@@ -38,6 +38,7 @@ class AbsenceRead(BaseModel):
     person_id: uuid.UUID
     start_date: dt.date
     end_date: dt.date
+    working_days: int | None = None
     type: AbsenceTypeValue
     note: str
     status: AbsenceStatusValue

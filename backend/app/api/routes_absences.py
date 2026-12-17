@@ -12,7 +12,7 @@ from fastapi import APIRouter, Depends, HTTPException
 from sqlalchemy.orm import Session
 
 from app.db import get_db
-from app.models.absence import APPROVAL_TYPES, STATUS_APROVADA, STATUS_PENDENTE, Absence
+from app.models.absence import APPROVAL_TYPES, STATUS_APROVADA, STATUS_PENDENTE, TYPE_FERIAS, Absence
 from app.models.people import Person
 from app.models.project import Project
 from app.schemas.absences import (
@@ -83,6 +83,12 @@ def _to_read(
     balances: BalanceMap | None = None,
 ) -> AbsenceRead:
     data = AbsenceRead.model_validate(absence)
+    if absence.type == TYPE_FERIAS:
+        data.working_days = working_days(
+            absence.start_date,
+            absence.end_date,
+            holiday_dates(db, absence.start_date, absence.end_date),
+        )
     people = people or _people_by_id(db, [absence])
     person = people.get(absence.person_id)
     decided_by = people.get(absence.decided_by_person_id) if absence.decided_by_person_id else None

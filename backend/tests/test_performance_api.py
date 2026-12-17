@@ -8,15 +8,28 @@ from decimal import Decimal
 
 from app.models.people import Person
 from app.models.performance import GoalPeriod
+from app.models.identity import User
 from app.models.project import Project, ProjectStageProgress, ProjectSubtaskProgress
 from app.models.project_data import ProjectLicensingData
 from app.models.task import STATUS_DONE, TASK_TYPE_COMISSIONAMENTO, Task
 from app.models.workflow import Phase, WorkflowStage, WorkflowSubtask
-from app.services.performance import _completed_projects_query, compute_goal_progress, cumulative_built_by_day
+from app.services.performance import (
+    _completed_projects_query,
+    completed_without_date,
+    compute_goal_progress,
+    cumulative_built_by_day,
+    installations_and_kwp_by_year,
+)
+from app.security.permissions import AuthContext
 
 
 def _headers(email: str) -> dict:
     return {"X-Dev-User-Email": email}
+
+
+def _performance_context(db):
+    user = db.query(User).filter(User.email == "chefe.sintetico@example.invalid").one()
+    return AuthContext(user=user, person_id=user.person_id, role_codes=frozenset())
 
 
 def test_unauthenticated_request_is_rejected(api_client):
@@ -128,7 +141,74 @@ def test_portfolio_breakdown_present_in_summary(api_client):
     assert "portfolio" in body
     assert body["portfolio"]["not_started"] + body["portfolio"]["in_progress"] + body["portfolio"]["completed"] >= 1
     assert "yearly" in body
-    assert len(body["yearly"]) == 5
+    years = [item["year"] for item in body["yearly"]]
+    assert years == list(range(years[0], dt.date.today().year + 1))
+
+
+def _archive_all_live_projects(db):
+    archived_at = dt.datetime.now(dt.timezone.utc)
+    for project in db.query(Project).filter(Project.deleted_at.is_(None)).all():
+        project.deleted_at = archived_at
+
+
+def test_yearly_indicators_start_at_first_dated_project_and_fill_gaps(db_session):
+    db = db_session
+    _archive_all_live_projects(db)
+    db.add_all(
+        [
+            Project(
+                name="Projeto Sintético Construído em 2019",
+                lifecycle_status="entregue_cliente",
+                upac_connection_date_raw="2019-03-14",
+                power_kwp=12.5,
+            ),
+            Project(
+                name="Projeto Sintético Construído em 2021",
+                lifecycle_status="certificado_final",
+                upac_connection_date_raw="2021-08-20",
+                power_kwp=23.75,
+            ),
+        ]
+    )
+    db.flush()
+
+    yearly = installations_and_kwp_by_year(db, _performance_context(db))
+    current_year = dt.date.today().year
+    assert list(yearly) == list(range(2019, current_year + 1))
+    assert (yearly[2019]["installations"], yearly[2019]["kwp"]) == (Decimal(1), Decimal("12.5"))
+    assert (yearly[2020]["installations"], yearly[2020]["kwp"]) == (Decimal(0), Decimal(0))
+    assert (yearly[2021]["installations"], yearly[2021]["kwp"]) == (Decimal(1), Decimal("23.75"))
+    assert all(value["installations"] == 0 for year, value in yearly.items() if year not in {2019, 2021})
+
+
+def test_yearly_indicators_without_dates_keep_last_five_years(db_session):
+    db = db_session
+    _archive_all_live_projects(db)
+    db.add(Project(name="Projeto Sintético Concluído sem data", lifecycle_status="construido", power_kwp=6))
+    db.flush()
+
+    current_year = dt.date.today().year
+    yearly = installations_and_kwp_by_year(db, _performance_context(db))
+    assert list(yearly) == list(range(max(2000, current_year - 4), current_year + 1))
+    assert all(value["installations"] == 0 and value["kwp"] == 0 for value in yearly.values())
+    assert completed_without_date(db) == (1, Decimal("6"))
+
+
+def test_yearly_indicators_never_start_before_2000(db_session):
+    db = db_session
+    _archive_all_live_projects(db)
+    db.add(
+        Project(
+            name="Projeto Sintético com data anterior a 2000",
+            lifecycle_status="construido",
+            upac_connection_date_raw="1998-05-01",
+            power_kwp=4,
+        )
+    )
+    db.flush()
+
+    yearly = installations_and_kwp_by_year(db, _performance_context(db))
+    assert list(yearly) == list(range(2000, dt.date.today().year + 1))
 
 
 def test_completed_lifecycle_changes_portfolio_not_historical_yearly_metrics(db_session, api_client):
@@ -328,42 +408,43 @@ def _commissioning_catalog(db):
     return stage, subtasks
 
 
-def test_process_commissioning_counts_once_for_summary_goal_and_cumulative(db_session, api_client):
+def test_completed_process_commissioning_stage_stays_without_a_construction_date(db_session):
     db = db_session
-    stage, subtasks = _commissioning_catalog(db)
+    _, subtasks = _commissioning_catalog(db)
     year = dt.date.today().year
     day = dt.datetime(year, 4, 8, 11, tzinfo=dt.timezone.utc)
+    ctx = _performance_context(db)
+    yearly_before = installations_and_kwp_by_year(db, ctx)[year]
+    missing_before, missing_kwp_before = completed_without_date(db)
+    goal = GoalPeriod(period_type="year", year=year, metric="installations", target_value=Decimal("20"))
+    goal_before = compute_goal_progress(db, goal, today=dt.date(year, 12, 31)).realized
+    points_before = cumulative_built_by_day(db, year=year)
     project = Project(name="Projeto Sintético Processo Completo", lifecycle_status="construido", power_kwp=8.75)
     db.add(project)
     db.flush()
     db.add_all([
         ProjectSubtaskProgress(project_id=project.id, subtask_id=subtasks[0].id, done=True, done_at=day),
         ProjectSubtaskProgress(project_id=project.id, subtask_id=subtasks[1].id, done=True, done_at=day + dt.timedelta(days=1)),
-        ProjectLicensingData(project_id=project.id, certificate_date=dt.date(2034, 4, 30)),
     ])
     db.commit()
 
     rows = _completed_projects_query(db, start=dt.date(year, 1, 1), end=dt.date(year, 12, 31), pm_person_id=None)
-    matching = [(completed, item) for completed, item in rows if item.id == project.id]
-    assert len(matching) == 1
-    assert matching[0][0] == dt.date(year, 4, 9)
+    assert all(item.id != project.id for _, item in rows)
+    missing_after, missing_kwp_after = completed_without_date(db)
+    assert (missing_after, missing_kwp_after) == (missing_before + 1, missing_kwp_before + Decimal("8.75"))
+    assert compute_goal_progress(db, goal, today=dt.date(year, 12, 31)).realized == goal_before
+    assert cumulative_built_by_day(db, year=year) == points_before
 
-    goal = GoalPeriod(period_type="year", year=year, metric="installations", target_value=Decimal("20"))
-    kwp_goal = GoalPeriod(period_type="year", year=year, metric="kwp", target_value=Decimal("20"))
-    assert compute_goal_progress(db, goal, today=dt.date(year, 12, 31)).realized >= 1
-    assert compute_goal_progress(db, kwp_goal, today=dt.date(year, 12, 31)).realized >= Decimal("8.75")
-    points = cumulative_built_by_day(db, year=year)
-    assert any(point.date == dt.date(year, 4, 9) and point.installations == 1 and point.kwp == Decimal("8.75") for point in points)
-
-    response = api_client.get(f"/api/performance/summary?year={year}", headers=_headers("chefe.sintetico@example.invalid"))
-    yearly = next(row for row in response.json()["yearly"] if row["year"] == year)
-    assert float(yearly["installations"]) >= 1
-    assert float(yearly["kwp"]) >= 8.75
+    yearly_after = installations_and_kwp_by_year(db, ctx)[year]
+    assert yearly_after == yearly_before
+    assert missing_after == missing_before + 1
+    assert missing_kwp_after == missing_kwp_before + Decimal("8.75")
 
 
-def test_process_subtask_completion_dates_use_lisbon_calendar_year(db_session, api_client):
+def test_process_subtask_completion_dates_do_not_assign_construction_year(db_session):
     db = db_session
     _, subtasks = _commissioning_catalog(db)
+    missing_before, _ = completed_without_date(db)
     winter_project = Project(name="Projeto Sintético Fuso Inverno", lifecycle_status="construido", power_kwp=2)
     summer_project = Project(name="Projeto Sintético Fuso Verão", lifecycle_status="construido", power_kwp=3)
     db.add_all([winter_project, summer_project])
@@ -380,22 +461,15 @@ def test_process_subtask_completion_dates_use_lisbon_calendar_year(db_session, a
 
     winter_rows = _completed_projects_query(db, start=dt.date(2025, 1, 1), end=dt.date(2025, 12, 31), pm_person_id=None)
     summer_rows = _completed_projects_query(db, start=dt.date(2026, 1, 1), end=dt.date(2026, 12, 31), pm_person_id=None)
-    assert [(day, project.id) for day, project in winter_rows if project.id == winter_project.id] == [
-        (dt.date(2025, 12, 31), winter_project.id)
-    ]
-    assert [(day, project.id) for day, project in summer_rows if project.id == summer_project.id] == [
-        (dt.date(2026, 7, 1), summer_project.id)
-    ]
-    points = cumulative_built_by_day(db, year=2026)
-    assert any(point.date == dt.date(2026, 7, 1) and point.installations >= 1 for point in points)
+    assert all(project.id not in {winter_project.id, summer_project.id} for _, project in winter_rows + summer_rows)
+    assert completed_without_date(db)[0] == missing_before + 2
 
 
-def test_completed_project_without_power_counts_installation_with_zero_kwp(db_session, api_client):
+def test_completed_project_without_power_counts_installation_with_zero_kwp(db_session):
     db = db_session
-    _, subtasks = _commissioning_catalog(db)
-    headers = _headers("chefe.sintetico@example.invalid")
-    summary_before = api_client.get("/api/performance/summary?year=2026", headers=headers).json()
-    yearly_before = next(row for row in summary_before["yearly"] if row["year"] == 2026)
+    ctx = _performance_context(db)
+    year = dt.date.today().year
+    yearly_before = installations_and_kwp_by_year(db, ctx)[year]
     goal_before = compute_goal_progress(
         db, GoalPeriod(period_type="year", year=2026, metric="installations", target_value=Decimal("100")),
         today=dt.date(2026, 12, 31),
@@ -404,46 +478,46 @@ def test_completed_project_without_power_counts_installation_with_zero_kwp(db_se
         db, GoalPeriod(period_type="year", year=2026, metric="kwp", target_value=Decimal("100")),
         today=dt.date(2026, 12, 31),
     ).realized
-    without_date_before = summary_before["completed_without_date"]
-    without_date_kwp_before = Decimal(str(summary_before["completed_without_date_kwp"]))
-    cumulative_before = cumulative_built_by_day(db, year=2026)
+    without_date_before = completed_without_date(db)
+    cumulative_before = cumulative_built_by_day(db, year=year)
     dated = Project(name="Projeto Sintético Concluído Sem Potência", lifecycle_status="construido", power_kwp=None)
     undated = Project(name="Projeto Sintético Sem Data e Sem Potência", lifecycle_status="construido", power_kwp=None)
     db.add_all([dated, undated])
     db.flush()
-    done_at = dt.datetime(2026, 7, 1, 10, tzinfo=dt.timezone.utc)
-    db.add_all([
-        ProjectSubtaskProgress(project_id=dated.id, subtask_id=subtasks[0].id, done=True, done_at=done_at),
-        ProjectSubtaskProgress(project_id=dated.id, subtask_id=subtasks[1].id, done=True, done_at=done_at),
-    ])
+    done_at = dt.datetime(year, 7, 1, 10, tzinfo=dt.timezone.utc)
+    db.add(Task(
+        project_id=dated.id,
+        title="Tarefa sintética concluída",
+        task_type=TASK_TYPE_COMISSIONAMENTO,
+        status=STATUS_DONE,
+        completed_at=done_at,
+    ))
     db.commit()
 
     # O projeto datado acrescenta uma instalação, sem acrescentar kWp.
-    rows = _completed_projects_query(db, start=dt.date(2026, 1, 1), end=dt.date(2026, 12, 31), pm_person_id=None)
-    assert [(day, project.id) for day, project in rows if project.id == dated.id] == [(dt.date(2026, 7, 1), dated.id)]
+    rows = _completed_projects_query(db, start=dt.date(year, 1, 1), end=dt.date(year, 12, 31), pm_person_id=None)
+    assert [(day, project.id) for day, project in rows if project.id == dated.id] == [(dt.date(year, 7, 1), dated.id)]
     assert compute_goal_progress(
-        db, GoalPeriod(period_type="year", year=2026, metric="installations", target_value=Decimal("100")),
-        today=dt.date(2026, 12, 31),
+        db, GoalPeriod(period_type="year", year=year, metric="installations", target_value=Decimal("100")),
+        today=dt.date(year, 12, 31),
     ).realized == goal_before + 1
     assert compute_goal_progress(
-        db, GoalPeriod(period_type="year", year=2026, metric="kwp", target_value=Decimal("100")),
-        today=dt.date(2026, 12, 31),
+        db, GoalPeriod(period_type="year", year=year, metric="kwp", target_value=Decimal("100")),
+        today=dt.date(year, 12, 31),
     ).realized == kwp_goal_before
-    points = cumulative_built_by_day(db, year=2026)
-    day_before = next((p.installations for p in cumulative_before if p.date == dt.date(2026, 7, 1)), 0)
+    points = cumulative_built_by_day(db, year=year)
+    day_before = next((p.installations for p in cumulative_before if p.date == dt.date(year, 7, 1)), 0)
     assert any(
-        point.date == dt.date(2026, 7, 1) and point.installations == day_before + 1
+        point.date == dt.date(year, 7, 1) and point.installations == day_before + 1
         for point in points
     )
-    response = api_client.get("/api/performance/summary?year=2026", headers=headers)
-    yearly_after = next(row for row in response.json()["yearly"] if row["year"] == 2026)
-    assert Decimal(str(yearly_after["installations"])) == Decimal(str(yearly_before["installations"])) + 1
-    assert float(yearly_after["kwp"]) == float(yearly_before["kwp"])
+    yearly_after = installations_and_kwp_by_year(db, ctx)[year]
+    assert yearly_after["installations"] == yearly_before["installations"] + 1
+    assert yearly_after["kwp"] == yearly_before["kwp"]
 
     # O projeto sem timestamp entra no contador separado, sem valor de potência.
-    summary_after = response.json()
-    assert summary_after["completed_without_date"] == without_date_before + 1
-    assert Decimal(str(summary_after["completed_without_date_kwp"])) == without_date_kwp_before
+    without_date_after = completed_without_date(db)
+    assert without_date_after == (without_date_before[0] + 1, without_date_before[1])
 
 
 def test_partial_or_undated_process_progress_is_not_a_completion(db_session):
@@ -461,7 +535,7 @@ def test_partial_or_undated_process_progress_is_not_a_completion(db_session):
     assert all(item.id != project.id for _, item in rows)
 
 
-def test_process_stage_without_subtasks_uses_contact_checkpoint(db_session):
+def test_process_stage_contact_checkpoint_does_not_count_as_construction_date(db_session):
     db = db_session
     existing_stage = db.query(WorkflowStage).filter(WorkflowStage.code == "etapa-16").one_or_none()
     if existing_stage is not None:
@@ -471,14 +545,18 @@ def test_process_stage_without_subtasks_uses_contact_checkpoint(db_session):
     db.add(phase)
     db.flush()
     stage = WorkflowStage(phase_id=phase.id, code="etapa-16", title="Comissionamento", sort_order=16)
-    project = Project(name="Projeto Sintético com Contacto", power_kwp=2)
-    db.add_all([stage, project])
+    db.add(stage)
+    db.flush()
+    missing_before, missing_kwp_before = completed_without_date(db)
+    project = Project(name="Projeto Sintético com Contacto", lifecycle_status="construido", power_kwp=2)
+    db.add(project)
     db.flush()
     done_at = dt.datetime(2034, 8, 10, 12, tzinfo=dt.timezone.utc)
     db.add(ProjectStageProgress(project_id=project.id, stage_id=stage.id, contact_done=True, contact_done_at=done_at))
     db.flush()
     rows = _completed_projects_query(db, start=dt.date(2034, 1, 1), end=dt.date(2034, 12, 31), pm_person_id=None)
-    assert [(day, item.id) for day, item in rows if item.id == project.id] == [(dt.date(2034, 8, 10), project.id)]
+    assert all(item.id != project.id for _, item in rows)
+    assert completed_without_date(db) == (missing_before + 1, missing_kwp_before + Decimal("2"))
 
 
 def test_certificate_date_does_not_count_and_undated_summary_excludes_deleted_and_scopes_pm(db_session, api_client):
@@ -505,9 +583,8 @@ def test_certificate_date_does_not_count_and_undated_summary_excludes_deleted_an
     assert float(response.json()["completed_without_date_kwp"]) == float(before["completed_without_date_kwp"]) + 12
 
 
-def test_connection_date_has_priority_over_task_and_process_and_project_is_deduplicated(db_session):
+def test_connection_date_has_priority_over_task_and_project_is_deduplicated(db_session):
     db = db_session
-    stage, subtasks = _commissioning_catalog(db)
     project = Project(
         name="Projeto Sintético com Três Fontes", lifecycle_status="certificado_final", power_kwp=9,
         upac_connection_date_raw="2036-01-15",
@@ -516,11 +593,7 @@ def test_connection_date_has_priority_over_task_and_process_and_project_is_dedup
     db.flush()
     task_day = dt.datetime(2036, 2, 3, 10, tzinfo=dt.timezone.utc)
     db.add(Task(project_id=project.id, title="Tarefa sintética", task_type=TASK_TYPE_COMISSIONAMENTO, status=STATUS_DONE, completed_at=task_day))
-    db.add_all([
-        ProjectSubtaskProgress(project_id=project.id, subtask_id=subtasks[0].id, done=True, done_at=task_day + dt.timedelta(days=2)),
-        ProjectSubtaskProgress(project_id=project.id, subtask_id=subtasks[1].id, done=True, done_at=task_day + dt.timedelta(days=3)),
-        ProjectLicensingData(project_id=project.id, certificate_date=dt.date(2036, 2, 20)),
-    ])
+    db.add(ProjectLicensingData(project_id=project.id, certificate_date=dt.date(2036, 2, 20)))
     db.commit()
     rows = _completed_projects_query(db, start=dt.date(2036, 1, 1), end=dt.date(2036, 12, 31), pm_person_id=None)
     matching = [(day, item) for day, item in rows if item.id == project.id]
@@ -528,9 +601,8 @@ def test_connection_date_has_priority_over_task_and_process_and_project_is_dedup
     assert matching[0][0] == dt.date(2036, 1, 15)
 
 
-def test_invalid_connection_date_falls_back_to_process_date(db_session):
+def test_invalid_connection_date_falls_back_to_done_commissioning_task(db_session):
     db = db_session
-    _, subtasks = _commissioning_catalog(db)
     project = Project(
         name="Projeto Sintético com Data de Ligação Inválida", lifecycle_status="construido",
         upac_connection_date_raw="31/02/2037",
@@ -538,13 +610,16 @@ def test_invalid_connection_date_falls_back_to_process_date(db_session):
     db.add(project)
     db.flush()
     completed = dt.datetime(2037, 5, 6, 10, tzinfo=dt.timezone.utc)
-    db.add_all([
-        ProjectSubtaskProgress(project_id=project.id, subtask_id=subtasks[0].id, done=True, done_at=completed),
-        ProjectSubtaskProgress(project_id=project.id, subtask_id=subtasks[1].id, done=True, done_at=completed + dt.timedelta(days=1)),
-    ])
+    db.add(Task(
+        project_id=project.id,
+        title="Tarefa sintética concluída",
+        task_type=TASK_TYPE_COMISSIONAMENTO,
+        status=STATUS_DONE,
+        completed_at=completed,
+    ))
     db.flush()
     rows = _completed_projects_query(db, start=dt.date(2037, 1, 1), end=dt.date(2037, 12, 31), pm_person_id=None)
-    assert [(day, item.id) for day, item in rows if item.id == project.id] == [(dt.date(2037, 5, 7), project.id)]
+    assert [(day, item.id) for day, item in rows if item.id == project.id] == [(dt.date(2037, 5, 6), project.id)]
 
 
 def test_connection_date_does_not_count_for_non_completed_project(db_session):
@@ -559,7 +634,7 @@ def test_connection_date_does_not_count_for_non_completed_project(db_session):
     assert all(item.id != project.id for _, item in rows)
 
 
-def test_stage_code_without_commissioning_title_is_not_a_completion(db_session):
+def test_process_subtask_progress_in_other_stage_does_not_count_as_construction(db_session):
     db = db_session
     _commissioning_catalog(db)
     phase = Phase(code="fecho_sintetico", name="Fecho sintético", sort_order=99)
@@ -571,6 +646,7 @@ def test_stage_code_without_commissioning_title_is_not_a_completion(db_session):
     sub = WorkflowSubtask(stage_id=other.id, code="fecho-1", title="Subtarefa sintética de fecho", sort_order=1)
     db.add(sub)
     db.flush()
+    missing_before, missing_kwp_before = completed_without_date(db)
     project = Project(name="Projeto Sintético Outra Etapa", lifecycle_status="entregue_cliente", power_kwp=4)
     db.add(project)
     db.flush()
@@ -582,6 +658,7 @@ def test_stage_code_without_commissioning_title_is_not_a_completion(db_session):
 
     rows = _completed_projects_query(db, start=dt.date(2035, 1, 1), end=dt.date(2035, 12, 31), pm_person_id=None)
     assert project.id not in {item.id for _, item in rows}
+    assert completed_without_date(db) == (missing_before + 1, missing_kwp_before + Decimal("4"))
 
 
 def test_multiple_commissioning_tasks_use_first_completion(db_session):
@@ -600,7 +677,7 @@ def test_multiple_commissioning_tasks_use_first_completion(db_session):
     assert [day for day, item in rows if item.id == project.id] == [dt.date(2036, 2, 3)]
 
 
-def test_two_commissioning_stages_use_first_completion_regardless_of_order(db_session):
+def test_two_completed_commissioning_stages_still_have_no_construction_date(db_session):
     db = db_session
     _, subtasks = _commissioning_catalog(db)
     phase = Phase(code="commissioning_extra", name="Comissionamento extra", sort_order=98)
@@ -612,6 +689,7 @@ def test_two_commissioning_stages_use_first_completion_regardless_of_order(db_se
     extra_sub = WorkflowSubtask(stage_id=extra.id, code="extra-1", title="Subtarefa sintética extra", sort_order=1)
     db.add(extra_sub)
     db.flush()
+    missing_before, missing_kwp_before = completed_without_date(db)
     project = Project(name="Projeto Sintético Duas Etapas", lifecycle_status="entregue_cliente", power_kwp=6)
     db.add(project)
     db.flush()
@@ -625,4 +703,5 @@ def test_two_commissioning_stages_use_first_completion_regardless_of_order(db_se
     db.commit()
 
     rows = _completed_projects_query(db, start=dt.date(2037, 1, 1), end=dt.date(2037, 12, 31), pm_person_id=None)
-    assert [day for day, item in rows if item.id == project.id] == [dt.date(2037, 3, 1)]
+    assert all(item.id != project.id for _, item in rows)
+    assert completed_without_date(db) == (missing_before + 1, missing_kwp_before + Decimal("6"))

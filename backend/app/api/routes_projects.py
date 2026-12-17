@@ -13,7 +13,7 @@ from sqlalchemy.orm import Session
 
 from app.db import get_db
 from app.models.people import Person
-from app.models.project import Project, ProjectHistory, ProjectTeamAssignment
+from app.models.project import Project, ProjectExternalId, ProjectHistory, ProjectTeamAssignment
 from app.models.project_data import ProjectLicensingData
 from app.schemas.installers import (
     TeamAssignmentCreate,
@@ -60,6 +60,7 @@ from app.services.project_lifecycle import LIFECYCLE_FLOW, LIFECYCLE_STATUS_CODE
 from app.services.process_checkpoints import checkpoint_states_by_project
 from app.services.project_payments import PaymentSummary, empty_payment_summary, payment_summaries_by_project
 from app.services.projects import (
+    DuplicateClickupTaskId,
     DuplicateProjectName,
     change_lifecycle_status,
     check_project_name,
@@ -166,11 +167,20 @@ def _to_read(
     *,
     provisional_dates: dict[uuid.UUID, dt.date | None] | object = _LICENSING_COMPUTE,
     include_payments: bool = True,
+    include_clickup_task_id: bool = False,
 ) -> ProjectRead:
     """`process_percents`: percentagem do processo de vários projetos, já calculada (a listagem
     calcula-a uma vez para todos, sem uma query por projeto). Omitido, calcula-se só para este;
     `None` = catálogo do processo ainda não carregado."""
     data = ProjectRead.model_validate(project)
+    if include_clickup_task_id:
+        clickup_link = (
+            db.query(ProjectExternalId.external_id)
+            .filter(ProjectExternalId.project_id == project.id, ProjectExternalId.source_system == "clickup")
+            .order_by(ProjectExternalId.created_at, ProjectExternalId.id)
+            .first()
+        )
+        data.clickup_task_id = clickup_link[0] if clickup_link else None
     data.pm_display_name = project.pm.display_name if project.pm else None
     data.has_pm = project.has_pm
     data.has_email = project.has_email
@@ -262,6 +272,7 @@ def _to_read(
         data.upac_registration = None
         data.m2m_card = None
         data.upac_connection_date_raw = None
+        data.clickup_task_id = None
         data.award_year_raw = None
         data.notes = ""
         data.editable_fields = []
@@ -425,6 +436,23 @@ def list_deleted_projects_endpoint(
     return [_to_read(db, project, ctx, include_payments=False) for project in projects]
 
 
+@router.get("/by-external/clickup/{task_id}", response_model=ProjectRead)
+def get_project_by_clickup_task_id_endpoint(
+    task_id: str,
+    db: Session = Depends(get_db),
+    ctx: AuthContext = Depends(get_auth_context),
+) -> ProjectRead:
+    project = (
+        visible_projects_query(db, ctx)
+        .join(ProjectExternalId, ProjectExternalId.project_id == Project.id)
+        .filter(ProjectExternalId.source_system == "clickup", ProjectExternalId.external_id == task_id)
+        .one_or_none()
+    )
+    if project is None:
+        raise HTTPException(status_code=404, detail="Projeto não encontrado ou sem permissão para o ver.")
+    return _to_read(db, project, ctx, include_clickup_task_id=True)
+
+
 @router.get("/{project_id}", response_model=ProjectRead)
 def get_project_endpoint(
     project_id: uuid.UUID,
@@ -434,7 +462,7 @@ def get_project_endpoint(
     project = get_project_channel_project(db, ctx, project_id)
     if project is None:
         raise HTTPException(status_code=404, detail="Projeto não encontrado ou sem permissão para o ver.")
-    return _to_read(db, project, ctx)
+    return _to_read(db, project, ctx, include_clickup_task_id=True)
 
 
 @router.patch(
@@ -455,8 +483,11 @@ def update_project_endpoint(
     project = db.query(Project).filter(Project.id == project_id, Project.deleted_at.is_(None)).one_or_none()
     if project is None:
         raise HTTPException(status_code=404, detail="Projeto não encontrado.")
-    updated = update_project_service(db, project=project, changes=body, ctx=ctx)
-    return _to_read(db, updated, ctx)
+    try:
+        updated = update_project_service(db, project=project, changes=body, ctx=ctx)
+    except DuplicateClickupTaskId as exc:
+        raise HTTPException(status_code=409, detail=str(exc)) from exc
+    return _to_read(db, updated, ctx, include_clickup_task_id=True)
 
 
 @router.delete(

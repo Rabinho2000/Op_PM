@@ -5,8 +5,12 @@ from __future__ import annotations
 import datetime as dt
 
 from app.models.absence import Absence
+from app.models.identity import User
 from app.models.people import Person
 from app.models.project import Project
+from app.schemas.absences import AbsenceCreate
+from app.security.permissions import load_auth_context
+from app.services.absences import create_absence
 
 
 def _headers(email: str) -> dict:
@@ -68,6 +72,43 @@ def test_chefe_can_register_absence_for_anyone(db_session, api_client):
         headers=_headers("chefe.sintetico@example.invalid"),
     )
     assert resp.status_code == 201
+
+
+def test_chefe_can_register_one_vacation_day_for_another_person(db_session, api_client):
+    pm = _person(db_session, "PM Sintético Um")
+    day = dt.date(2031, 6, 9)
+
+    response = api_client.post(
+        "/api/absences",
+        json={
+            "person_id": str(pm.id),
+            "start_date": str(day),
+            "end_date": str(day),
+            "type": "ferias",
+        },
+        headers=_headers("chefe.sintetico@example.invalid"),
+    )
+
+    assert response.status_code == 201, response.text
+    assert response.json()["person_id"] == str(pm.id)
+    assert response.json()["start_date"] == response.json()["end_date"] == str(day)
+    assert response.json()["working_days"] == 1
+
+
+def test_absence_service_accepts_one_vacation_day_for_another_person(db_session):
+    pm = _person(db_session, "PM Sintético Um")
+    chefe = db_session.query(User).filter_by(email="chefe.sintetico@example.invalid").one()
+    ctx = load_auth_context(db_session, chefe)
+    day = dt.date(2031, 6, 9)
+
+    created = create_absence(
+        db_session,
+        changes=AbsenceCreate(person_id=pm.id, start_date=day, end_date=day, type="ferias"),
+        ctx=ctx,
+    )
+
+    assert created.person_id == pm.id
+    assert created.start_date == created.end_date == day
 
 
 def test_end_date_before_start_date_is_rejected(db_session, api_client):

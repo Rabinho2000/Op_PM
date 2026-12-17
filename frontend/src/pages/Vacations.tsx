@@ -37,6 +37,7 @@ import {
   todayIsoLisbon,
 } from "../utils/dates";
 import { ABSENCE_TYPE_TONES } from "../utils/labels";
+import { countWorkingDays } from "../utils/vacationDays";
 
 // Visibilidade: a lista vem de GET /api/absences, já filtrada pelo servidor
 // (absence.view_all vs. absence.view_own). O calendário mostra os aniversários
@@ -94,6 +95,34 @@ function CreateAbsenceModal({
   });
   const [error, setError] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
+  const [workingDayCount, setWorkingDayCount] = useState<number | null>(null);
+  const [workingDayError, setWorkingDayError] = useState<string | null>(null);
+  const [countingWorkingDays, setCountingWorkingDays] = useState(false);
+
+  useEffect(() => {
+    if (!form.start_date || !form.end_date || form.end_date < form.start_date) {
+      setWorkingDayCount(null);
+      setWorkingDayError(null);
+      setCountingWorkingDays(false);
+      return;
+    }
+    let active = true;
+    setCountingWorkingDays(true);
+    setWorkingDayError(null);
+    listHolidays(form.start_date, form.end_date)
+      .then((activeHolidays) => {
+        if (active) setWorkingDayCount(
+          countWorkingDays(form.start_date, form.end_date, new Set(activeHolidays.map((holiday) => holiday.date))),
+        );
+      })
+      .catch((cause: unknown) => {
+        if (active) setWorkingDayError(errorMessage(cause, "Não foi possível calcular os dias úteis."));
+      })
+      .finally(() => {
+        if (active) setCountingWorkingDays(false);
+      });
+    return () => { active = false; };
+  }, [form.start_date, form.end_date]);
 
   async function handleSubmit(e: FormEvent) {
     e.preventDefault();
@@ -190,6 +219,11 @@ function CreateAbsenceModal({
             }
           />
         </div>
+        {form.type === "ferias" && form.start_date && form.end_date && form.end_date >= form.start_date && (
+          <div className="span-2" role="status">
+            {countingWorkingDays ? "A calcular dias úteis…" : workingDayError ? workingDayError : `${workingDayCount ?? 0} dias úteis`}
+          </div>
+        )}
         <div className="field">
           <label htmlFor="a-end">Fim *</label>
           <input
@@ -815,6 +849,9 @@ export default function Vacations() {
                         </td>
                         <td className="nowrap">
                           {formatDatePt(a.start_date)} – {formatDatePt(a.end_date)}
+                          {a.type === "ferias" && a.working_days != null && (
+                            <div className="small muted">{a.working_days} {a.working_days === 1 ? "dia útil" : "dias úteis"}</div>
+                          )}
                         </td>
                         <td>
                           {a.note || <span className="muted">—</span>}

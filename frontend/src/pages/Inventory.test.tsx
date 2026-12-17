@@ -96,6 +96,7 @@ const api = vi.hoisted(() => ({
   createCentralMovement: vi.fn(),
   createInventoryItem: vi.fn(),
   updateInventoryItem: vi.fn(),
+  deleteInventoryItem: vi.fn(),
   deactivateInventoryItem: vi.fn(),
   createInventoryLocation: vi.fn(),
   updateInventoryLocation: vi.fn(),
@@ -209,6 +210,7 @@ beforeEach(() => {
   api.deleteInventoryItemPhoto.mockResolvedValue(undefined);
   api.createInventoryItem.mockResolvedValue(item());
   api.updateInventoryItem.mockResolvedValue(item());
+  api.deleteInventoryItem.mockResolvedValue(undefined);
   api.reactivateInventoryItem.mockResolvedValue(item());
   api.deactivateInventoryItem.mockResolvedValue(item({ is_active: false }));
   api.createInventoryLocation.mockResolvedValue({
@@ -460,6 +462,23 @@ describe("Inventário", () => {
       power_w: null,
       cross_section_mm2: null,
     })));
+  });
+
+  it("confirma a eliminação do artigo editado e mostra o conflito 409", async () => {
+    const message = "Este artigo já tem histórico; desativa-o em vez de o apagar.";
+    api.deleteInventoryItem.mockRejectedValue(new ApiError(409, message));
+    const confirm = vi.spyOn(window, "confirm").mockReturnValue(true);
+    renderWithProviders(<Inventory />, {
+      me: makeMe({ permissions: ["inventory.view", "inventory.manage_catalog"] }),
+    });
+    await openCategory("Outros/Sem categoria");
+    fireEvent.click(await screen.findByRole("button", { name: "Editar Cabo solar DC 6mm²" }));
+    fireEvent.click(await screen.findByRole("button", { name: "Apagar" }));
+
+    expect(confirm).toHaveBeenCalledWith("Tens a certeza?");
+    expect(api.deleteInventoryItem).toHaveBeenCalledWith("item-1");
+    expect(await within(screen.getByRole("dialog", { name: "Editar artigo" })).findByRole("alert")).toHaveTextContent(message);
+    confirm.mockRestore();
   });
 
   it("regista stock inicial pela ação do artigo", async () => {

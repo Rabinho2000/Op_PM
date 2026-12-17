@@ -56,6 +56,8 @@ PM_EDITABLE_PROJECT_FIELDS: frozenset[str] = frozenset(
 #    movidos de PM-editável para aqui em D-035 (ver docstring do módulo e
 #    docs/OPEN_QUESTIONS.md): lat, lon, power_kwp, power_raw, start_date,
 #    commercial_assumptions, upac_connection_date_raw, award_year_raw.
+# 3) Integração/identidade externa: clickup_task_id é a chave estável de
+#    correspondência com o ClickUp e fica reservada a quem tem edição total.
 #    Se o responsável operacional confirmar que um PM pode editar algum
 #    destes no seu próprio projeto, mover para PM_EDITABLE_PROJECT_FIELDS
 #    nessa altura — nunca assumir antecipadamente.
@@ -80,5 +82,6 @@ ADMIN_ONLY_PROJECT_FIELDS: frozenset[str] = frozenset(
         "commercial_assumptions",
         "upac_connection_date_raw",
         "award_year_raw",
+        "clickup_task_id",
     }
 )

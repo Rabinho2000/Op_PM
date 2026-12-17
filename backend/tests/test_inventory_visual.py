@@ -74,6 +74,35 @@ def test_inventory_item_photo_upload_read_delete_and_headers(tmp_path, make_api_
     assert client.get(f"/api/inventory/items/{item['id']}/photo", headers=VIEWER).status_code == 404
 
 
+def test_delete_unused_item_removes_its_photo_and_document_files_and_audits(tmp_path, make_api_client):
+    from app.config import Settings
+
+    client = make_api_client(Settings(inventory_file_dir=tmp_path))
+    item = _create_item(client, sku="DELETE-MEDIA")
+    photo = client.post(
+        f"/api/inventory/items/{item['id']}/photo",
+        files={"file": ("photo.png", PNG, "image/png")},
+        headers=CHEFE,
+    )
+    document = client.post(
+        f"/api/inventory/items/{item['id']}/documents",
+        data={"kind": "manual", "title": "Manual sintético"},
+        files={"file": ("manual.pdf", b"%PDF-1.7\nsynthetic\n%%EOF", "application/pdf")},
+        headers=CHEFE,
+    )
+    assert photo.status_code == 200, photo.text
+    assert document.status_code == 201, document.text
+    assert list((tmp_path / "item_photos").glob("*"))
+    assert list((tmp_path / "item_documents").glob("*"))
+
+    deleted = client.delete(f"/api/inventory/items/{item['id']}", headers=CHEFE)
+    assert deleted.status_code == 204, deleted.text
+    assert list((tmp_path / "item_photos").glob("*")) == []
+    assert list((tmp_path / "item_documents").glob("*")) == []
+    history = client.get(f"/api/inventory/catalog-history?entity_id={item['id']}", headers=CHEFE)
+    assert any(entry["action"] == "delete" for entry in history.json())
+
+
 def test_item_photo_rejects_false_magic_and_oversize(tmp_path, make_api_client):
     from app.config import Settings
 

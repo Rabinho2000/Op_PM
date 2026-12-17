@@ -89,6 +89,22 @@ describe("Detalhe do projeto — cabeçalho e navegação externa", () => {
     expect(dateInput).toHaveAttribute("type", "date");
   });
 
+  it("guarda o ID da tarefa ClickUp por PATCH quando o campo é editável", async () => {
+    api.getProject.mockResolvedValue(makeProject({ editable_fields: ["clickup_task_id"] }));
+    api.updateProject.mockResolvedValue(makeProject({ clickup_task_id: "taskClick_01", editable_fields: ["clickup_task_id"] }));
+    renderWithProviders(<ProjectDetail />, {
+      me: makeMe({ permissions: ["project.view_all"] }),
+      route: "/projects/proj-1",
+      path: "/projects/:projectId",
+    });
+    await screen.findByRole("heading", { level: 1, name: makeProject().name });
+    fireEvent.click(screen.getByRole("button", { name: "Editar projeto" }));
+    fireEvent.change(await screen.findByLabelText("ID da tarefa ClickUp"), { target: { value: "taskClick_01" } });
+    fireEvent.click(screen.getByRole("button", { name: "Guardar alterações" }));
+
+    await waitFor(() => expect(api.updateProject).toHaveBeenCalledWith("proj-1", { clickup_task_id: "taskClick_01" }));
+  });
+
   it("junta no cabeçalho a identificação, as etapas, o progresso, as ações e a fotografia", async () => {
     api.getProject.mockResolvedValue(makeProject({
       has_project_photo: true,

@@ -319,6 +319,8 @@ export default function Performance() {
   const [expandedWeekly, setExpandedWeekly] = useState<string | null>(null);
 
   const canManageGoals = can("performance.manage_goals");
+  const availableYears = summary?.yearly.map((item) => item.year) ??
+    Array.from({ length: 5 }, (_, i) => new Date().getFullYear() - i);
 
   const load = useCallback(() => {
     setError(null);
@@ -372,7 +374,7 @@ export default function Performance() {
         <div className="field">
           <label htmlFor="f-year">Ano</label>
           <select id="f-year" className="select" value={year} onChange={(e) => setYear(Number(e.target.value))}>
-            {Array.from({ length: 5 }, (_, i) => new Date().getFullYear() - i).map((y) => (
+            {availableYears.map((y) => (
               <option key={y} value={y}>
                 {y}
               </option>

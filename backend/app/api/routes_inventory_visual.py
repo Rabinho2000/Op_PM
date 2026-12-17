@@ -35,6 +35,11 @@ from app.security.permissions import AuthContext
 from app.services.file_storage import detect_image_type, safe_stored_file_path, write_private_file
 from app.services.inventory import item_balance
 from app.services.inventory_categories import list_inventory_category_names, resolve_category_name
+from app.services.inventory_catalog import (
+    CatalogError,
+    InventoryItemHasHistoryError,
+    delete_inventory_item,
+)
 from app.api.deps import require_inventory_catalog, require_inventory_view
 
 router = APIRouter(prefix="/api/inventory", tags=["inventory-visual"])
@@ -356,6 +361,31 @@ def delete_inventory_item_photo(
     item.photo_content_type = None
     db.commit()
     _remove_media(settings, "item_photos", old_name)
+    return Response(status_code=204)
+
+
+@router.delete("/items/{item_id}", status_code=204)
+def delete_inventory_item_endpoint(
+    item_id: uuid.UUID,
+    db: Session = Depends(get_db),
+    ctx: AuthContext = Depends(require_inventory_catalog),
+    settings: Settings = Depends(get_settings),
+) -> Response:
+    item = _get_item_or_404(db, item_id)
+    try:
+        photo_name, document_names = delete_inventory_item(
+            db, item=item, actor_person_id=ctx.person_id
+        )
+    except InventoryItemHasHistoryError as exc:
+        raise HTTPException(status_code=409, detail=str(exc)) from exc
+    except CatalogError as exc:
+        raise HTTPException(status_code=404, detail=str(exc)) from exc
+
+    # A eliminação na BD já ficou confirmada. Limpar os ficheiros depois do
+    # commit evita deixar registos sem ficheiro se a transação falhar.
+    _remove_media(settings, "item_photos", photo_name)
+    for stored_name in document_names:
+        _remove_media(settings, "item_documents", stored_name)
     return Response(status_code=204)
 
 

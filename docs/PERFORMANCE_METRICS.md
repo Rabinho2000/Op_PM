@@ -14,21 +14,22 @@ objetivos e progresso ao longo do tempo.
 Há duas regras complementares, consoante o indicador:
 
 - **Metas históricas dependentes de datas e indicadores anuais (`yearly`) de
-  instalações e kWp:** uma instalação só conta como concluída quando existe
-  uma `Task` com `task_type == "comissionamento"` e `status == "done"`, na data
-  em que `completed_at` ficou preenchido. `lifecycle_status` não cria um
-  evento histórico nem substitui `completed_at`.
+  instalações e kWp:** a data de ligação UPAC (`Project.upac_connection_date_raw`)
+  é a data de construção quando está em ISO e o projeto está em `construido`,
+  `entregue_cliente` ou `certificado_final`. Sem data de ligação válida, usa-se
+  a primeira `Task` de comissionamento com `status == "done"` e
+  `completed_at`. A conclusão da etapa Comissionamento do Processo, datas de
+  certificado e o estado atual, por si só, não criam uma data histórica.
 - **Estado derivado do portefólio:** `compute_project_task_summary` também
   classifica como `concluido` um projeto cujo `lifecycle_status` seja
   `entregue_cliente` ou `certificado_final`, mesmo que a checklist de tarefas
   esteja incompleta, conforme D-085. Esta regra altera a classificação
   derivada usada no portefólio, não as métricas históricas baseadas em datas.
 
-A regra das métricas históricas é reaproveitada tal e qual do dashboard
-(`app/services/dashboard.py`) — nunca uma segunda definição divergente. Se o
-negócio confirmar uma fonte mais adequada (ex. `ProjectLicensingData.certificate_date`),
-rever aqui e em `app/services/performance.py:_realized_value` ao mesmo tempo,
-nunca só num dos dois sítios.
+Metas, indicadores anuais, acumulado diário e projetos concluídos sem data
+reutilizam a mesma regra em `app/services/performance.py`. Um projeto
+concluído sem data de ligação ou tarefa concluída aparece em
+`completed_without_date` e não é atribuído a um ano.
 
 ## Métricas suportadas (`GoalPeriod.metric`)
 
@@ -71,7 +72,9 @@ dízimas com dezenas de casas, inúteis para apresentação.
   reaproveitando `compute_project_task_summary` — nunca uma segunda
   definição de estado), mais kWp por estado, certificadas, e "entregues
   pendentes de certificação" (concluído mas sem `certificate_date`).
-- `yearly` — instalações e kWp concluídos, últimos 5 anos.
+- `yearly` — instalações e kWp desde o primeiro ano com data de construção
+  válida até ao ano atual, com anos intermédios a zero e limite inferior em
+  2000. Sem nenhuma data válida, apresenta os últimos 5 anos.
 
 ## UI (`frontend/src/pages/Performance.tsx`)
 
