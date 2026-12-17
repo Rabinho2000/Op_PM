@@ -86,10 +86,12 @@ function moveItem<T>(list: T[], from: number, to: number): T[] {
 export default function PerformanceDashboard({
   canManage,
   people,
+  notice,
   renderWidget,
 }: {
   canManage: boolean;
   people: Person[];
+  notice?: ReactNode;
   /** Desenha os blocos fixos da página (o painel trata dos gráficos de metas). */
   renderWidget: (context: WidgetRenderContext) => ReactNode;
 }) {
@@ -344,6 +346,7 @@ export default function PerformanceDashboard({
       )}
 
       {error && <Alert tone="warning">{error}</Alert>}
+      {notice}
       <div className="perf-dash" ref={gridRef}>
         {current.map((widget, index) => {
           const height = widgetHeight(widget);

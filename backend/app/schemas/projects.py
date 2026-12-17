@@ -196,6 +196,22 @@ class ProjectUpdate(BaseModel):
     def strip_name(cls, value: object) -> object:
         return value.strip() if isinstance(value, str) else value
 
+    @field_validator("upac_connection_date_raw", mode="before")
+    @classmethod
+    def validate_upac_connection_date(cls, value: object) -> object:
+        if value is None or (isinstance(value, str) and not value.strip()):
+            return None
+        if not isinstance(value, str):
+            raise ValueError("A data de ligação tem de estar no formato AAAA-MM-DD.")
+        cleaned = value.strip()
+        try:
+            parsed = dt.date.fromisoformat(cleaned)
+        except ValueError as exc:
+            raise ValueError("A data de ligação tem de estar no formato AAAA-MM-DD.") from exc
+        if parsed.isoformat() != cleaned:
+            raise ValueError("A data de ligação tem de estar no formato AAAA-MM-DD.")
+        return cleaned
+
 
 class ProjectCreate(BaseModel):
     """Campos permitidos na criação pela UI. Campos de estado interno e

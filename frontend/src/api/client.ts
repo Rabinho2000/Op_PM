@@ -2283,6 +2283,8 @@ export interface PerformanceSummary {
   goals: GoalPeriod[];
   portfolio: PortfolioBreakdown;
   yearly: YearlyIndicator[];
+  completed_without_date: number;
+  completed_without_date_kwp: string;
 }
 
 export interface CompletedTaskItem {

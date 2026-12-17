@@ -65,6 +65,8 @@ function summary(overrides: Partial<PerformanceSummary> = {}): PerformanceSummar
       pending_certification_count: 1,
     },
     yearly: [{ year: 2026, installations: "2", kwp: "20.000" }],
+    completed_without_date: 0,
+    completed_without_date_kwp: "0",
     ...overrides,
   };
 }
@@ -114,6 +116,14 @@ describe("Metas e indicadores", () => {
     expect(screen.getByRole("img", { name: /donut.*10.*40\.000.*25%/i })).toBeInTheDocument();
     expect(screen.getByRole("img", { name: /barras.*10.*40\.000.*20\.000/i })).toBeInTheDocument();
     expect(screen.getByRole("list", { name: "Legenda do ritmo das metas" })).toBeInTheDocument();
+  });
+
+  it("mostra a nota para preencher a data de ligação em instalações concluídas sem data", async () => {
+    api.getPerformanceSummary.mockResolvedValueOnce(summary({ completed_without_date: 3, completed_without_date_kwp: "24.500" }));
+    renderWithProviders(<Performance />, { me: makeMe({ permissions: ["performance.view_all"] }) });
+    expect(await screen.findByRole("note")).toHaveTextContent(
+      "3 concluídos sem data de ligação (24,5 kWp) não atribuídos a nenhum ano — preencha a data de ligação na ficha do projeto.",
+    );
   });
 
   it("não gera valores inválidos quando o objetivo é zero", async () => {

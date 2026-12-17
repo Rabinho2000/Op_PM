@@ -447,6 +447,12 @@ export default function Performance() {
         <PerformanceDashboard
           canManage={canManageGoals}
           people={people}
+          notice={summary && summary.completed_without_date > 0 ? (
+            <p className="small muted" role="note">
+              {summary.completed_without_date} concluídos sem data de ligação (
+              {Number(summary.completed_without_date_kwp).toLocaleString("pt-PT")} kWp) não atribuídos a nenhum ano — preencha a data de ligação na ficha do projeto.
+            </p>
+          ) : null}
           renderWidget={({ widget, height }) => {
             switch (widget.kind) {
               case "kwp_cumulative":

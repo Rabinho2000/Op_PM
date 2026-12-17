@@ -77,6 +77,8 @@ class PerformanceSummary(BaseModel):
     goals: list[GoalPeriodRead]
     portfolio: PortfolioBreakdownRead
     yearly: list[YearlyIndicator]
+    completed_without_date: int
+    completed_without_date_kwp: Decimal
 
 
 class CompletedTaskRead(BaseModel):

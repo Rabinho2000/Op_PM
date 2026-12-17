@@ -9,6 +9,7 @@ import ProjectDetail from "./ProjectDetail";
 
 const api = vi.hoisted(() => ({
   getProject: vi.fn(),
+  updateProject: vi.fn(),
   getProjectHistory: vi.fn(),
   listTasks: vi.fn(),
   listPeople: vi.fn(),
@@ -29,6 +30,7 @@ vi.mock("../api/client", async () => {
 beforeEach(() => {
   Object.values(api).forEach((fn) => fn.mockReset());
   api.getProject.mockResolvedValue(makeProject());
+  api.updateProject.mockResolvedValue(makeProject());
   api.getProjectHistory.mockResolvedValue([]);
   api.listTasks.mockResolvedValue([]);
   api.listPeople.mockResolvedValue([]);
@@ -74,6 +76,19 @@ function GoBackOneEntry() {
 }
 
 describe("Detalhe do projeto — cabeçalho e navegação externa", () => {
+  it("edita a data de ligação num campo de data quando o campo é editável", async () => {
+    api.getProject.mockResolvedValue(makeProject({ editable_fields: ["upac_connection_date_raw"] }));
+    renderWithProviders(<ProjectDetail />, {
+      me: makeMe({ permissions: ["project.view_all"] }),
+      route: "/projects/proj-1",
+      path: "/projects/:projectId",
+    });
+    await screen.findByRole("heading", { level: 1, name: makeProject().name });
+    fireEvent.click(screen.getByRole("button", { name: "Editar projeto" }));
+    const dateInput = await screen.findByLabelText("Data de ligação");
+    expect(dateInput).toHaveAttribute("type", "date");
+  });
+
   it("junta no cabeçalho a identificação, as etapas, o progresso, as ações e a fotografia", async () => {
     api.getProject.mockResolvedValue(makeProject({
       has_project_photo: true,

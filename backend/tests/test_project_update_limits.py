@@ -48,6 +48,8 @@ def test_null_in_required_field_is_422_not_500(db_session, api_client, field):
         ("m2m_card", "x" * 129),
         ("upac_registration", "x" * 129),
         ("upac_connection_date_raw", "x" * 65),
+        ("upac_connection_date_raw", "2026-02-30"),
+        ("upac_connection_date_raw", "2026/02/28"),
     ],
 )
 def test_update_rejects_what_create_rejects(db_session, api_client, field, value):
@@ -78,6 +80,33 @@ def test_update_still_accepts_valid_values_and_explicit_null_on_optional_fields(
     body = resp.json()
     assert body["name"] == "Nome novo"
     assert body["lat"] == 38.7 and body["client_contact"] is None
+
+
+def test_update_accepts_and_clears_upac_connection_date(db_session, api_client):
+    project = _project(db_session)
+    saved = api_client.patch(
+        f"/api/projects/{project.id}", json={"upac_connection_date_raw": " 2026-02-28 "}, headers=CHEFE
+    )
+    assert saved.status_code == 200, saved.text
+    db_session.refresh(project)
+    assert project.upac_connection_date_raw == "2026-02-28"
+
+    cleared = api_client.patch(
+        f"/api/projects/{project.id}", json={"upac_connection_date_raw": ""}, headers=CHEFE
+    )
+    assert cleared.status_code == 200, cleared.text
+    db_session.refresh(project)
+    assert project.upac_connection_date_raw is None
+
+    api_client.patch(
+        f"/api/projects/{project.id}", json={"upac_connection_date_raw": "2026-03-01"}, headers=CHEFE
+    )
+    cleared_null = api_client.patch(
+        f"/api/projects/{project.id}", json={"upac_connection_date_raw": None}, headers=CHEFE
+    )
+    assert cleared_null.status_code == 200, cleared_null.text
+    db_session.refresh(project)
+    assert project.upac_connection_date_raw is None
 
 
 def test_create_and_update_share_the_same_limits():

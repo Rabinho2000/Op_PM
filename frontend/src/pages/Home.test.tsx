@@ -61,6 +61,8 @@ const PERFORMANCE: PerformanceSummary = {
     pending_certification_count: 0,
   },
   yearly: [{ year: 2026, installations: "12", kwp: "120.5" }],
+  completed_without_date: 0,
+  completed_without_date_kwp: "0",
 };
 
 const ALL: Perm[] = ["project.view_all", "task.view_all", "performance.view_all", "calendar.view"];

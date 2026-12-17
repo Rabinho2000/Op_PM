@@ -28,6 +28,7 @@ from app.schemas.performance import (
 from app.security.permissions import AuthContext
 from app.services.performance import (
     cumulative_built_by_day,
+    completed_without_date,
     PerformanceError,
     completed_tasks_by_week,
     compute_goal_progress,
@@ -159,6 +160,7 @@ def performance_summary_endpoint(
     )
     portfolio = compute_portfolio_breakdown(db, ctx)
     yearly = installations_and_kwp_by_year(db, ctx)
+    without_date_count, without_date_kwp = completed_without_date(db, pm_person_id=pm_person_id)
 
     return PerformanceSummary(
         goals=[_goal_to_read(db, g) for g in goals],
@@ -173,6 +175,8 @@ def performance_summary_endpoint(
             pending_certification_count=portfolio.pending_certification_count,
         ),
         yearly=[YearlyIndicator(year=y, installations=v["installations"], kwp=v["kwp"]) for y, v in yearly.items()],
+        completed_without_date=without_date_count,
+        completed_without_date_kwp=without_date_kwp,
     )
 
 
