@@ -36,8 +36,7 @@ import { Badge, EmptyState, ErrorState, LoadingState, PageHeader, ProgressBar } 
 import { useToast } from "../components/Toast";
 import { useSession } from "../session/SessionContext";
 import { formatDatePt, relativeDayLabel, todayIsoLisbon } from "../utils/dates";
-import { PAYMENT_MILESTONE_LABELS, PROJECT_STATUS_TONES } from "../utils/labels";
-import { projectMilestones } from "../utils/payments";
+import { PROJECT_STATUS_TONES } from "../utils/labels";
 import { lifecycleFromParams, lifecycleToParams, lifecycleView, IN_PROGRESS_LIFECYCLE } from "../utils/projectFilters";
 import { groupProjectsByLifecycle } from "../utils/projectGrouping";
 import {
@@ -53,7 +52,7 @@ import {
 } from "../utils/projectListConfig";
 import "./ProjectsList.css";
 import ProjectsClickupView from "./ProjectsClickupView";
-import { CheckpointBox, InstallerPicker, ProvisionalCertificateBox } from "./ProjectsClickupControls";
+import { CheckpointBox, InstallerPicker, PaymentDots, ProvisionalCertificateBox } from "./ProjectsClickupControls";
 import { errorDetail } from "../utils/errors";
 
 type ActiveFilter = ProjectListFilters["active"];
@@ -229,11 +228,13 @@ function ColumnConfigurator({
       <button
         ref={triggerRef}
         type="button"
-        className="btn btn--sm btn--ghost"
+        className="btn btn--sm"
+        title="Escolher colunas visíveis"
         aria-expanded={open}
         aria-controls="project-list-column-dialog"
         onClick={() => setOpen((current) => !current)}
       >
+        <Icon name="columns" size={16} />
         Personalizar lista
       </button>
       {open && (
@@ -438,26 +439,7 @@ function renderProjectCell(
         </div>
       );
     case "payments":
-      return (
-        <span className="payment-indicators">
-          {projectMilestones(project).map((milestone) => {
-            const received = project.payments?.[milestone] ?? false;
-            const label = PAYMENT_MILESTONE_LABELS[milestone];
-            const state = received ? "recebido" : "não recebido";
-            return (
-              <span
-                key={milestone}
-                className={`payment-indicators__item${received ? " payment-indicators__item--received" : ""}`}
-                role="img"
-                title={`${label}: ${state}`}
-                aria-label={`${label}: ${state}`}
-              >
-                {received ? "✓" : "○"}
-              </span>
-            );
-          })}
-        </span>
-      );
+      return <PaymentDots project={project} onChanged={onChanged} />;
     case "visita_tecnica":
     case "projeto_eletrotecnico":
     case "fps":
@@ -466,9 +448,9 @@ function renderProjectCell(
       return checkpoint ? <CheckpointBox project={project} checkpoint={checkpoint} onChanged={onChanged} /> : <span className="muted">—</span>;
     }
     case "dgeg_provisorio":
-      return project.can_view_licensing_data ? <ProvisionalCertificateBox project={project} onChanged={onChanged} /> : <span className="muted">—</span>;
+      return (project.can_view_list_provisional_certificate ?? project.can_view_licensing_data) ? <ProvisionalCertificateBox project={project} onChanged={onChanged} /> : <span className="muted">—</span>;
     case "installer":
-      if (rowOptions.inline_controls && project.can_plan_work) {
+      if (rowOptions.inline_controls && (project.can_set_installer ?? project.can_plan_work)) {
         return <InstallerPicker project={project} installers={extras.installers} onChanged={onChanged} />;
       }
       return project.installer_name ? (
@@ -509,7 +491,7 @@ function renderProjectCell(
 
 export default function ProjectsList() {
   const { can, me } = useSession();
-  const canViewPayments = can("payment.view");
+  const canViewPayments = can("payment.view") || can("payment.edit_all_pm");
   const location = useLocation();
   const navigate = useNavigate();
   const [params, setParams] = useSearchParams();

@@ -142,10 +142,24 @@ def can_plan_project_work(ctx: AuthContext, project: Project) -> bool:
     return ctx.has_permission(Perm.PROJECT_PLAN_WORK) and can_view_project(ctx, project)
 
 
+def can_set_project_installer(ctx: AuthContext, project: Project) -> bool:
+    """List-only installer selection, or the existing full work-plan scope."""
+    return can_plan_project_work(ctx, project) or (
+        project.deleted_at is None and ctx.has_permission(Perm.PROJECT_INSTALLER_EDIT_ALL_PM)
+    )
+
+
 def can_update_process(ctx: AuthContext, project: Project) -> bool:
     """Marcar o progresso do processo: exige `workflow.update_progress` e que o
     projeto seja visível (todos, ou só os próprios como PM)."""
     return ctx.has_permission(Perm.WORKFLOW_UPDATE_PROGRESS) and can_view_project(ctx, project)
+
+
+def can_edit_list_checkpoints(ctx: AuthContext, project: Project) -> bool:
+    """Edit checkpoint boxes in normal process scope or via the list-only PM capability."""
+    return can_update_process(ctx, project) or (
+        project.deleted_at is None and ctx.has_permission(Perm.PROJECT_LIST_CHECKPOINTS_EDIT_ALL)
+    )
 
 
 def is_delegated_project(ctx: AuthContext, project: Project) -> bool:
@@ -260,13 +274,23 @@ def can_view_project(ctx: AuthContext, project: Project) -> bool:
 
 
 def can_view_project_payments(ctx: AuthContext, project: Project) -> bool:
-    """Payment visibility is a separate capability within normal project scope."""
-    return ctx.has_permission(Perm.PAYMENT_VIEW) and can_view_project(ctx, project)
+    """Payment visibility is independent from general project visibility."""
+    return (
+        (ctx.has_permission(Perm.PAYMENT_VIEW) and can_view_project(ctx, project))
+        or (project.deleted_at is None and ctx.has_permission(Perm.PAYMENT_EDIT_ALL_PM))
+    )
 
 
 def can_edit_project_payments(ctx: AuthContext, project: Project) -> bool:
-    """Only payment editors may change milestones, and only on visible projects."""
+    """The existing payment edit capability within the caller's project scope."""
     return ctx.has_permission(Perm.PAYMENT_EDIT) and can_view_project(ctx, project)
+
+
+def can_edit_list_project_payments(ctx: AuthContext, project: Project) -> bool:
+    """Payment edits available in the global projects list."""
+    return can_edit_project_payments(ctx, project) or (
+        project.deleted_at is None and ctx.has_permission(Perm.PAYMENT_EDIT_ALL_PM)
+    )
 
 
 def can_view_task(ctx: AuthContext, task: Task) -> bool:
@@ -367,6 +391,22 @@ def can_view_project_licensing_data(ctx: AuthContext, project: Project) -> bool:
 def can_edit_project_licensing_data(ctx: AuthContext, project: Project) -> bool:
     return ctx.has_permission(Perm.PROJECT_EDIT_LICENSING_DATA) and (
         can_edit_project(ctx, project) or is_delegated_project(ctx, project)
+    )
+
+
+def can_view_list_provisional_certificate(ctx: AuthContext, project: Project) -> bool:
+    """List box visibility without granting access to the full licensing resource."""
+    return can_view_project_licensing_data(ctx, project) or (
+        project.deleted_at is None
+        and ctx.has_permission(Perm.PROJECT_LIST_PROVISIONAL_CERTIFICATE_EDIT_ALL)
+    )
+
+
+def can_edit_list_provisional_certificate(ctx: AuthContext, project: Project) -> bool:
+    """Edit only the provisional-certificate date from the list."""
+    return can_edit_project_licensing_data(ctx, project) or (
+        project.deleted_at is None
+        and ctx.has_permission(Perm.PROJECT_LIST_PROVISIONAL_CERTIFICATE_EDIT_ALL)
     )
 
 

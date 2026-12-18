@@ -28,7 +28,7 @@ from app.schemas.project_payments import ProjectPaymentMilestoneRead
 from app.security.permissions import (
     AuthContext,
     PermissionDenied,
-    can_edit_project_payments,
+    can_edit_list_project_payments,
     can_view_project,
     can_view_project_payments,
 )
@@ -103,7 +103,13 @@ def _read(row: ProjectPaymentMilestone | None, milestone: str) -> ProjectPayment
 
 def _visible_project(db: Session, ctx: AuthContext, project_id: uuid.UUID) -> Project:
     project = visible_projects_query(db, ctx).filter(Project.id == project_id).one_or_none()
-    if project is None or not can_view_project(ctx, project):
+    if project is None and ctx.has_permission(Perm.PAYMENT_EDIT_ALL_PM):
+        project = (
+            db.query(Project)
+            .filter(Project.id == project_id)
+            .one_or_none()
+        )
+    if project is None or project.deleted_at is not None or not can_view_project_payments(ctx, project):
         raise ProjectPaymentsNotFound
     return project
 
@@ -111,7 +117,8 @@ def _visible_project(db: Session, ctx: AuthContext, project_id: uuid.UUID) -> Pr
 def get_project_payment_milestones(
     db: Session, *, ctx: AuthContext, project_id: uuid.UUID
 ) -> list[ProjectPaymentMilestoneRead]:
-    ctx.require(Perm.PAYMENT_VIEW)
+    if not (ctx.has_permission(Perm.PAYMENT_VIEW) or ctx.has_permission(Perm.PAYMENT_EDIT_ALL_PM)):
+        ctx.require(Perm.PAYMENT_VIEW)
     project = _visible_project(db, ctx, project_id)
     if not can_view_project_payments(ctx, project):
         raise PermissionDenied(Perm.PAYMENT_VIEW)
@@ -132,7 +139,8 @@ def payment_summaries_by_project(
     projects: Sequence[Project],
 ) -> dict[uuid.UUID, PaymentSummary]:
     """Return one aggregate query for every project in a visible page."""
-    ctx.require(Perm.PAYMENT_VIEW)
+    if not (ctx.has_permission(Perm.PAYMENT_VIEW) or ctx.has_permission(Perm.PAYMENT_EDIT_ALL_PM)):
+        ctx.require(Perm.PAYMENT_VIEW)
     visible = [project for project in projects if can_view_project_payments(ctx, project)]
     if not visible:
         return {}
@@ -198,13 +206,32 @@ def set_project_payment_milestone(
     # the unique constraint below remains the final guard there.
     # Scope and permissions are checked before taking the lock, so callers
     # outside the project scope can never block authorised writers.
-    _visible_project(db, ctx, project_id)
-    ctx.require(Perm.PAYMENT_EDIT)
-    ctx.require(Perm.PAYMENT_VIEW)
-    project = db.query(Project).filter(Project.id == project_id).with_for_update().one_or_none()
-    if project is None or not can_view_project(ctx, project):
+    visible_project = visible_projects_query(db, ctx).filter(Project.id == project_id).one_or_none()
+    if visible_project is None and ctx.has_permission(Perm.PAYMENT_EDIT_ALL_PM):
+        visible_project = db.query(Project).filter(Project.id == project_id).one_or_none()
+    if visible_project is None:
         raise ProjectPaymentsNotFound
-    if not can_edit_project_payments(ctx, project):
+    if visible_project.deleted_at is not None:
+        raise ProjectPaymentsNotFound
+    if not can_view_project_payments(ctx, visible_project):
+        raise PermissionDenied(Perm.PAYMENT_VIEW)
+    if not can_edit_list_project_payments(ctx, visible_project):
+        raise PermissionDenied(Perm.PAYMENT_EDIT)
+    # Check scope and capability before locking so out-of-scope callers can
+    # never block an authorised payment writer.
+    project = (
+        db.query(Project)
+        .filter(Project.id == project_id, Project.deleted_at.is_(None))
+        .with_for_update()
+        .one_or_none()
+    )
+    if project is None:
+        raise ProjectPaymentsNotFound
+    if not can_view_project(ctx, project) and not ctx.has_permission(Perm.PAYMENT_EDIT_ALL_PM):
+        raise ProjectPaymentsNotFound
+    if not can_view_project_payments(ctx, project):
+        raise PermissionDenied(Perm.PAYMENT_VIEW)
+    if not can_edit_list_project_payments(ctx, project):
         raise PermissionDenied(Perm.PAYMENT_EDIT)
     if milestone not in PAYMENT_MILESTONES:
         raise InvalidPaymentMilestone(milestone)

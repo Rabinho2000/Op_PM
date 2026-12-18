@@ -109,6 +109,13 @@ class ProjectRead(BaseModel):
     # None = a caixa não tem etapa correspondente no processo carregado.
     process_checkpoints: dict[str, bool | None] | None = None
     can_update_process: bool = False
+    # Capacidades dedicadas à lista; não abrem os separadores completos da ficha.
+    can_edit_list_checkpoints: bool = False
+    can_set_installer: bool = False
+    can_view_list_provisional_certificate: bool = False
+    can_edit_list_provisional_certificate: bool = False
+    can_view_list_payments: bool = False
+    can_edit_list_payments: bool = False
     can_edit_payments: bool = False
     # Certificado provisório da DGEG (Dados de licenciamento): caixa na lista.
     # None também quando quem pede não vê os dados de licenciamento.

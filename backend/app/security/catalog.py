@@ -39,6 +39,9 @@ PERMISSIONS: dict[str, str] = {
     "inventory.view_assigned_installer": "Ver inventário por projeto dos meus instaladores associados",
     "project.edit_all": "Editar identidade/atribuição de qualquer projeto",
     "project.edit_own_progress": "Editar progresso/checklist dos projetos próprios",
+    "project.list_checkpoints_edit_all": "Editar as caixas de etapas-chave da lista em qualquer projeto (Project Manager)",
+    "project.list_provisional_certificate_edit_all": "Editar a data do certificado provisório na lista em qualquer projeto (Project Manager)",
+    "project.installer_edit_all_pm": "Definir o instalador na lista em qualquer projeto (Project Manager)",
     "workflow.update_progress": "Marcar subtarefas e pontos de contacto do processo dos projetos visíveis (todos, ou só os próprios como PM)",
     "project.plan_work": "Definir instalador, equipa e datas da obra dos projetos visíveis (todos, ou só os próprios como PM)",
     "installer.manage": "Criar/editar instaladores e as suas equipas",
@@ -48,6 +51,7 @@ PERMISSIONS: dict[str, str] = {
     "cost.edit_real": "Registar custos reais (compras/faturas) das obras visíveis",
     "payment.view": "Ver marcos de pagamento dos projetos visíveis",
     "payment.edit": "Marcar marcos de pagamento recebidos nos projetos visíveis",
+    "payment.edit_all_pm": "Ver e alterar marcos de pagamento em qualquer projeto (Project Manager)",
     "inventory.view": "Ver stock e movimentos",
     "inventory.edit": "Registar movimentos de stock",
     "material_request.create": "Criar pedido de material",
@@ -134,8 +138,18 @@ PERMISSIONS: dict[str, str] = {
 }
 
 # Matriz papel -> permissões concedidas por omissão.
+_PM_LIST_GLOBAL_PERMISSIONS = {
+    "project.list_checkpoints_edit_all",
+    "project.list_provisional_certificate_edit_all",
+    "project.installer_edit_all_pm",
+    "payment.edit_all_pm",
+}
 ROLE_PERMISSIONS: dict[str, list[str]] = {
-    ROLE_ADMIN: [code for code in PERMISSIONS if code != "calendar.view_all_pm"],
+    ROLE_ADMIN: [
+        code
+        for code in PERMISSIONS
+        if code != "calendar.view_all_pm" and code not in _PM_LIST_GLOBAL_PERMISSIONS
+    ],
     ROLE_CHEFE_OPERACOES: [
         "client_report.manage",
         "cable_design.view",
@@ -223,6 +237,10 @@ ROLE_PERMISSIONS: dict[str, list[str]] = {
         "project.view_own",
         "project.view_all_pm_status",
         "payment.view",
+        "payment.edit_all_pm",
+        "project.list_checkpoints_edit_all",
+        "project.list_provisional_certificate_edit_all",
+        "project.installer_edit_all_pm",
         "project.edit_own_progress",
         "project.change_status",
         "cost.view",

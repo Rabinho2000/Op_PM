@@ -3,7 +3,7 @@ import {
   changeProjectStatus,
   Installer,
   ProcessCheckpoint,
-  setProcessStageSubtasksDone,
+  setListCheckpointSubtasksDone,
   updateProjectWorkPlan,
   LifecycleStatus,
   PaymentMilestoneCode,
@@ -360,7 +360,7 @@ export function PaymentDots({ project, onChanged }: { project: Project; onChange
   const [busy, setBusy] = useState<PaymentMilestoneCode | null>(null);
   const received = project.payments ?? EMPTY_PAYMENTS;
   const invoiced = project.payment_invoices ?? EMPTY_PAYMENTS;
-  const canEdit = project.can_edit_payments === true;
+  const canEdit = (project.can_edit_list_payments ?? project.can_edit_payments) === true;
 
   const stateOf = (milestone: PaymentMilestoneCode): PaymentState =>
     received[milestone] ? "received" : invoiced[milestone] ? "invoiced" : "none";
@@ -457,7 +457,7 @@ export function CheckpointBox({
   const [busy, setBusy] = useState(false);
   const value = project.process_checkpoints?.[checkpoint.key] ?? null;
   const unmapped = checkpoint.stage_id === null || value === null;
-  const canEdit = project.can_update_process === true && !unmapped;
+  const canEdit = (project.can_edit_list_checkpoints ?? project.can_update_process) === true && !unmapped;
   const label = `${checkpoint.label} — ${project.name}`;
 
   const withValue = (next: boolean, percent?: number): Project => ({
@@ -471,8 +471,8 @@ export function CheckpointBox({
     setBusy(true);
     onChanged(withValue(next));
     try {
-      const process = await setProcessStageSubtasksDone(project.id, checkpoint.stage_id, next);
-      onChanged(withValue(next, process.summary.percent));
+      const process = await setListCheckpointSubtasksDone(project.id, checkpoint.stage_id, next);
+      onChanged(withValue(next, "summary" in process ? process.summary.percent : undefined));
     } catch (reason) {
       onChanged(withValue(!next));
       notify(errorDetail(reason, `Não foi possível atualizar «${checkpoint.label}».`), "error");
@@ -511,7 +511,7 @@ export function ProvisionalCertificateBox({ project, onChanged }: { project: Pro
   const { notify } = useToast();
   const [busy, setBusy] = useState(false);
   const value = project.provisional_certificate_date ?? null;
-  const canEdit = project.can_edit_licensing_data === true;
+  const canEdit = (project.can_edit_list_provisional_certificate ?? project.can_edit_licensing_data) === true;
 
   async function toggle(next: boolean) {
     if (busy) return;
@@ -572,7 +572,7 @@ export function InstallerPicker({
   }, [installers, query, project.installer_id]);
 
   const current = project.installer_name ? <InstallerTag name={project.installer_name} /> : <span className="cu-muted">–</span>;
-  if (!project.can_plan_work) return current;
+  if ((project.can_set_installer ?? project.can_plan_work) !== true) return current;
 
   async function choose(installerId: string | null) {
     if (installerId === project.installer_id) {

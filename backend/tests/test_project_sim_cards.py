@@ -339,7 +339,9 @@ def test_flags_false_for_pm_without_access(db_session, client):
     body = response.json()
     assert body["can_view_project_scope"] is False
     assert body["can_change_status"] is True
-    assert body["payments"] is None
+    assert body["payments"] is not None
+    assert body["payment_invoices"] is not None
+    assert body["can_edit_list_payments"] is True
     for flag in SIM_FLAGS:
         assert body[flag] is False, flag
 

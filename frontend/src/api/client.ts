@@ -358,6 +358,12 @@ export interface Project {
   process_checkpoints?: Partial<Record<ProcessCheckpointKey, boolean | null>> | null;
   can_update_process?: boolean;
   can_edit_payments?: boolean;
+  can_edit_list_checkpoints?: boolean;
+  can_set_installer?: boolean;
+  can_view_list_provisional_certificate?: boolean;
+  can_edit_list_provisional_certificate?: boolean;
+  can_view_list_payments?: boolean;
+  can_edit_list_payments?: boolean;
   // Certificado provisório da DGEG (Dados de licenciamento); null sem data ou sem acesso.
   provisional_certificate_date?: string | null;
   can_view_licensing_data?: boolean;
@@ -1022,6 +1028,8 @@ export interface ProcessCheckpoint {
 export const listProcessCheckpoints = () => apiGet<ProcessCheckpoint[]>("/api/process/checkpoints");
 export const setProcessStageSubtasksDone = (projectId: string, stageId: string, done: boolean) =>
   apiPatch<ProcessRead>(`/api/projects/${projectId}/process/stages/${stageId}/subtasks`, { done });
+export const setListCheckpointSubtasksDone = (projectId: string, stageId: string, done: boolean) =>
+  apiPatch<ProcessRead | Project>(`/api/projects/${projectId}/process/stages/${stageId}/subtasks`, { done });
 export const setProcessContactDone = (projectId: string, stageId: string, done: boolean) =>
   apiPatch<ProcessRead>(`/api/projects/${projectId}/process/stages/${stageId}/contact`, { done });
 
@@ -2645,7 +2653,7 @@ export const updateProjectInstallationData = (projectId: string, changes: Partia
 export const getProjectLicensingData = (projectId: string) =>
   apiGet<ProjectLicensingData>(`/api/projects/${projectId}/licensing-data`);
 export const updateProjectLicensingData = (projectId: string, changes: Partial<ProjectLicensingData>) =>
-  apiPatch<ProjectLicensingData>(`/api/projects/${projectId}/licensing-data`, changes);
+  apiPatch<ProjectLicensingData | Project>(`/api/projects/${projectId}/licensing-data`, changes);
 
 export const getProjectCommunicationData = (projectId: string) =>
   apiGet<ProjectCommunicationData>(`/api/projects/${projectId}/communication-data`);

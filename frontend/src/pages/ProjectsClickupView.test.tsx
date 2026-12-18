@@ -10,7 +10,9 @@ const api = vi.hoisted(() => ({
   updateProject: vi.fn(),
   setProjectPaymentState: vi.fn(),
   setProcessStageSubtasksDone: vi.fn(),
+  setListCheckpointSubtasksDone: vi.fn(),
   updateProjectWorkPlan: vi.fn(),
+  updateProjectLicensingData: vi.fn(),
 }));
 
 vi.mock("../api/client", async () => {
@@ -77,7 +79,7 @@ function setup({
   renderWithProviders(
     <ProjectsClickupView
       groups={groups}
-      columns={["project", "pm", "lifecycle", "payments", "power_kwp", "visita_tecnica", "dgeg", "installer", "warnings"]}
+      columns={["project", "pm", "lifecycle", "payments", "power_kwp", "visita_tecnica", "dgeg", "dgeg_provisorio", "installer", "warnings"]}
       statuses={statuses}
       collapsedGroups={collapsed}
       onToggleGroup={onToggleGroup}
@@ -98,7 +100,9 @@ beforeEach(() => {
   api.updateProject.mockReset();
   api.setProjectPaymentState.mockReset();
   api.setProcessStageSubtasksDone.mockReset();
+  api.setListCheckpointSubtasksDone.mockReset();
   api.updateProjectWorkPlan.mockReset();
+  api.updateProjectLicensingData.mockReset();
 });
 
 describe("ProjectsClickupView", () => {
@@ -164,7 +168,7 @@ describe("ProjectsClickupView", () => {
   });
 
   it("percorre por emitir → emitida → recebido → por emitir com cliques", async () => {
-    const { onProjectChanged, alfa } = setup({ overrides: { can_edit_payments: true } });
+    const { onProjectChanged, alfa } = setup({ overrides: { can_edit_payments: false, can_edit_list_payments: true } });
     const saved = (invoiced: boolean, received: boolean) => ({ milestone: "x", invoiced, received });
 
     api.setProjectPaymentState.mockResolvedValueOnce(saved(true, false));
@@ -189,7 +193,7 @@ describe("ProjectsClickupView", () => {
   });
 
   it("repõe o estado do pagamento se o servidor recusar", async () => {
-    const { onProjectChanged, alfa } = setup({ overrides: { can_edit_payments: true } });
+    const { onProjectChanged, alfa } = setup({ overrides: { can_edit_payments: false, can_edit_list_payments: true } });
     api.setProjectPaymentState.mockRejectedValue(new Error("recusado"));
 
     fireEvent.click(screen.getByRole("button", { name: "Entrada de Obra: fatura por emitir" }));
@@ -206,12 +210,12 @@ describe("ProjectsClickupView", () => {
 
   it("caixa de etapa marca a etapa no processo e fica desativada sem etapa correspondente", async () => {
     const { onProjectChanged, alfa } = setup({ overrides: { can_update_process: true } });
-    api.setProcessStageSubtasksDone.mockResolvedValue({ summary: { percent: 40 } });
+    api.setListCheckpointSubtasksDone.mockResolvedValue({ summary: { percent: 40 } });
 
     expect(screen.getByRole("checkbox", { name: "Registo DGEG — Projeto Alfa" })).toBeDisabled();
     fireEvent.click(screen.getByRole("checkbox", { name: "Visita técnica — Projeto Alfa" }));
 
-    expect(api.setProcessStageSubtasksDone).toHaveBeenCalledWith("p1", "stage-6", true);
+    expect(api.setListCheckpointSubtasksDone).toHaveBeenCalledWith("p1", "stage-6", true);
     await waitFor(() =>
       expect(onProjectChanged).toHaveBeenLastCalledWith({
         ...alfa,
@@ -219,6 +223,19 @@ describe("ProjectsClickupView", () => {
         workflow_progress_percent: 40,
       }),
     );
+  });
+
+  it("aceita a flag dedicada da lista sem abrir o separador Processo", async () => {
+    const { onProjectChanged, alfa } = setup({ overrides: { can_update_process: false, can_edit_list_checkpoints: true } });
+    api.setListCheckpointSubtasksDone.mockResolvedValue({ ...alfa, process_checkpoints: { visita_tecnica: true, dgeg: null } });
+
+    const box = screen.getByRole("checkbox", { name: "Visita técnica — Projeto Alfa" });
+    expect(box).toBeEnabled();
+    fireEvent.click(box);
+    await waitFor(() => expect(onProjectChanged).toHaveBeenLastCalledWith({
+      ...alfa,
+      process_checkpoints: { visita_tecnica: true, dgeg: null },
+    }));
   });
 
   it("sem permissão de processo, a caixa é só de leitura", () => {
@@ -229,7 +246,7 @@ describe("ProjectsClickupView", () => {
   });
 
   it("troca o instalador no seletor e limpa a equipa", async () => {
-    const { onProjectChanged, alfa } = setup({ overrides: { can_plan_work: true } });
+    const { onProjectChanged, alfa } = setup({ overrides: { can_plan_work: false, can_set_installer: true } });
     const changed = { ...alfa, installer_id: "inst-beta", installer_name: "Beta Sintética" };
     api.updateProjectWorkPlan.mockResolvedValue(changed);
 
@@ -244,5 +261,15 @@ describe("ProjectsClickupView", () => {
     setup({ overrides: { can_plan_work: false } });
     expect(screen.queryByRole("button", { name: /Alterar instalador/ })).not.toBeInTheDocument();
     expect(screen.getAllByText("Alfa Sintética").length).toBeGreaterThan(0);
+  });
+
+  it("mostra a caixa provisória com a flag dedicada da lista", () => {
+    setup({ overrides: {
+      can_view_licensing_data: false,
+      can_edit_licensing_data: false,
+      can_view_list_provisional_certificate: true,
+      can_edit_list_provisional_certificate: true,
+    } });
+    expect(screen.getByRole("checkbox", { name: "Certificado provisório DGEG — Projeto Alfa" })).toBeEnabled();
   });
 });

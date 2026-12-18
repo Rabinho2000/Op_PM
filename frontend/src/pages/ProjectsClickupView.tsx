@@ -159,7 +159,7 @@ export default function ProjectsClickupView({
         return checkpoint ? <CheckpointBox project={project} checkpoint={checkpoint} onChanged={onProjectChanged} /> : <Empty />;
       }
       case "dgeg_provisorio":
-        return project.can_view_licensing_data ? <ProvisionalCertificateBox project={project} onChanged={onProjectChanged} /> : <Empty />;
+        return (project.can_view_list_provisional_certificate ?? project.can_view_licensing_data) ? <ProvisionalCertificateBox project={project} onChanged={onProjectChanged} /> : <Empty />;
       case "client":
       case "address":
       case "notes": {

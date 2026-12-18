@@ -45,6 +45,7 @@ from app.security.permissions import (
     can_edit_project_licensing_data,
     can_plan_project_work,
     can_edit_project_payments,
+    can_edit_list_project_payments,
     can_update_process,
     is_installer_readonly_scope,
     can_edit_project_credentials,
@@ -52,9 +53,13 @@ from app.security.permissions import (
     can_edit_project_sim_cards,
     can_reveal_project_sim_secrets,
     can_edit_project_surplus_contracts,
+    can_edit_list_checkpoints,
+    can_set_project_installer,
+    can_view_list_provisional_certificate,
+    can_edit_list_provisional_certificate,
 )
 from app.security.project_fields import PM_EDITABLE_PROJECT_FIELDS
-from app.services.installers import PlanError, update_work_plan
+from app.services.installers import PlanError, update_project_installer_from_list, update_work_plan
 from app.services.process import progress_percent_by_project
 from app.services.project_lifecycle import LIFECYCLE_FLOW, LIFECYCLE_STATUS_CODES, LIFECYCLE_STATUSES
 from app.services.process_checkpoints import checkpoint_states_by_project
@@ -113,9 +118,11 @@ _deny_create = permission_denied_message("Não tem permissão para criar projeto
 _deny_plan_work = permission_denied_message("Sem permissão para planear a obra deste projeto.")
 
 # Allowlist mínima para um PM fora do âmbito normal do projeto (`project.view_all_pm_status`):
-# identificação, ciclo de vida (o `status` deriva das tarefas: fica no valor por omissão), PM, potência e as flags `can_*`. Tudo o resto do DTO (contactos,
-# morada/coordenadas, notas, cartão M2M, resumos derivados de tarefas, obra/instalador, fotografia,
-# pagamentos) volta ao valor por omissão do schema.
+# identificação, ciclo de vida (o `status` deriva das tarefas: fica no valor por omissão), PM,
+# potência e as flags `can_*`. As caixas, data provisória, instalador principal e pagamentos
+# são acrescentados abaixo apenas com as respetivas permissões estreitas. O restante DTO
+# (contactos, morada/coordenadas, notas, cartão M2M, tarefas, equipa/datas de obra, etc.)
+# volta ao valor por omissão do schema.
 _FOREIGN_PM_READABLE_FIELDS = frozenset({
     "id", "name", "lifecycle_status", "is_active", "created_at", "updated_at",
     "power_kwp", "pm_person_id", "pm_display_name", "has_pm", "editable_fields",
@@ -127,10 +134,25 @@ _FOREIGN_PM_READABLE_FIELDS = frozenset({
 _REQUIRED_FIELD_BLANKS: dict[str, object] = {"notes": "", "work_dates_estimated": False}
 
 
-def _redact_foreign_pm_project(data: ProjectRead) -> None:
+def _redact_foreign_pm_project(data: ProjectRead, ctx: AuthContext) -> None:
     """Redige o DTO (já separado do ORM) do PM que só lê o registo base de projeto alheio."""
+    readable_fields = set(_FOREIGN_PM_READABLE_FIELDS)
+    if ctx.has_permission(Perm.PROJECT_LIST_CHECKPOINTS_EDIT_ALL):
+        readable_fields.update({"process_checkpoints", "can_edit_list_checkpoints"})
+    if ctx.has_permission(Perm.PROJECT_LIST_PROVISIONAL_CERTIFICATE_EDIT_ALL):
+        readable_fields.update({
+            "provisional_certificate_date", "can_view_licensing_data", "can_edit_licensing_data",
+            "can_view_list_provisional_certificate", "can_edit_list_provisional_certificate",
+        })
+    if ctx.has_permission(Perm.PROJECT_INSTALLER_EDIT_ALL_PM):
+        readable_fields.update({"installer_id", "installer_name", "can_set_installer"})
+    if ctx.has_permission(Perm.PAYMENT_EDIT_ALL_PM):
+        readable_fields.update({
+            "payments", "payment_invoices", "payment_milestones", "can_view_list_payments",
+            "can_edit_list_payments",
+        })
     for name, field in ProjectRead.model_fields.items():
-        if name in _FOREIGN_PM_READABLE_FIELDS:
+        if name in readable_fields:
             continue
         value = (
             _REQUIRED_FIELD_BLANKS.get(name)
@@ -219,9 +241,17 @@ def _to_read(
     data.can_edit_surplus_contracts = can_edit_project_surplus_contracts(ctx, project)
     data.can_edit_payments = can_edit_project_payments(ctx, project)
     data.can_update_process = can_update_process(ctx, project)
+    data.can_edit_list_checkpoints = can_edit_list_checkpoints(ctx, project)
+    data.can_set_installer = can_set_project_installer(ctx, project)
+    data.can_view_list_provisional_certificate = can_view_list_provisional_certificate(ctx, project)
+    data.can_edit_list_provisional_certificate = can_edit_list_provisional_certificate(ctx, project)
+    data.can_view_list_payments = can_view_project_payments(ctx, project)
+    data.can_edit_list_payments = can_edit_list_project_payments(ctx, project)
     states = checkpoint_states if checkpoint_states is not None else checkpoint_states_by_project(db, [project.id])
     data.process_checkpoints = states.get(project.id)
-    if include_payments and ctx.has_permission(Perm.PAYMENT_VIEW):
+    if include_payments and (
+        ctx.has_permission(Perm.PAYMENT_VIEW) or ctx.has_permission(Perm.PAYMENT_EDIT_ALL_PM)
+    ):
         summaries = (
             payment_summaries_by_project(db, ctx=ctx, projects=[project])
             if payment_summaries is _PAYMENTS_COMPUTE
@@ -241,7 +271,7 @@ def _to_read(
         data.payment_milestones = None
     data.can_view_licensing_data = can_view_project_licensing_data(ctx, project)
     data.can_edit_licensing_data = can_edit_project_licensing_data(ctx, project)
-    if data.can_view_licensing_data:
+    if can_view_list_provisional_certificate(ctx, project):
         dates = (
             provisional_certificates(db, [project.id])
             if provisional_dates is _LICENSING_COMPUTE
@@ -252,7 +282,7 @@ def _to_read(
     data.installer_team_name = project.installer_team.name if project.installer_team else None
     data.installer_team_leader_name = project.installer_team.leader_name if project.installer_team else None
     if project.deleted_at is None and not data.can_view_project_scope:
-        _redact_foreign_pm_project(data)
+        _redact_foreign_pm_project(data, ctx)
     if is_installer_readonly_scope(ctx):
         # External read model contains business context only; never expose
         # contact, admin/audit, integration, or foreign-person fields.
@@ -332,7 +362,7 @@ def list_projects_endpoint(
     percents = progress_percent_by_project(db, [p.id for p in projects])
     payments = (
         payment_summaries_by_project(db, ctx=ctx, projects=projects)
-        if ctx.has_permission(Perm.PAYMENT_VIEW)
+        if ctx.has_permission(Perm.PAYMENT_VIEW) or ctx.has_permission(Perm.PAYMENT_EDIT_ALL_PM)
         else None
     )
     checkpoints = checkpoint_states_by_project(db, [p.id for p in projects])
@@ -569,9 +599,36 @@ def update_work_plan_endpoint(
     """Instalador, equipa e datas da obra (D-071). 404 fora do âmbito, 403 sem
     `project.plan_work`, 422 quando uma regra não se cumpre."""
     _require_installer_mutation_scope(ctx)
-    project = visible_project_or_404(db, ctx, project_id)
+    project = get_visible_project(db, ctx, project_id)
+    narrow_installer = False
+    if project is None and ctx.has_permission(Perm.PROJECT_INSTALLER_EDIT_ALL_PM):
+        project = (
+            db.query(Project)
+            .filter(Project.id == project_id)
+            .one_or_none()
+        )
+    if project is None:
+        raise HTTPException(status_code=404, detail="Projeto não encontrado ou sem permissão para o ver.")
+    if project.deleted_at is not None:
+        raise HTTPException(status_code=404, detail="Projeto não encontrado ou sem permissão para o ver.")
+    narrow_installer = (
+        not can_plan_project_work(ctx, project)
+        and can_set_project_installer(ctx, project)
+    )
+    changes = body.model_dump(exclude_unset=True)
+    if narrow_installer and (
+        "installer_id" not in changes
+        or not set(changes).issubset({"installer_id", "installer_team_id"})
+        or ("installer_team_id" in changes and changes["installer_team_id"] is not None)
+    ):
+        raise HTTPException(status_code=403, detail="Só pode alterar o instalador deste projeto na lista.")
     try:
-        updated = update_work_plan(db, project=project, changes=body.model_dump(exclude_unset=True), ctx=ctx)
+        if narrow_installer:
+            updated = update_project_installer_from_list(
+                db, project=project, installer_id=changes["installer_id"], ctx=ctx
+            )
+        else:
+            updated = update_work_plan(db, project=project, changes=changes, ctx=ctx)
     except PlanError as exc:
         raise HTTPException(status_code=422, detail=str(exc))
     return _to_read(db, updated, ctx)
@@ -739,7 +796,7 @@ def get_project_history_endpoint(
     )
     result: list[ProjectHistoryRead] = []
     for entry in entries:
-        if entry.field_name.startswith("payment.") and not ctx.has_permission(Perm.PAYMENT_VIEW):
+        if entry.field_name.startswith("payment.") and not can_view_project_payments(ctx, project):
             continue
         if entry.field_name.startswith("cost.") and not ctx.has_permission(Perm.COST_VIEW):
             continue

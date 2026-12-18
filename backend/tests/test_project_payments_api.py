@@ -57,8 +57,8 @@ def _make_permission_user(db_session, *, suffix: str, permission_codes: tuple[st
         ("admin.sintetico@example.invalid", 200, 200),
         ("chefe.sintetico@example.invalid", 200, 403),
         ("financeiro.sintetico@example.invalid", 200, 200),
-        ("pm.um.sintetico@example.invalid", 200, 403),
-        ("pm-other", 404, 404),
+        ("pm.um.sintetico@example.invalid", 200, 200),
+        ("pm-other", 200, 200),
         ("comercial.sintetico@example.invalid", 403, 403),
         ("consulta", 403, 404),
         ("suporte", 403, 404),
@@ -211,6 +211,11 @@ def test_invalid_milestone_and_invisible_or_deleted_projects(api_client, db_sess
     scoped_pm = _make_user(db_session, suffix="scoped-pm", role_code="project_manager")
     role = db_session.query(Role).filter_by(code="project_manager").one()
     edit_permission = db_session.query(Permission).filter_by(code="payment.edit").one()
+    edit_all_pm = db_session.query(Permission).filter_by(code="payment.edit_all_pm").one()
+    db_session.query(RolePermission).filter(
+        RolePermission.role_id == role.id,
+        RolePermission.permission_id == edit_all_pm.id,
+    ).delete(synchronize_session=False)
     db_session.add(RolePermission(role_id=role.id, permission_id=edit_permission.id))
     db_session.flush()
     scoped_headers = _headers(scoped_pm.email)

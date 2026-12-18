@@ -277,6 +277,9 @@ function LicensingCard({
     setError(null);
     try {
       const updated = await updateProjectLicensingData(projectId, changes);
+      if (!("licensing_state" in updated)) {
+        throw new Error("A resposta não inclui os dados completos de licenciamento.");
+      }
       onSaved(updated);
       setEditing(false);
       notify("Dados de licenciamento atualizados.", "success");
