@@ -61,7 +61,15 @@ const CATEGORY_SLUGS: Record<string, string> = {
 
 function categoryInfo(
   name: string,
-  overrides: Partial<{ has_custom_image: boolean; image_version: string | null; category_key: string; slug: string }> = {},
+  overrides: Partial<{
+    has_custom_image: boolean;
+    image_version: string | null;
+    category_key: string;
+    slug: string;
+    parent_name: string | null;
+    path: string[];
+    is_catalog: boolean;
+  }> = {},
 ) {
   const category_key = CATEGORY_KEYS[name] ?? name;
   return {
@@ -70,6 +78,9 @@ function categoryInfo(
     slug: CATEGORY_SLUGS[name] ?? category_key,
     has_custom_image: false,
     image_version: null,
+    parent_name: null,
+    path: [name],
+    is_catalog: true,
     ...overrides,
   };
 }
@@ -170,7 +181,7 @@ function renderWithHistory(initialEntry = "/inventory", permissions: Perm[] = ["
 
 async function openCategory(label: string) {
   const card = await screen.findByRole("button", {
-    name: (accessibleName) => accessibleName.includes(label) && accessibleName.includes("Ver artigos"),
+    name: `Ver artigos em ${label}`,
   });
   fireEvent.click(card);
 }
@@ -536,12 +547,103 @@ describe("Inventário", () => {
     fireEvent.click(within(dialog).getByRole("button", { name: /^Criar categoria$/ }));
 
     await waitFor(() => expect(api.createInventoryCategory).toHaveBeenCalledWith("Ferramentas"));
-    const card = await screen.findByRole("button", { name: /Ferramentas/ });
+    const card = await screen.findByRole("button", { name: "Ver artigos em Ferramentas" });
     expect(within(card).getByText("0 artigos")).toBeInTheDocument();
     expect(within(card).getByText(/— em stock/)).toBeInTheDocument();
     fireEvent.click(card);
     expect(await screen.findByRole("navigation", { name: "Trilho de navegação" })).toHaveTextContent("Ferramentas");
     expect(await screen.findByText("Ainda não há artigos em Ferramentas.")).toBeInTheDocument();
+  });
+
+  it("cria uma subcategoria escolhendo a categoria-mãe pelo caminho", async () => {
+    api.listInventoryCategoryDetails.mockResolvedValue([
+      ...["Painéis", "Inversores", "Baterias", "Estruturas", "Cabos DC", "Cabos AC", "Proteções/Quadros", "Conectores", "Monitorização/Comunicação", "Consumíveis", "Outros"].map((name) => categoryInfo(name)),
+      categoryInfo("Cobre", { parent_name: "Cabos AC", path: ["Cabos AC", "Cobre"] }),
+    ]);
+    api.createInventoryCategory.mockResolvedValue(categoryInfo("Verde", {
+      parent_name: "Cobre",
+      path: ["Cabos AC", "Cobre", "Verde"],
+    }));
+    renderWithProviders(<Inventory />, {
+      me: makeMe({ permissions: ["inventory.view", "inventory.manage_catalog"] }),
+    });
+
+    fireEvent.click(await screen.findByRole("button", { name: /Criar categoria/ }));
+    const dialog = screen.getByRole("dialog", { name: "Criar categoria" });
+    fireEvent.change(within(dialog).getByLabelText("Categoria-mãe"), { target: { value: "Cobre" } });
+    fireEvent.change(within(dialog).getByLabelText("Nome da categoria"), { target: { value: "Verde" } });
+    fireEvent.click(within(dialog).getByRole("button", { name: "Criar subcategoria" }));
+
+    await waitFor(() => expect(api.createInventoryCategory).toHaveBeenCalledWith("Verde", "Cobre"));
+    expect(await screen.findByRole("button", { name: /Cabos AC › Cobre › Verde/ })).toBeInTheDocument();
+  });
+
+  it("esconde criar subcategoria para uma categoria legada que só existe nos artigos", async () => {
+    api.listInventoryCategoryDetails.mockResolvedValue([
+      ...["Painéis", "Inversores", "Baterias", "Estruturas", "Cabos DC", "Cabos AC", "Proteções/Quadros", "Conectores", "Monitorização/Comunicação", "Consumíveis", "Outros"].map((name) => categoryInfo(name)),
+      categoryInfo("Módulos antigos", { is_catalog: false }),
+    ]);
+    api.listInventoryItems.mockResolvedValue([item({ category: "Módulos antigos" })]);
+    renderWithProviders(<Inventory />, {
+      me: makeMe({ permissions: ["inventory.view", "inventory.manage_catalog"] }),
+      route: "/inventory?categoria=modulos-antigos",
+    });
+
+    await screen.findByRole("heading", { name: "Módulos antigos" });
+    expect(screen.queryByRole("button", { name: "Criar subcategoria" })).not.toBeInTheDocument();
+
+  });
+
+  it("mostra criar subcategoria para uma categoria do catálogo", async () => {
+    api.listInventoryCategoryDetails.mockResolvedValue([
+      ...["Painéis", "Inversores", "Baterias", "Estruturas", "Cabos DC", "Cabos AC", "Proteções/Quadros", "Conectores", "Monitorização/Comunicação", "Consumíveis", "Outros"].map((name) => categoryInfo(name)),
+      categoryInfo("Ferramentas"),
+    ]);
+    api.listInventoryItems.mockResolvedValue([item({ category: "Ferramentas" })]);
+    renderWithProviders(<Inventory />, {
+      me: makeMe({ permissions: ["inventory.view", "inventory.manage_catalog"] }),
+      route: "/inventory?categoria=ferramentas",
+    });
+    await screen.findByRole("heading", { name: "Ferramentas" });
+    expect(screen.getByRole("button", { name: "Criar subcategoria" })).toBeInTheDocument();
+  });
+
+  it("filtra a categoria-mãe pelos artigos das subcategorias", async () => {
+    api.listInventoryCategoryDetails.mockResolvedValue([
+      ...["Painéis", "Inversores", "Baterias", "Estruturas", "Cabos DC", "Cabos AC", "Proteções/Quadros", "Conectores", "Monitorização/Comunicação", "Consumíveis", "Outros"].map((name) => categoryInfo(name)),
+      categoryInfo("Cobre", { parent_name: "Cabos AC", path: ["Cabos AC", "Cobre"] }),
+      categoryInfo("Verde", { parent_name: "Cobre", path: ["Cabos AC", "Cobre", "Verde"] }),
+    ]);
+    api.listInventoryItems.mockResolvedValue([
+      item({ id: "leaf-item", name: "Artigo de folha", category: "Verde", category_key: "verde" }),
+      item({ id: "other-item", name: "Artigo fora da árvore", category: "Painéis", category_key: "paineis" }),
+    ]);
+    renderWithProviders(<Inventory />, { me: makeMe({ permissions: ["inventory.view"] }) });
+
+    await openCategory("Cabos AC");
+    expect(await screen.findByText("Artigo de folha")).toBeInTheDocument();
+    expect(screen.queryByText("Artigo fora da árvore")).not.toBeInTheDocument();
+    expect(screen.getByRole("heading", { name: "Cabos AC" })).toBeInTheDocument();
+  });
+
+  it("mostra o caminho hierárquico no seletor de categoria do artigo", async () => {
+    api.listInventoryCategoryDetails.mockResolvedValue([
+      ...["Painéis", "Inversores", "Baterias", "Estruturas", "Cabos DC", "Cabos AC", "Proteções/Quadros", "Conectores", "Monitorização/Comunicação", "Consumíveis", "Outros"].map((name) => categoryInfo(name)),
+      categoryInfo("Cobre", { parent_name: "Cabos AC", path: ["Cabos AC", "Cobre"] }),
+      categoryInfo("Verde", { parent_name: "Cobre", path: ["Cabos AC", "Cobre", "Verde"] }),
+    ]);
+    api.listInventoryItems.mockResolvedValue([
+      item({ id: "leaf-item", name: "Artigo de folha", category: "Verde", category_key: "verde" }),
+    ]);
+    renderWithProviders(<Inventory />, {
+      me: makeMe({ permissions: ["inventory.view", "inventory.manage_catalog"] }),
+    });
+
+    await openCategory("Cabos AC");
+    fireEvent.click(await screen.findByRole("button", { name: "Editar Artigo de folha" }));
+    const selector = screen.getByLabelText("Categoria");
+    expect(selector).toHaveValue("Verde");
+    expect(within(selector).getByRole("option", { name: /Cabos AC › Cobre › Verde/ })).toBeInTheDocument();
   });
 
   it("mostra e permite gerir a imagem de categorias quando ainda não há artigos", async () => {
@@ -560,9 +662,7 @@ describe("Inventário", () => {
     fireEvent.change(within(dialog).getByLabelText("Nome da categoria"), { target: { value: "Ferramentas" } });
     fireEvent.click(within(dialog).getByRole("button", { name: /^Criar categoria$/ }));
 
-    const card = await screen.findByRole("button", {
-      name: (accessibleName) => accessibleName.includes("Ferramentas") && !accessibleName.includes("Ferramentas Plus") && accessibleName.includes("Ver artigos"),
-    });
+    const card = await screen.findByRole("button", { name: "Ver artigos em Ferramentas" });
     expect(within(card).getByText("0 artigos")).toBeInTheDocument();
     fireEvent.click(card);
     expect(await screen.findByText("Ainda não há artigos em Ferramentas.")).toBeInTheDocument();
@@ -582,7 +682,7 @@ describe("Inventário", () => {
     ]);
     renderWithProviders(<Inventory />, { me: makeMe({ permissions: ["inventory.view"] }) });
 
-    const card = await screen.findByRole("button", { name: /工具.*Ver artigos/ });
+    const card = await screen.findByRole("button", { name: "Ver artigos em 工具" });
     expect(within(card).getByText("1 artigo")).toBeInTheDocument();
     fireEvent.click(card);
     expect(screen.getByRole("heading", { name: "工具" })).toBeInTheDocument();
@@ -611,9 +711,7 @@ describe("Inventário", () => {
     ]);
     renderWithHistory("/inventory");
 
-    const legacyCard = await screen.findByRole("button", {
-      name: (accessibleName) => accessibleName.includes("Outros/Sem categoria (legado)") && accessibleName.includes("Ver artigos"),
-    });
+    const legacyCard = await screen.findByRole("button", { name: "Ver artigos em Outros/Sem categoria (legado)" });
     expect(within(legacyCard).getByText("1 artigo")).toBeInTheDocument();
     fireEvent.click(legacyCard);
     await waitFor(() => expect(screen.getByTestId("router-search")).toHaveTextContent("?categoria=outros-sem-categoria--legado"));
@@ -621,11 +719,7 @@ describe("Inventário", () => {
     expect(screen.queryByText("Artigo Outros")).not.toBeInTheDocument();
 
     fireEvent.click(screen.getByRole("button", { name: "Inventário" }));
-    const otherCard = await screen.findByRole("button", {
-      name: (accessibleName) => accessibleName.startsWith("Outros/Sem categoria ")
-        && !accessibleName.includes("(legado)")
-        && accessibleName.includes("Ver artigos"),
-    });
+    const otherCard = await screen.findByRole("button", { name: "Ver artigos em Outros/Sem categoria" });
     expect(within(otherCard).getByText("1 artigo")).toBeInTheDocument();
     fireEvent.click(otherCard);
     await waitFor(() => expect(screen.getByTestId("router-search")).toHaveTextContent("?categoria=outros-sem-categoria"));
@@ -650,14 +744,12 @@ describe("Inventário", () => {
     renderWithProviders(<Inventory />, { me: makeMe({ permissions: ["inventory.view"] }) });
     await screen.findByRole("combobox", { name: "Pesquisar inventário" });
 
-    const streetCards = await screen.findAllByRole("button", {
-      name: (accessibleName) => accessibleName.includes("Straße") && accessibleName.includes("Ver artigos"),
-    });
+    const streetCards = await screen.findAllByRole("button", { name: "Ver artigos em Straße" });
     expect(streetCards).toHaveLength(1);
     expect(within(streetCards[0]).getByText("2 artigos")).toBeInTheDocument();
     expect(streetCards[0].querySelector("img.inventory-illustration--photo")).toHaveAttribute("src", "blob:shared-strasse-image");
-    expect(screen.getAllByRole("button", { name: /工具.*Ver artigos/ })).toHaveLength(1);
-    expect(screen.getAllByRole("button", { name: /材料.*Ver artigos/ })).toHaveLength(1);
+    expect(screen.getAllByRole("button", { name: "Ver artigos em 工具" })).toHaveLength(1);
+    expect(screen.getAllByRole("button", { name: "Ver artigos em 材料" })).toHaveLength(1);
     await waitFor(() => expect(api.getInventoryCategoryImageBlob).toHaveBeenCalledWith("Straße", "unicode-v1"));
     expect(api.getInventoryCategoryImageBlob.mock.calls.filter(([name]) => name === "STRASSE")).toHaveLength(0);
   });
@@ -725,9 +817,7 @@ describe("Inventário", () => {
       expect(api.getInventoryCategoryImageBlob).toHaveBeenCalledWith("Ferramentas Plus", "plus-v1");
     });
     expect(api.getInventoryCategoryImageBlob.mock.calls.some(([name]) => name === "FERRAMENTAS!!!")).toBe(false);
-    const card = await screen.findByRole("button", {
-      name: (accessibleName) => accessibleName.includes("Ferramentas") && !accessibleName.includes("Ferramentas Plus") && accessibleName.includes("Ver artigos"),
-    });
+    const card = await screen.findByRole("button", { name: "Ver artigos em Ferramentas" });
     fireEvent.click(card);
     fireEvent.change(await screen.findByLabelText("Selecionar imagem de categoria"), {
       target: { files: [new File(["tools image"], "tools.png", { type: "image/png" })] },
@@ -779,8 +869,8 @@ describe("Inventário", () => {
 
     renderWithProviders(<Inventory />, { me: makeMe({ permissions: ["inventory.view"] }) });
 
-    expect(await screen.findByRole("button", { name: /!!! \(legado\).*Ver artigos/ })).toBeInTheDocument();
-    expect(screen.getByRole("button", { name: /\?\?\? \(legado\).*Ver artigos/ })).toBeInTheDocument();
+    expect(await screen.findByRole("button", { name: "Ver artigos em !!! (legado)" })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Ver artigos em ??? (legado)" })).toBeInTheDocument();
     await openCategory("!!! (legado)");
 
     expect(await screen.findByText("Artigo legado de exclamação")).toBeInTheDocument();
@@ -824,7 +914,7 @@ describe("Inventário", () => {
     vi.spyOn(URL, "revokeObjectURL").mockImplementation(() => undefined);
     renderWithHistory("/inventory", ["inventory.view", "inventory.manage_catalog"]);
 
-    const card = await screen.findByRole("button", { name: /Cabos DC.*Ver artigos/ });
+    const card = await screen.findByRole("button", { name: "Ver artigos em Cabos DC" });
     expect(card.querySelector("button")).toBeNull();
     expect(card.querySelector('input[type="file"]')).toBeNull();
     await openCategory("Cabos DC");
@@ -847,7 +937,7 @@ describe("Inventário", () => {
     expect(document.querySelector(".inventory-category-detail [data-testid=category-illustration]")).toBeInTheDocument();
 
     fireEvent.click(screen.getByRole("button", { name: "Inventário" }));
-    await screen.findByRole("button", { name: /Cabos DC.*Ver artigos/ });
+    await screen.findByRole("button", { name: "Ver artigos em Cabos DC" });
     expect(api.getInventoryCategoryImageBlob).toHaveBeenCalledTimes(3);
   });
 
@@ -986,17 +1076,17 @@ describe("Inventário", () => {
     expect(screen.queryByText("Cabo de ligação")).not.toBeInTheDocument();
 
     fireEvent.keyDown(search, { key: "Escape" });
-    expect(await screen.findByRole("button", { name: /Cabos DC.*Ver artigos/ })).toBeInTheDocument();
+    expect(await screen.findByRole("button", { name: "Ver artigos em Cabos DC" })).toBeInTheDocument();
     expect(search).toHaveValue("");
   });
 
   it("esconde categorias vazias quando a opção está ativa", async () => {
     api.listInventoryItems.mockResolvedValue([item({ category: "Painéis" })]);
     renderWithProviders(<Inventory />, { me: makeMe({ permissions: ["inventory.view"] }) });
-    const panelCard = await screen.findByRole("button", { name: /Painéis.*Ver artigos/ });
-    expect(screen.getByRole("button", { name: /Inversores.*Ver artigos/ })).toBeInTheDocument();
+    const panelCard = await screen.findByRole("button", { name: "Ver artigos em Painéis" });
+    expect(screen.getByRole("button", { name: "Ver artigos em Inversores" })).toBeInTheDocument();
     fireEvent.click(screen.getByRole("checkbox", { name: "Esconder categorias vazias" }));
-    expect(screen.queryByRole("button", { name: /Inversores.*Ver artigos/ })).not.toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Ver artigos em Inversores" })).not.toBeInTheDocument();
     expect(panelCard).toBeInTheDocument();
   });
 
@@ -1097,7 +1187,7 @@ describe("Inventário", () => {
 
     fireEvent.click(screen.getByRole("button", { name: "Voltar no histórico" }));
     await waitFor(() => expect(screen.getByTestId("router-search")).toHaveTextContent(""));
-    expect(screen.getByRole("button", { name: /Cabos DC.*Ver artigos/ })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Ver artigos em Cabos DC" })).toBeInTheDocument();
     fireEvent.click(screen.getByRole("button", { name: "Avançar no histórico" }));
     expect(await screen.findByRole("heading", { name: /Resultados para.*cabo 6/i })).toBeInTheDocument();
     expect(screen.getAllByText("Cabo solar DC 6mm²").length).toBeGreaterThan(0);

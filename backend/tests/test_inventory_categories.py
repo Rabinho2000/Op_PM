@@ -35,10 +35,13 @@ def test_manager_creates_category_without_item_or_stock(db_session, api_client):
     assert created.status_code == 201, created.text
     assert created.json() == {
         "name": "Ferramentas especiais",
+        "is_catalog": True,
         "category_key": "ferramentasespeciais",
         "slug": "ferramentas-especiais",
         "has_custom_image": False,
         "image_version": None,
+        "parent_name": None,
+        "path": ["Ferramentas especiais"],
     }
     assert "id" not in created.json()
     assert db_session.query(InventoryCategory).filter_by(name="Ferramentas especiais").one()
@@ -58,6 +61,80 @@ def test_category_creation_requires_inventory_catalog_permission(db_session, api
     )
     assert denied.status_code == 403, denied.text
     assert db_session.query(InventoryCategory).filter_by(name="Categoria só de gestor").one_or_none() is None
+
+
+def test_nested_category_creation_validates_depth_parent_duplicates_and_permission(api_client, db_session):
+    root = api_client.post("/api/inventory/categories", json={"name": "Cabos teste"}, headers=CHEFE)
+    assert root.status_code == 201, root.text
+    level_two = api_client.post(
+        "/api/inventory/categories", json={"name": "Cobre", "parent_name": "Cabos teste"}, headers=CHEFE
+    )
+    assert level_two.status_code == 201, level_two.text
+    assert level_two.json()["parent_name"] == "Cabos teste"
+    assert level_two.json()["path"] == ["Cabos teste", "Cobre"]
+    level_three = api_client.post(
+        "/api/inventory/categories", json={"name": "Verde", "parent_name": "Cobre"}, headers=CHEFE
+    )
+    assert level_three.status_code == 201, level_three.text
+    assert level_three.json()["path"] == ["Cabos teste", "Cobre", "Verde"]
+
+    fourth_level = api_client.post(
+        "/api/inventory/categories", json={"name": "Fino", "parent_name": "Verde"}, headers=CHEFE
+    )
+    assert fourth_level.status_code == 422, fourth_level.text
+    missing_parent = api_client.post(
+        "/api/inventory/categories", json={"name": "Sem pai", "parent_name": "Não existe"}, headers=CHEFE
+    )
+    assert missing_parent.status_code == 404, missing_parent.text
+
+    other_parent = api_client.post(
+        "/api/inventory/categories", json={"name": "Alumínio", "parent_name": "Cabos teste"}, headers=CHEFE
+    )
+    assert other_parent.status_code == 201, other_parent.text
+    duplicate = api_client.post(
+        "/api/inventory/categories", json={"name": "Verde", "parent_name": "Alumínio"}, headers=CHEFE
+    )
+    assert duplicate.status_code == 409, duplicate.text
+    assert "Cobre Verde" in duplicate.json()["detail"]
+
+    denied = api_client.post(
+        "/api/inventory/categories", json={"name": "Preto", "parent_name": "Cabos teste"}, headers=VIEWER
+    )
+    assert denied.status_code == 403, denied.text
+    assert db_session.query(InventoryCategory).filter_by(name="Preto").one_or_none() is None
+
+    details = {row["name"]: row for row in api_client.get("/api/inventory/categories/details", headers=VIEWER).json()}
+    assert details["Verde"]["parent_name"] == "Cobre"
+    assert details["Verde"]["path"] == ["Cabos teste", "Cobre", "Verde"]
+
+
+def test_category_filter_and_summary_include_descendant_items(api_client):
+    root = api_client.post("/api/inventory/categories", json={"name": "Materiais teste"}, headers=CHEFE)
+    assert root.status_code == 201, root.text
+    child = api_client.post(
+        "/api/inventory/categories", json={"name": "Condutor teste", "parent_name": "Materiais teste"}, headers=CHEFE
+    )
+    assert child.status_code == 201, child.text
+    leaf = api_client.post(
+        "/api/inventory/categories", json={"name": "Verde teste", "parent_name": "Condutor teste"}, headers=CHEFE
+    )
+    assert leaf.status_code == 201, leaf.text
+    article = api_client.post(
+        "/api/inventory/items",
+        json={"sku": "HIERARCHY-ITEM", "name": "Artigo de hierarquia", "category": "Verde teste"},
+        headers=CHEFE,
+    )
+    assert article.status_code == 201, article.text
+
+    filtered = api_client.get("/api/inventory/items", params={"category": "Materiais teste"}, headers=VIEWER)
+    assert filtered.status_code == 200, filtered.text
+    assert any(row["id"] == article.json()["id"] for row in filtered.json())
+    summary = api_client.get("/api/inventory/categories/summary", headers=VIEWER)
+    assert summary.status_code == 200, summary.text
+    by_name = {row["category"]: row for row in summary.json()}
+    assert by_name["Materiais teste"]["item_count"] == 1
+    assert by_name["Condutor teste"]["item_count"] == 1
+    assert by_name["Verde teste"]["item_count"] == 1
 
 
 def test_category_names_are_validated_and_duplicates_are_rejected(api_client):

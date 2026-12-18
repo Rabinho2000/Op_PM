@@ -46,6 +46,7 @@ from app.schemas.inventory import (
     ProjectOnSiteRead,
 )
 from app.schemas.inventory_catalog import (
+    InventoryCategoryError,
     InventoryCatalogHistoryRead,
     InventoryCategoryCreate,
     InventoryItemCreate,
@@ -112,6 +113,11 @@ from app.services.inventory_categories import (
     InventoryCategoryKeyTooLongError,
     create_inventory_category,
     list_inventory_category_names,
+    inventory_category_parent_and_path,
+    UnknownInventoryCategoryError,
+    inventory_category_path,
+    inventory_category_paths,
+    resolve_category_name,
 )
 from app.api.deps import (
     get_visible_project_or_404,
@@ -127,12 +133,22 @@ project_router = APIRouter(prefix="/api/projects/{project_id}/inventory", tags=[
 
 
 def _item_to_read(
-    db: Session, item: InventoryItem, owner: Literal["solcor", "verde_milenar"] = "solcor"
+    db: Session,
+    item: InventoryItem,
+    owner: Literal["solcor", "verde_milenar"] = "solcor",
+    category_paths: dict[str, list[str]] | None = None,
 ) -> InventoryItemRead:
     data = InventoryItemRead.model_validate(item)
     category = normalize_inventory_category_for_read(item.category)
     data.category_key = inventory_category_key_for_read(category) if category else None
-    data.section_label = inventory_item_section_label(item)
+    category_path = (
+        category_paths.get(inventory_category_key_for_read(category), [])
+        if category_paths is not None and category
+        else inventory_category_path(db, category)
+    )
+    data.section_label = inventory_item_section_label(
+        item, category_name=category_path[0] if category_path else None
+    )
     data.has_photo = bool(item.photo_storage_name)
     balance = item_balance(db, item, owner)
     data.physical_stock = balance.physical_stock
@@ -146,6 +162,15 @@ def _item_to_read(
     return data
 
 
+def _category_paths_for_items(db: Session, items: list[InventoryItem]) -> dict[str, list[str]]:
+    values = [
+        category
+        for item in items
+        if (category := normalize_inventory_category_for_read(item.category)) is not None
+    ]
+    return inventory_category_paths(db, values)
+
+
 def _movement_to_read(db: Session, movement: InventoryMovement) -> InventoryMovementRead:
     data = InventoryMovementRead.model_validate(movement)
     item = db.get(InventoryItem, movement.item_id)
@@ -154,6 +179,16 @@ def _movement_to_read(db: Session, movement: InventoryMovement) -> InventoryMove
         project = db.get(Project, movement.project_id)
         data.project_name = project.name if project else None
     return data
+
+
+def _group_for_inventory_category(category: str | None, category_paths: dict[str, list[str]]):
+    normalized = normalize_inventory_category_for_read(category) if category else None
+    path = category_paths.get(inventory_category_key_for_read(normalized), []) if normalized else []
+    for ancestor in reversed(path):
+        group = group_for_category(ancestor)
+        if group is not None:
+            return group
+    return None
 
 
 def _filter_movement_owner(query, owner: Literal["solcor", "verde_milenar"]):
@@ -221,19 +256,27 @@ def create_inventory_category_endpoint(
     ctx: AuthContext = Depends(require_inventory_catalog),
 ) -> InventoryCategoryImageRead:
     try:
-        category = create_inventory_category(db, name=body.name, actor_person_id=ctx.person_id)
+        category = create_inventory_category(
+            db, name=body.name, parent_name=body.parent_name, actor_person_id=ctx.person_id
+        )
     except DuplicateInventoryCategoryError as exc:
         raise HTTPException(status_code=409, detail=str(exc)) from exc
+    except UnknownInventoryCategoryError as exc:
+        raise HTTPException(status_code=404, detail=str(exc)) from exc
     except InventoryCategoryKeyTooLongError as exc:
         raise HTTPException(status_code=422, detail=str(exc)) from exc
     except ValueError as exc:
         raise HTTPException(status_code=422, detail=str(exc)) from exc
+    parent_name, path = inventory_category_parent_and_path(db, category.name)
     return InventoryCategoryImageRead(
         name=category.name,
         category_key=category.normalized_key,
         slug=inventory_category_slug(category.name),
         has_custom_image=False,
         image_version=None,
+        parent_name=parent_name,
+        path=path,
+        is_catalog=True,
     )
 
 
@@ -244,17 +287,44 @@ def inventory_summary_endpoint(
     ctx: AuthContext = Depends(require_inventory_view),
 ) -> list[InventoryItemRead]:
     items = db.query(InventoryItem).filter(InventoryItem.is_active.is_(True)).order_by(InventoryItem.name).all()
-    return [_item_to_read(db, item, owner) for item in items]
+    category_paths = _category_paths_for_items(db, items)
+    return [_item_to_read(db, item, owner, category_paths) for item in items]
 
 
 @router.get("/items", response_model=list[InventoryItemRead])
 def list_items_endpoint(
     owner: Literal["solcor", "verde_milenar"] = Query(default="solcor"),
+    category: str | None = Query(default=None),
     db: Session = Depends(get_db),
     ctx: AuthContext = Depends(require_inventory_view),
 ) -> list[InventoryItemRead]:
     items = db.query(InventoryItem).order_by(InventoryItem.name).all()
-    return [_item_to_read(db, item, owner) for item in items]
+    if category is not None:
+        try:
+            selected = resolve_category_name(db, category)
+        except InventoryCategoryError as exc:
+            raise HTTPException(status_code=422, detail=str(exc)) from exc
+        names = list_inventory_category_names(db)
+        paths = inventory_category_paths(db, names)
+        selected_key = inventory_category_key_for_read(selected)
+        included_keys = {
+            inventory_category_key_for_read(name)
+            for name in names
+            if selected_key
+            in {
+                inventory_category_key_for_read(part)
+                for part in paths.get(inventory_category_key_for_read(name), [name])
+            }
+        }
+        items = [
+            item
+            for item in items
+            if item.category
+            and inventory_category_key_for_read(normalize_inventory_category_for_read(item.category) or item.category)
+            in included_keys
+        ]
+    category_paths = _category_paths_for_items(db, items)
+    return [_item_to_read(db, item, owner, category_paths) for item in items]
 
 
 @router.get("/locations", response_model=list[InventoryLocationRead])
@@ -571,9 +641,18 @@ def project_inventory_summary_endpoint(
         .filter(ProjectMaterialRequirement.project_id == project.id)
         .all()
     )
+    requirement_items = {
+        item.id: item
+        for item in db.query(InventoryItem)
+        .filter(InventoryItem.id.in_([req.item_id for req in requirements]))
+        .all()
+    } if requirements else {}
+    category_paths = inventory_category_paths(
+        db, [item.category for item in requirement_items.values() if item.category]
+    )
     requirement_reads = []
     for req in requirements:
-        item = db.get(InventoryItem, req.item_id)
+        item = requirement_items.get(req.item_id)
         status = material_requirement_status(
             db, project_id=project.id, item=item, quantity_required=req.quantity_required, owner=owner
         )
@@ -584,7 +663,7 @@ def project_inventory_summary_endpoint(
         data.consumed = status.consumed
         data.missing = status.missing
         data.available_stock_sufficient = status.available_stock_sufficient
-        group = group_for_category(item.category) if item else None
+        group = _group_for_inventory_category(item.category, category_paths) if item else None
         data.group_key = group.key if group else None
         requirement_reads.append(data)
 
@@ -651,9 +730,19 @@ def set_material_group_endpoint(
     if group_key not in GROUP_KEYS:
         raise HTTPException(status_code=404, detail="Grupo de material desconhecido.")
     if body.not_applicable:
-        for req in db.query(ProjectMaterialRequirement).filter(ProjectMaterialRequirement.project_id == project.id):
-            item = db.get(InventoryItem, req.item_id)
-            group = group_for_category(item.category) if item else None
+        requirements = db.query(ProjectMaterialRequirement).filter(ProjectMaterialRequirement.project_id == project.id).all()
+        requirement_items = {
+            item.id: item
+            for item in db.query(InventoryItem)
+            .filter(InventoryItem.id.in_([req.item_id for req in requirements]))
+            .all()
+        } if requirements else {}
+        category_paths = inventory_category_paths(
+            db, [item.category for item in requirement_items.values() if item.category]
+        )
+        for req in requirements:
+            item = requirement_items.get(req.item_id)
+            group = _group_for_inventory_category(item.category, category_paths) if item else None
             if group is not None and group.key == group_key:
                 raise HTTPException(
                     status_code=400,
@@ -715,7 +804,8 @@ def create_requirement_endpoint(
     item = db.get(InventoryItem, body.item_id)
     if item is None:
         raise HTTPException(status_code=404, detail="Item de inventário não encontrado.")
-    group = group_for_category(item.category)
+    category_paths = inventory_category_paths(db, [item.category] if item.category else [])
+    group = _group_for_inventory_category(item.category, category_paths)
     if group is None:
         raise HTTPException(
             status_code=400,

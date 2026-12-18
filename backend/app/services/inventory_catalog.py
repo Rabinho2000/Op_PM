@@ -37,9 +37,9 @@ from app.services.inventory_categories import resolve_inventory_category
 from app.services.inventory import physical_stock_by_location
 
 
-def inventory_item_section_label(item: InventoryItem) -> str:
+def inventory_item_section_label(item: InventoryItem, *, category_name: str | None = None) -> str:
     """Etiqueta canónica da subsecção, calculada a partir dos dados do artigo."""
-    category = normalize_inventory_category_for_read(item.category)
+    category = normalize_inventory_category_for_read(category_name if category_name is not None else item.category)
     subcategory = (item.subcategory or "").strip()
     manufacturer = (item.manufacturer or "").strip()
     model = (item.model or "").strip()
@@ -260,6 +260,7 @@ def delete_inventory_item(
         )
         for document in documents:
             db.delete(document)
+        db.flush()
         db.delete(item)
         db.commit()
     except IntegrityError as exc:

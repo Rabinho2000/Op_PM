@@ -2,7 +2,7 @@ from __future__ import annotations
 
 import pytest
 
-from app.models.inventory import InventoryItemDocument
+from app.models.inventory import InventoryCategory, InventoryItemDocument
 
 CHEFE = {"X-Dev-User-Email": "chefe.sintetico@example.invalid"}
 VIEWER = {"X-Dev-User-Email": "pm.um.sintetico@example.invalid"}
@@ -204,19 +204,22 @@ def test_document_write_permissions(api_client):
     assert api_client.get(path).status_code == 401
 
 
-def test_category_images_details_replace_remove_and_validate(tmp_path, make_api_client):
+def test_category_images_details_replace_remove_and_validate(tmp_path, make_api_client, db_session):
     from app.config import Settings
 
     client = make_api_client(Settings(inventory_file_dir=tmp_path))
     details = client.get("/api/inventory/categories/details", headers=VIEWER)
     assert details.status_code == 200
     panels = next(row for row in details.json() if row["name"] == "Painéis")
-    assert panels == {
+    assert panels["is_catalog"] is (db_session.get(InventoryCategory, "Painéis") is not None)
+    assert {key: value for key, value in panels.items() if key != "is_catalog"} == {
         "name": "Painéis",
         "category_key": "paineis",
         "slug": "paineis",
         "has_custom_image": False,
         "image_version": None,
+        "parent_name": None,
+        "path": ["Painéis"],
     }
     bad = client.post(
         "/api/inventory/categories/nao-existe/image",

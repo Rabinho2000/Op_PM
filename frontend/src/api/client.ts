@@ -1749,6 +1749,9 @@ export interface InventoryCategoryImageInfo {
   slug: string;
   has_custom_image: boolean;
   image_version: string | null;
+  parent_name?: string | null;
+  path?: string[];
+  is_catalog?: boolean;
 }
 
 export interface InventoryCategoryImageUploadResult extends InventoryCategoryImageInfo {
@@ -1758,8 +1761,8 @@ export interface InventoryCategoryImageUploadResult extends InventoryCategoryIma
 export const listInventoryCategoryDetails = () =>
   apiGet<InventoryCategoryImageInfo[]>("/api/inventory/categories/details");
 
-export const createInventoryCategory = (name: string) =>
-  apiPost<InventoryCategoryImageInfo>("/api/inventory/categories", { name });
+export const createInventoryCategory = (name: string, parent_name?: string) =>
+  apiPost<InventoryCategoryImageInfo>("/api/inventory/categories", { name, parent_name });
 
 export type InventoryItemDocumentKind = "datasheet" | "manual" | "guia" | "outro";
 
@@ -1847,8 +1850,11 @@ export const uploadInventoryCategoryImage = (category: string, file: File) => {
 export const deleteInventoryCategoryImage = (category: string) =>
   apiDelete<void>(`/api/inventory/categories/${encodeURIComponent(category)}/image`);
 
-export const listInventoryItems = (owner: InventoryOwner = "solcor") =>
-  apiGet<InventoryItem[]>(`/api/inventory/items?owner=${owner}`);
+export const listInventoryItems = (owner: InventoryOwner = "solcor", category?: string) => {
+  const params = new URLSearchParams({ owner });
+  if (category) params.set("category", category);
+  return apiGet<InventoryItem[]>(`/api/inventory/items?${params.toString()}`);
+};
 
 export interface InventoryLocation {
   id: string;

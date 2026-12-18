@@ -15,6 +15,7 @@ from sqlalchemy.orm import Session
 from app.config import Settings, get_settings
 from app.db import get_db
 from app.models.inventory import (
+    InventoryCategory,
     InventoryCategoryImage,
     InventoryItem,
     InventoryItemDocument,
@@ -34,7 +35,12 @@ from app.schemas.inventory_catalog import (
 from app.security.permissions import AuthContext
 from app.services.file_storage import detect_image_type, safe_stored_file_path, write_private_file
 from app.services.inventory import item_balance
-from app.services.inventory_categories import list_inventory_category_names, resolve_category_name
+from app.services.inventory_categories import (
+    inventory_category_metadata,
+    inventory_category_paths,
+    list_inventory_category_names,
+    resolve_category_name,
+)
 from app.services.inventory_catalog import (
     CatalogError,
     InventoryItemHasHistoryError,
@@ -140,9 +146,16 @@ def _preferred_category_image(
 
 def _category_details(db: Session) -> list[InventoryCategoryImageRead]:
     images = db.query(InventoryCategoryImage).all()
+    categories = list_inventory_category_names(db)
+    metadata = inventory_category_metadata(db, categories)
+    catalog_keys = {
+        inventory_category_key_for_read(name)
+        for (name,) in db.query(InventoryCategory.name).all()
+    }
     details = []
-    for category in list_inventory_category_names(db):
+    for category in categories:
         image = _preferred_category_image(images, category)
+        parent_name, path = metadata.get(inventory_category_key_for_read(category), (None, [category]))
         details.append(
             InventoryCategoryImageRead(
                 name=category,
@@ -150,6 +163,9 @@ def _category_details(db: Session) -> list[InventoryCategoryImageRead]:
                 slug=inventory_category_slug(category),
                 has_custom_image=image is not None,
                 image_version=image.updated_at.isoformat() if image is not None else None,
+                parent_name=parent_name,
+                path=path,
+                is_catalog=inventory_category_key_for_read(category) in catalog_keys,
             )
         )
     return details
@@ -271,19 +287,25 @@ def inventory_category_summary(
     canonical_by_key = {inventory_category_key_for_read(name): name for name in categories}
     totals = {category: _InventoryCategoryTotals() for category in categories}
     items = db.query(InventoryItem).filter(InventoryItem.is_active.is_(True)).all()
+    category_paths = inventory_category_paths(
+        db, [value for item in items if (value := normalize_inventory_category_for_read(item.category))]
+    )
     for item in items:
         value = normalize_inventory_category_for_read(item.category)
-        category = canonical_by_key.get(inventory_category_key_for_read(value)) if value else None
-        if category is None:
+        if value is None:
             continue
         balance = item_balance(db, item, owner)
-        aggregate = totals[category]
-        aggregate.item_count += 1
-        aggregate.stock_by_unit[item.unit] = (
-            aggregate.stock_by_unit.get(item.unit, Decimal("0.000")) + balance.physical_stock
-        )
-        if balance.physical_stock < item.min_stock:
-            aggregate.low_stock_count += 1
+        for path_name in category_paths.get(inventory_category_key_for_read(value), [value]):
+            category = canonical_by_key.get(inventory_category_key_for_read(path_name))
+            if category is None:
+                continue
+            aggregate = totals[category]
+            aggregate.item_count += 1
+            aggregate.stock_by_unit[item.unit] = (
+                aggregate.stock_by_unit.get(item.unit, Decimal("0.000")) + balance.physical_stock
+            )
+            if balance.physical_stock < item.min_stock:
+                aggregate.low_stock_count += 1
     return [
         InventoryCategorySummaryRead(
             category=category,

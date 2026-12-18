@@ -30,6 +30,7 @@ RESERVED_CATEGORY_MESSAGE = (
     "A categoria 'Outros/Sem categoria' é reservada; utilize 'Outros' para o grupo incorporado."
 )
 UNKNOWN_CATEGORY_MESSAGE = "Categoria inexistente. Escolha uma categoria da lista ou crie-a primeiro."
+MAX_INVENTORY_CATEGORY_DEPTH = 3
 
 
 class DuplicateInventoryCategoryError(InventoryCategoryError):
@@ -77,6 +78,61 @@ def list_inventory_category_names(db: Session) -> list[str]:
     return names
 
 
+def inventory_category_path(db: Session, value: str | None) -> list[str]:
+    """Caminho de uma categoria da raiz até ao nó, incluindo valores legados."""
+    category = normalize_inventory_category_for_read(value) if value else None
+    if not category:
+        return []
+    rows = db.query(InventoryCategory).all()
+    by_key = {inventory_category_key_for_read(row.name): row for row in rows}
+    return _category_path(category, by_key)
+
+
+def inventory_category_metadata(db: Session, values: list[str]) -> dict[str, tuple[str | None, list[str]]]:
+    """Parent/path em lote, indexados pela chave canónica do nome pedido."""
+    rows = db.query(InventoryCategory).all()
+    by_key = {inventory_category_key_for_read(row.name): row for row in rows}
+    result: dict[str, tuple[str | None, list[str]]] = {}
+    for value in values:
+        canonical = normalize_inventory_category_for_read(value) or value
+        key = inventory_category_key_for_read(canonical)
+        row = by_key.get(key)
+        parent = normalize_inventory_category_for_read(row.parent_name) if row and row.parent_name else None
+        result[key] = (parent, _category_path(canonical, by_key))
+    return result
+
+
+def inventory_category_paths(db: Session, values: list[str]) -> dict[str, list[str]]:
+    """Caminhos em lote para filtros e agregações por categoria."""
+    rows = db.query(InventoryCategory).all()
+    by_key = {inventory_category_key_for_read(row.name): row for row in rows}
+    result: dict[str, list[str]] = {}
+    for value in values:
+        canonical = normalize_inventory_category_for_read(value) or value
+        result[inventory_category_key_for_read(canonical)] = _category_path(canonical, by_key)
+    return result
+
+
+def _category_path(category: str, by_key: dict[str, InventoryCategory]) -> list[str]:
+    row = by_key.get(inventory_category_key_for_read(category))
+    if row is None:
+        return [category]
+
+    path: list[str] = []
+    seen: set[str] = set()
+    while row is not None and row.name not in seen:
+        seen.add(row.name)
+        path.append(normalize_inventory_category_for_read(row.name) or row.name)
+        row = by_key.get(inventory_category_key_for_read(row.parent_name)) if row.parent_name else None
+    return list(reversed(path))
+
+
+def inventory_category_parent_and_path(db: Session, value: str) -> tuple[str | None, list[str]]:
+    """Metadados de hierarquia para uma categoria; categorias legadas são raízes."""
+    key = inventory_category_key_for_read(normalize_inventory_category_for_read(value) or value)
+    return inventory_category_metadata(db, [value]).get(key, (None, [value]))
+
+
 def resolve_category_name(db: Session, value: object) -> str:
     """Nome canónico de uma categoria que já existe no vocabulário.
 
@@ -118,6 +174,7 @@ def create_inventory_category(
     db: Session,
     *,
     name: str,
+    parent_name: str | None = None,
     actor_person_id: uuid.UUID | None,
 ) -> InventoryCategory:
     cleaned = validate_inventory_category_input(name, required=True)
@@ -131,16 +188,43 @@ def create_inventory_category(
     taken.update(inventory_category_key(alias) for alias in LEGACY_INVENTORY_CATEGORY_ALIASES)
     taken.add(inventory_category_key(RESERVED_UNASSIGNED_INVENTORY_CATEGORY))
     if key in taken:
-        raise DuplicateInventoryCategoryError("Já existe uma categoria com este nome.")
+        raise DuplicateInventoryCategoryError(
+            "Já existe uma categoria com este nome. Para distinguir categorias, experimente um nome qualificado, como «Cobre Verde»."
+        )
+
+    parent: InventoryCategory | None = None
+    if parent_name is not None:
+        canonical_parent = resolve_category_name(db, parent_name)
+        parent_key = inventory_category_key_for_read(canonical_parent)
+        parent = next(
+            (
+                candidate
+                for candidate in db.query(InventoryCategory).all()
+                if inventory_category_key_for_read(candidate.name) == parent_key
+            ),
+            None,
+        )
+        if parent is None:
+            raise UnknownInventoryCategoryError(UNKNOWN_CATEGORY_MESSAGE)
+        parent_path = inventory_category_path(db, parent.name)
+        if len(parent_path) >= MAX_INVENTORY_CATEGORY_DEPTH:
+            raise InventoryCategoryError(
+                f"A hierarquia de categorias pode ter no máximo {MAX_INVENTORY_CATEGORY_DEPTH} níveis."
+            )
 
     category = InventoryCategory(
-        name=cleaned, normalized_key=key, created_by_person_id=actor_person_id
+        name=cleaned,
+        normalized_key=key,
+        parent_name=parent.name if parent else None,
+        created_by_person_id=actor_person_id,
     )
     try:
         db.add(category)
         db.commit()
     except IntegrityError as exc:
         db.rollback()
-        raise DuplicateInventoryCategoryError("Já existe uma categoria com este nome.") from exc
+        raise DuplicateInventoryCategoryError(
+            "Já existe uma categoria com este nome. Para distinguir categorias, experimente um nome qualificado, como «Cobre Verde»."
+        ) from exc
     db.refresh(category)
     return category

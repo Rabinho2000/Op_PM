@@ -91,6 +91,9 @@ class InventoryCategoryImageRead(BaseModel):
     slug: str
     has_custom_image: bool
     image_version: str | None = None
+    parent_name: str | None = None
+    path: list[str] = Field(default_factory=list)
+    is_catalog: bool
 
 
 class InventoryCategoryUnitStockRead(BaseModel):

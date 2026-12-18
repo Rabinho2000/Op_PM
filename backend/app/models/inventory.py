@@ -94,6 +94,15 @@ class InventoryCategory(Base):
 
     name: Mapped[str] = mapped_column(String(INVENTORY_CATEGORY_NAME_MAX_LENGTH), primary_key=True)
     normalized_key: Mapped[str] = mapped_column(String(INVENTORY_CATEGORY_KEY_MAX_LENGTH), nullable=False)
+    parent_name: Mapped[str | None] = mapped_column(
+        String(INVENTORY_CATEGORY_NAME_MAX_LENGTH),
+        ForeignKey(
+            "inventory_categories.name",
+            ondelete="RESTRICT",
+            name="fk_inventory_categories_parent_name_inventory_categories",
+        ),
+        nullable=True,
+    )
     created_by_person_id: Mapped[uuid.UUID | None] = mapped_column(
         GUID(), ForeignKey("people.id"), nullable=True
     )

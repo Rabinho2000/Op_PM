@@ -171,11 +171,17 @@ class InventoryCategoryCreate(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
     name: str = Field(min_length=1, max_length=INVENTORY_CATEGORY_NAME_MAX_LENGTH)
+    parent_name: str | None = Field(default=None, max_length=INVENTORY_CATEGORY_NAME_MAX_LENGTH)
 
     @field_validator("name", mode="before")
     @classmethod
     def _name(cls, value: object) -> str:
         return normalize_inventory_category_name(value, required=True) or ""
+
+    @field_validator("parent_name", mode="before")
+    @classmethod
+    def _parent_name(cls, value: object) -> str | None:
+        return normalize_inventory_category_name(value)
 
 
 class InventoryItemCreate(BaseModel):
