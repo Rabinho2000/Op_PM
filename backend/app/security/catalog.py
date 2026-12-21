@@ -335,6 +335,8 @@ ROLE_PERMISSIONS: dict[str, list[str]] = {
         "cost.edit_real",
         "document.view",
         "task.view_all",
+        # Decisão de negócio (21/12/2026): financeiro vê o mapa de férias de todos.
+        "absence.view_all",
         "absence.view_own",
         "absence.manage_own",
         "project.view_installation_data",

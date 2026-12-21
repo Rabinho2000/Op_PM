@@ -5,12 +5,15 @@ import datetime as dt
 
 from app.models.absence import Absence
 from app.models.holiday import Holiday
+from app.models.identity import User
 from app.models.people import Person
+from app.security.permissions import can_approve_absence, load_auth_context
 from app.services.vacation_balances import compute_balances, working_days
 
 CHEFE = "chefe.sintetico@example.invalid"
 PM_UM = "pm.um.sintetico@example.invalid"
 COMERCIAL = "comercial.sintetico@example.invalid"
+FINANCEIRO = "financeiro.sintetico@example.invalid"
 
 
 def _h(email: str) -> dict[str, str]:
@@ -122,6 +125,39 @@ def test_pm_sees_only_own_balance_and_commercial_too(db_session, api_client):
     assert [item["person_id"] for item in own] == [str(pm.id)]
     everyone = api_client.get("/api/vacations/balances?year=2031", headers=_h(CHEFE)).json()
     assert len(everyone) > 1
+
+
+def test_financeiro_views_all_balances_and_absences_without_write_capabilities(db_session, api_client):
+    pm = _pm(db_session)
+    finance_user = db_session.query(User).filter(User.email == FINANCEIRO).one()
+    finance_ctx = load_auth_context(db_session, finance_user)
+    assert can_approve_absence(finance_ctx) is False
+
+    created = _create(api_client, pm, dt.date(2031, 6, 9), dt.date(2031, 6, 9))
+    assert created.status_code == 201, created.text
+
+    balances = api_client.get("/api/vacations/balances?year=2031", headers=_h(FINANCEIRO))
+    assert balances.status_code == 200, balances.text
+    finance_person = db_session.query(Person).filter(Person.id == finance_user.person_id).one()
+    balance_person_ids = {row["person_id"] for row in balances.json()}
+    assert len(balance_person_ids) > 1
+    assert {str(pm.id), str(finance_person.id)} <= balance_person_ids
+
+    absences = api_client.get("/api/absences", headers=_h(FINANCEIRO))
+    assert absences.status_code == 200, absences.text
+    row = next(item for item in absences.json() if item["id"] == created.json()["id"])
+    assert row["person_id"] == str(pm.id)
+    assert row["can_approve"] is False
+    assert row["can_cancel"] is False
+
+    assert api_client.post(f"/api/absences/{created.json()['id']}/approve", headers=_h(FINANCEIRO)).status_code == 403
+    assert api_client.post(f"/api/absences/{created.json()['id']}/cancel", headers=_h(FINANCEIRO)).status_code == 403
+    update = api_client.put(
+        f"/api/vacations/balances/{pm.id}/2031",
+        json={"entitled_days": 25, "carried_over_days": 0, "note": "Teste sintético"},
+        headers=_h(FINANCEIRO),
+    )
+    assert update.status_code == 403
 
 
 def test_birthday_day_rules(db_session, api_client):
