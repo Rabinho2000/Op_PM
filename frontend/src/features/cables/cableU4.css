@@ -188,10 +188,15 @@
   cursor: pointer;
 }
 
-.cable-dialog__board-type:hover:not(:disabled),
-.cable-dialog__board-type--selected {
+.cable-dialog__board-type:hover:not(:disabled) {
   border-color: var(--brand);
-  background: var(--brand-soft);
+  background: var(--hover-accent-bg);
+}
+
+.cable-dialog__board-type--selected,
+.cable-dialog__board-type--selected:hover:not(:disabled) {
+  border-color: var(--active-accent);
+  background: var(--active-tint-bg);
 }
 
 .cable-dialog__board-type span {

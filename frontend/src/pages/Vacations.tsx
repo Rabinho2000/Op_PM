@@ -8,6 +8,8 @@ import {
   approveAbsence,
   BirthdayMini,
   cancelAbsence,
+  CollaboratorBirthday,
+  listCollaboratorBirthdays,
   createAbsence,
   createHoliday,
   deleteHoliday,
@@ -22,6 +24,7 @@ import {
   updateHoliday,
 } from "../api/client";
 import Icon from "../components/Icon";
+import VacationBalances from "../components/VacationBalances";
 import { useToast } from "../components/Toast";
 import { Alert, Avatar, Badge, Card, EmptyState, ErrorState, LoadingState, Modal, PageHeader } from "../components/ui";
 import { useSession } from "../session/SessionContext";
@@ -34,11 +37,13 @@ import {
   todayIsoLisbon,
 } from "../utils/dates";
 import { ABSENCE_TYPE_TONES } from "../utils/labels";
+import { countWorkingDays } from "../utils/vacationDays";
+import { entityStyle, findEntityColor, useEntityColors } from "../theme/entityColors";
 
 // Visibilidade: a lista vem de GET /api/absences, já filtrada pelo servidor
-// (absence.view_all vs. absence.view_own); aniversários só chegam pelo
-// dashboard, que aplica a mesma regra (D-044). Nada aqui alarga o que o
-// utilizador pode ver.
+// (absence.view_all vs. absence.view_own). O calendário mostra os aniversários
+// (dia e mês) de todos os colaboradores com conta na app (GET /api/vacations/birthdays);
+// o cartão «Aniversários próximos» continua a vir do dashboard (D-044).
 
 const DOW = ["seg", "ter", "qua", "qui", "sex", "sáb", "dom"];
 
@@ -91,6 +96,34 @@ function CreateAbsenceModal({
   });
   const [error, setError] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
+  const [workingDayCount, setWorkingDayCount] = useState<number | null>(null);
+  const [workingDayError, setWorkingDayError] = useState<string | null>(null);
+  const [countingWorkingDays, setCountingWorkingDays] = useState(false);
+
+  useEffect(() => {
+    if (!form.start_date || !form.end_date || form.end_date < form.start_date) {
+      setWorkingDayCount(null);
+      setWorkingDayError(null);
+      setCountingWorkingDays(false);
+      return;
+    }
+    let active = true;
+    setCountingWorkingDays(true);
+    setWorkingDayError(null);
+    listHolidays(form.start_date, form.end_date)
+      .then((activeHolidays) => {
+        if (active) setWorkingDayCount(
+          countWorkingDays(form.start_date, form.end_date, new Set(activeHolidays.map((holiday) => holiday.date))),
+        );
+      })
+      .catch((cause: unknown) => {
+        if (active) setWorkingDayError(errorMessage(cause, "Não foi possível calcular os dias úteis."));
+      })
+      .finally(() => {
+        if (active) setCountingWorkingDays(false);
+      });
+    return () => { active = false; };
+  }, [form.start_date, form.end_date]);
 
   async function handleSubmit(e: FormEvent) {
     e.preventDefault();
@@ -179,10 +212,19 @@ function CreateAbsenceModal({
             required
             value={form.start_date}
             onChange={(e) =>
-              setForm({ ...form, start_date: e.target.value, end_date: form.end_date || e.target.value })
+              setForm({
+                ...form,
+                start_date: e.target.value,
+                end_date: form.type === "aniversario" ? e.target.value : form.end_date || e.target.value,
+              })
             }
           />
         </div>
+        {form.type === "ferias" && form.start_date && form.end_date && form.end_date >= form.start_date && (
+          <div className="span-2" role="status">
+            {countingWorkingDays ? "A calcular dias úteis…" : workingDayError ? workingDayError : `${workingDayCount ?? 0} dias úteis`}
+          </div>
+        )}
         <div className="field">
           <label htmlFor="a-end">Fim *</label>
           <input
@@ -192,6 +234,7 @@ function CreateAbsenceModal({
             required
             min={form.start_date || undefined}
             value={form.end_date}
+            disabled={form.type === "aniversario"}
             onChange={(e) => setForm({ ...form, end_date: e.target.value })}
           />
         </div>
@@ -201,7 +244,10 @@ function CreateAbsenceModal({
             id="a-type"
             className="select"
             value={form.type}
-            onChange={(e) => setForm({ ...form, type: e.target.value as AbsenceType })}
+            onChange={(e) => {
+              const type = e.target.value as AbsenceType;
+              setForm({ ...form, type, end_date: type === "aniversario" ? form.start_date : form.end_date });
+            }}
           >
             {(Object.keys(ABSENCE_TYPE_LABELS) as AbsenceType[]).map((k) => (
               <option key={k} value={k}>
@@ -209,6 +255,14 @@ function CreateAbsenceModal({
               </option>
             ))}
           </select>
+          {form.type === "aniversario" && (
+            <span className="small muted">
+              Um único dia útil, no próprio dia do aniversário ou na mesma semana (segunda a domingo). Conta como 1 dos 23 dias anuais.
+            </span>
+          )}
+          {(form.type === "ferias" || form.type === "aniversario") && (
+            <span className="small muted">Desconta do saldo anual quando for aprovado (só dias úteis).</span>
+          )}
         </div>
         <div className="field span-2">
           <label htmlFor="a-note">Nota</label>
@@ -295,8 +349,11 @@ function RejectAbsenceModal({
 export default function Vacations() {
   const { me, can } = useSession();
   const { notify } = useToast();
+  const entityColors = useEntityColors();
   const [absences, setAbsences] = useState<Absence[] | null>(null);
   const [birthdays, setBirthdays] = useState<BirthdayMini[] | null>(null);
+  const [collaboratorBirthdays, setCollaboratorBirthdays] = useState<CollaboratorBirthday[]>([]);
+  const [balancesReloadKey, setBalancesReloadKey] = useState(0);
   const [holidays, setHolidays] = useState<Holiday[] | null>(null);
   const [holidayError, setHolidayError] = useState<string | null>(null);
   const [holidayForm, setHolidayForm] = useState<{ date: string; name: string; scope: HolidayScope }>({ date: "", name: "", scope: "municipal" });
@@ -350,7 +407,14 @@ export default function Vacations() {
       .then(setAbsences)
       .catch((e) => setError(errorMessage(e)));
     loadSummary();
+    setBalancesReloadKey((key) => key + 1);
   }, [loadSummary]);
+
+  useEffect(() => {
+    listCollaboratorBirthdays()
+      .then(setCollaboratorBirthdays)
+      .catch(() => setCollaboratorBirthdays([]));
+  }, [balancesReloadKey]);
 
   useEffect(load, [load]);
   const days = useMemo(() => monthGrid(cursor.year, cursor.month), [cursor.year, cursor.month]);
@@ -384,7 +448,15 @@ export default function Vacations() {
     .slice()
     .sort((a, b) => b.start_date.localeCompare(a.start_date));
 
-  const birthdayByDate = new Map((birthdays ?? []).map((b) => [addDaysIso(today, b.days_until), b]));
+  // Aniversários de todos os colaboradores, por dia e mês (repetem-se todos os anos).
+  const birthdaysByMonthDay = useMemo(() => {
+    const grouped = new Map<string, string[]>();
+    for (const b of collaboratorBirthdays) {
+      const key = `${String(b.month).padStart(2, "0")}-${String(b.day).padStart(2, "0")}`;
+      grouped.set(key, [...(grouped.get(key) ?? []), b.display_name]);
+    }
+    return grouped;
+  }, [collaboratorBirthdays]);
   const holidaysByDate = useMemo(() => {
     const grouped = new Map<string, Holiday[]>();
     for (const holiday of holidays ?? []) if (holiday.is_active) grouped.set(holiday.date, [...(grouped.get(holiday.date) ?? []), holiday]);
@@ -560,7 +632,7 @@ export default function Vacations() {
                 {days.map((iso, i) => {
                   const inMonth = Number(iso.slice(5, 7)) - 1 === cursor.month;
                   const events = calendarAbsences.filter((a) => a.start_date <= iso && iso <= a.end_date);
-                  const birthday = birthdayByDate.get(iso);
+                  const birthdayNames = birthdaysByMonthDay.get(iso.slice(5, 10)) ?? [];
                   const dayHolidays = holidaysByDate.get(iso) ?? [];
                   const weekend = i % 7 >= 5;
                   const label = [
@@ -570,7 +642,7 @@ export default function Vacations() {
                       (a) =>
                         `${a.person_display_name}: ${ABSENCE_TYPE_LABELS[a.type]}${a.status === "pendente" ? " (pendente)" : ""}`
                     ),
-                    birthday ? `Aniversário de ${birthday.person_display_name}` : "",
+                    ...birthdayNames.map((name) => `Aniversário de ${name}`),
                   ]
                     .filter(Boolean)
                     .join(" · ");
@@ -589,11 +661,11 @@ export default function Vacations() {
                       <span className="calendar__num" aria-hidden="true">
                         {Number(iso.slice(8, 10))}
                       </span>
-                      {birthday && (
-                        <span className="calendar__event tone-warning" aria-hidden="true" title={`Aniversário: ${birthday.person_display_name}`}>
-                          🎂 {birthday.person_display_name}
+                      {birthdayNames.map((name) => (
+                        <span key={name} className="calendar__event tone-warning" aria-hidden="true" title={`Aniversário: ${name}`}>
+                          🎂 {name}
                         </span>
-                      )}
+                      ))}
                       {dayHolidays.map((holiday) => (
                         <span key={holiday.id} className="calendar__event calendar__event--holiday" aria-hidden="true" title={holiday.name}>
                           ◆ {holiday.name}
@@ -604,7 +676,8 @@ export default function Vacations() {
                           key={a.id}
                           className={`calendar__event tone-${ABSENCE_TYPE_TONES[a.type]} ${
                             a.status === "pendente" ? "calendar__event--pending" : ""
-                          }`}
+                          } ${findEntityColor(entityColors, "person", a.person_id) ? "entity-stripe" : ""}`}
+                          style={entityStyle(findEntityColor(entityColors, "person", a.person_id))}
                           aria-hidden="true"
                           title={`${a.person_display_name} — ${ABSENCE_TYPE_LABELS[a.type]}${
                             a.status === "pendente" ? " (pendente)" : ""
@@ -658,7 +731,7 @@ export default function Vacations() {
                 <ul className="list">
                   {current.map((a) => (
                     <li key={a.id} className="list__item">
-                      <Avatar name={a.person_display_name} small />
+                      <Avatar name={a.person_display_name} personId={a.person_id} small />
                       <div className="list__main">
                         <span className="list__title">{a.person_display_name}</span>
                         <div className="list__meta">regressa depois de {formatDayMonthPt(a.end_date)}</div>
@@ -680,7 +753,7 @@ export default function Vacations() {
                 <ul className="list">
                   {upcoming.map((a) => (
                     <li key={a.id} className="list__item">
-                      <Avatar name={a.person_display_name} small />
+                      <Avatar name={a.person_display_name} personId={a.person_id} small />
                       <div className="list__main">
                         <span className="list__title">{a.person_display_name}</span>
                         <div className="list__meta">
@@ -704,7 +777,7 @@ export default function Vacations() {
                 <ul className="list">
                   {birthdays.map((b) => (
                     <li key={b.person_id} className="list__item">
-                      <Avatar name={b.person_display_name} small />
+                      <Avatar name={b.person_display_name} personId={b.person_id} small />
                       <div className="list__main">
                         <span className="list__title">{b.person_display_name}</span>
                         <div className="list__meta">{formatDayMonthPt(addDaysIso(today, b.days_until))}</div>
@@ -718,6 +791,17 @@ export default function Vacations() {
               )}
             </Card>
           </div>
+        </div>
+      )}
+
+      {!error && (
+        <div className="section-gap">
+          <VacationBalances
+            year={cursor.year}
+            canManage={canManageAll}
+            reloadKey={balancesReloadKey}
+            onChanged={() => setBalancesReloadKey((key) => key + 1)}
+          />
         </div>
       )}
 
@@ -759,7 +843,7 @@ export default function Vacations() {
                       <tr key={a.id}>
                         <td className="nowrap">
                           <span style={{ display: "inline-flex", alignItems: "center", gap: 8 }}>
-                            <Avatar name={a.person_display_name} small />
+                            <Avatar name={a.person_display_name} personId={a.person_id} small />
                             {a.person_display_name ?? "—"}
                           </span>
                         </td>
@@ -768,6 +852,9 @@ export default function Vacations() {
                         </td>
                         <td className="nowrap">
                           {formatDatePt(a.start_date)} – {formatDatePt(a.end_date)}
+                          {a.type === "ferias" && a.working_days != null && (
+                            <div className="small muted">{a.working_days} {a.working_days === 1 ? "dia útil" : "dias úteis"}</div>
+                          )}
                         </td>
                         <td>
                           {a.note || <span className="muted">—</span>}
@@ -781,6 +868,14 @@ export default function Vacations() {
                               )}
                               {a.overlapping_projects_count > 0 && a.overlapping_absences_count > 0 && " · "}
                               {a.overlapping_absences_count > 0 && "outra ausência sobreposta"}
+                            </div>
+                          )}
+                          {canApprove && a.balance_remaining_days != null && a.balance_after_approval_days != null && (
+                            <div
+                              className="small"
+                              style={{ marginTop: 4, color: a.balance_after_approval_days < 0 ? "var(--danger)" : "var(--text-muted)" }}
+                            >
+                              Saldo: {a.balance_remaining_days} → {a.balance_after_approval_days} dias se for aprovado
                             </div>
                           )}
                         </td>

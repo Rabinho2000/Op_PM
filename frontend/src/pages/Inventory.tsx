@@ -2,12 +2,12 @@
 import { FormEvent, KeyboardEvent, MouseEvent as ReactMouseEvent, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useLocation, useNavigate, useSearchParams } from "react-router-dom";
 import {
-  createCentralMovement,
+  createInventoryCategory,
   createInventoryItem,
   createInventoryLocation,
-  createOpeningStock,
   deactivateInventoryItem,
   deactivateInventoryLocation,
+  deleteInventoryItem,
   InventoryItem,
   InventoryLocation,
   InventoryMovement,
@@ -27,6 +27,7 @@ import {
 import Icon from "../components/Icon";
 import InventoryItemDocuments from "../components/InventoryItemDocuments";
 import { InventoryCategoryImage, InventoryItemPhoto } from "../components/InventoryVisuals";
+import InventoryStockModal, { OWNER_LABELS, StockOperation } from "../components/InventoryStockModal";
 import { useToast } from "../components/Toast";
 import { Alert, Badge, Card, EmptyState, ErrorState, LoadingState, Modal, PageHeader } from "../components/ui";
 import { useSession } from "../session/SessionContext";
@@ -34,6 +35,7 @@ import { formatQuantity } from "../utils/quantities";
 import CategoryIllustration from "./CategoryIllustration";
 import { searchInventoryItems } from "./inventorySearch";
 import { normalizeSearchText } from "../utils/text";
+import { compareNatural } from "../utils/naturalSort";
 
 const MOVEMENT_TYPE_LABELS: Record<string, string> = {
   entrada: "Entrada",
@@ -45,7 +47,15 @@ const MOVEMENT_TYPE_LABELS: Record<string, string> = {
   ajuste: "Ajuste",
   transito_entrada: "Trânsito (entrada)",
   transito_saida: "Transferência",
+  entrega: "Levado para a obra",
+  recolha: "Recolhido da obra",
 };
+
+// Um ajuste negativo é uma saída ou perda; positivo, uma correção para cima.
+function movementLabel(movement: { movement_type: string; quantity: string }): string {
+  if (movement.movement_type === "ajuste") return Number(movement.quantity) < 0 ? "Saída ou perda" : "Correção (+)";
+  return MOVEMENT_TYPE_LABELS[movement.movement_type] ?? movement.movement_type;
+}
 
 const LOCATION_TYPE_LABELS: Record<string, string> = {
   central: "Central",
@@ -56,151 +66,6 @@ const LOCATION_TYPE_LABELS: Record<string, string> = {
 };
 
 type LocationType = "central" | "project" | "vehicle" | "supplier" | "office";
-
-function newIdempotencyKey(): string {
-  if (typeof crypto !== "undefined" && typeof crypto.randomUUID === "function") {
-    return crypto.randomUUID();
-  }
-  return `opening-${Date.now()}-${Math.random().toString(36).slice(2)}`;
-}
-
-function RegisterMovementModal({
-  items,
-  locations,
-  onClose,
-  onDone,
-}: {
-  items: InventoryItem[];
-  locations: InventoryLocation[];
-  onClose: () => void;
-  onDone: () => void;
-}) {
-  const [itemId, setItemId] = useState(items[0]?.id ?? "");
-  const [movementType, setMovementType] = useState<"entrada" | "ajuste" | "transito_saida">("entrada");
-  const initialLocationId = locations.find((location) => location.location_type === "central")?.id ?? locations[0]?.id ?? "";
-  const [locationId, setLocationId] = useState(initialLocationId);
-  const [destinationLocationId, setDestinationLocationId] = useState(
-    locations.find((location) => location.id !== initialLocationId)?.id ?? initialLocationId,
-  );
-  const [quantity, setQuantity] = useState("");
-  const [reference, setReference] = useState("");
-  const [error, setError] = useState<string | null>(null);
-  const [saving, setSaving] = useState(false);
-
-  async function handleSubmit(e: FormEvent) {
-    e.preventDefault();
-    setError(null);
-    const isTransfer = movementType === "transito_saida";
-    if (!itemId || !quantity || !locationId || (isTransfer && !destinationLocationId)) {
-      setError("Indique o artigo, as localizações e a quantidade.");
-      return;
-    }
-    setSaving(true);
-    try {
-      await createCentralMovement({
-        item_id: itemId,
-        movement_type: movementType,
-        quantity,
-        location_id: locationId,
-        ...(isTransfer ? { destination_location_id: destinationLocationId } : {}),
-        reference,
-      });
-      onDone();
-    } catch (err) {
-      setError(errorMessage(err, "Não foi possível registar o movimento."));
-    } finally {
-      setSaving(false);
-    }
-  }
-
-  return (
-    <Modal
-      title="Registar movimento no stock central"
-      onClose={onClose}
-      footer={
-        <>
-          <button type="button" className="btn" onClick={onClose}>
-            Cancelar
-          </button>
-          <button type="submit" form="movement-form" className="btn btn--primary" disabled={saving || !locations.length}>
-            {saving ? "A registar…" : "Registar"}
-          </button>
-        </>
-      }
-    >
-      <form id="movement-form" className="form-grid" onSubmit={handleSubmit}>
-        {error && (
-          <div className="span-2">
-            <Alert tone="danger">{error}</Alert>
-          </div>
-        )}
-        <div className="field span-2">
-          <label htmlFor="m-item">Artigo</label>
-          <select id="m-item" className="select" value={itemId} onChange={(e) => setItemId(e.target.value)}>
-            {items.map((item) => (
-              <option key={item.id} value={item.id}>
-                {item.name} ({item.sku}) — {item.unit}
-              </option>
-            ))}
-          </select>
-        </div>
-        <div className="field">
-          <label htmlFor="m-type">Tipo</label>
-          <select
-            id="m-type"
-            className="select"
-            value={movementType}
-            onChange={(e) => setMovementType(e.target.value as "entrada" | "ajuste" | "transito_saida")}
-          >
-            <option value="entrada">Entrada</option>
-            <option value="ajuste">Ajuste (+/-)</option>
-            <option value="transito_saida">Transferência</option>
-          </select>
-        </div>
-        <div className="field">
-          <label htmlFor="m-qty">Quantidade {movementType === "ajuste" && "(negativa para quebra/perda)"}</label>
-          <input
-            id="m-qty"
-            className="input"
-            type="number"
-            step="0.001"
-            value={quantity}
-            onChange={(e) => setQuantity(e.target.value)}
-          />
-        </div>
-        <div className="field span-2">
-          <label htmlFor="m-location">{movementType === "transito_saida" ? "Origem" : "Localização"}</label>
-          <select id="m-location" className="select" value={locationId} onChange={(e) => setLocationId(e.target.value)}>
-            <option value="">— escolha —</option>
-            {locations.map((location) => (
-              <option key={location.id} value={location.id}>{location.name}</option>
-            ))}
-          </select>
-        </div>
-        {movementType === "transito_saida" && (
-          <div className="field span-2">
-            <label htmlFor="m-destination">Destino</label>
-            <select
-              id="m-destination"
-              className="select"
-              value={destinationLocationId}
-              onChange={(e) => setDestinationLocationId(e.target.value)}
-            >
-              <option value="">— escolha —</option>
-              {locations.map((location) => (
-                <option key={location.id} value={location.id}>{location.name}</option>
-              ))}
-            </select>
-          </div>
-        )}
-        <div className="field span-2">
-          <label htmlFor="m-ref">Referência</label>
-          <input id="m-ref" className="input" value={reference} onChange={(e) => setReference(e.target.value)} />
-        </div>
-      </form>
-    </Modal>
-  );
-}
 
 export const LEGACY_INVENTORY_CATEGORY_ALIASES: Readonly<Record<string, string>> = {
   "Cabo AC": "Cabos AC",
@@ -246,8 +111,21 @@ function canonicalInventoryCategory(category: string | null | undefined): string
   return LEGACY_CATEGORY_BY_KEY.get(key) ?? category;
 }
 
+/** Só para quando o servidor não envia o slug (ex.: categorias de origem sem detalhe). */
 function inventoryCategorySlug(category: string): string {
   return normalizeSearchText(category).replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "");
+}
+
+const UNASSIGNED_CATEGORY_LABEL = "Outros/Sem categoria";
+const LEGACY_UNASSIGNED_CATEGORY_KEY = "outrossemcategoria";
+
+/** Rótulo de um grupo: "Outros" é o grupo sem categoria; valores legados ambíguos ganham «(legado)». */
+function inventoryCategoryDisplayLabel(detail: Pick<InventoryCategoryImageInfo, "name" | "category_key">): string {
+  if (detail.name === "Outros") return UNASSIGNED_CATEGORY_LABEL;
+  if (detail.category_key.startsWith("!legacy:") || detail.category_key === LEGACY_UNASSIGNED_CATEGORY_KEY) {
+    return `${detail.name} (legado)`;
+  }
+  return detail.name;
 }
 
 function highlightSearchTerm(text: string, query: string) {
@@ -311,33 +189,35 @@ function sectionedInventoryGroups(items: InventoryItem[]): Array<{ section: stri
   const hasSectionData = items.some((item) => Boolean(item.section_label?.trim()));
   if (!hasSectionData) return [{ section: null, items }];
   return Array.from(groups, ([section, sectionItems]) => ({ section, items: sectionItems }))
-    .sort((left, right) => left.section!.localeCompare(right.section!, "pt-PT"));
+    .sort((left, right) => compareNatural(left.section!, right.section!));
 }
 
 function InventoryArticleList({
   group,
   sort,
+  categoryPathForItem,
   canManageCatalog,
   canManageCentral,
   onEdit,
   onDetail,
-  onOpeningStock,
+  onStock,
   onDeactivate,
   onReactivate,
 }: {
   group: InventoryCategoryGroup;
   sort: InventorySort;
+  categoryPathForItem: (item: InventoryItem) => string;
   canManageCatalog: boolean;
   canManageCentral: boolean;
   onEdit: (item: InventoryItem) => void;
   onDetail: (item: InventoryItem) => void;
-  onOpeningStock: (item: InventoryItem) => void;
+  onStock: (item: InventoryItem, operation: StockOperation) => void;
   onDeactivate: (item: InventoryItem) => void;
   onReactivate: (item: InventoryItem) => void;
 }) {
   const sortedItems = [...group.items].sort((left, right) => sort === "stock"
-    ? Number(right.physical_stock) - Number(left.physical_stock) || left.name.localeCompare(right.name, "pt-PT")
-    : left.name.localeCompare(right.name, "pt-PT"));
+    ? Number(right.physical_stock) - Number(left.physical_stock) || compareNatural(left.name, right.name)
+    : compareNatural(left.name, right.name));
   const panelTable = group.label === "Painéis";
   const actions = (item: InventoryItem) => (canManageCatalog || canManageCentral) ? (
     <div className="cluster inventory-item-actions">
@@ -347,7 +227,10 @@ function InventoryArticleList({
           ? <button type="button" className="btn btn--sm btn--ghost" onClick={() => onDeactivate(item)}>Desativar</button>
           : <button type="button" className="btn btn--sm btn--ghost" onClick={() => onReactivate(item)}>Reativar</button>}
       </>}
-      {canManageCentral && item.is_active && <button type="button" className="btn btn--sm btn--ghost" onClick={() => onOpeningStock(item)}>Stock inicial</button>}
+      {canManageCentral && item.is_active && <>
+        <button type="button" className="btn btn--sm btn--ghost" onClick={() => onStock(item, "entrada")} aria-label={`Dar entrada de ${item.name}`}>Entrada</button>
+        <button type="button" className="btn btn--sm btn--ghost" onClick={() => onStock(item, "saida")} aria-label={`Registar saída de ${item.name}`}>Saída</button>
+      </>}
     </div>
   ) : null;
 
@@ -362,7 +245,7 @@ function InventoryArticleList({
             {(canManageCatalog || canManageCentral) && <th scope="col">Ações</th>}
           </tr></thead>
           <tbody>{sortedItems.map((item) => <tr key={item.id}>
-            <td><button type="button" className="btn btn--sm btn--ghost cell-title" aria-label={`Ver artigo ${item.name}`} onClick={() => onDetail(item)}>{item.name}</button>{!item.is_active && <span className="cell-sub">Inativo</span>}</td>
+            <td><button type="button" className="btn btn--sm btn--ghost cell-title" aria-label={`Ver artigo ${item.name}`} onClick={() => onDetail(item)}>{item.name}</button><span className="cell-sub">{categoryPathForItem(item)}</span>{!item.is_active && <span className="cell-sub">Inativo</span>}</td>
             <td className="nowrap muted">{item.sku}</td>
             <td className="nowrap">{formatQuantity(item.physical_stock, item.unit)} {item.unit}</td>
             <td className="nowrap">{formatQuantity(item.total_reserved, item.unit)} {item.unit}</td>
@@ -381,7 +264,7 @@ function InventoryArticleList({
     <CategoryIllustration category={group.label} />
     <div className="inventory-article__main">
       <div className="inventory-article__heading"><button type="button" className="btn btn--sm btn--ghost cell-title" aria-label={`Ver artigo ${item.name}`} onClick={() => onDetail(item)}>{item.name}</button>{!item.is_active ? <Badge tone="neutral">Inativo</Badge> : item.below_min_stock ? <Badge tone="danger" dot>Abaixo do mínimo</Badge> : null}</div>
-      <div className="inventory-article__meta"><span>Referência: <strong>{item.sku}</strong></span><span>Unidade: <strong>{item.unit}</strong></span>{group.label === "Outros/Sem categoria" && <span>Categoria: <strong>{item.category ?? "Sem categoria"}</strong></span>}</div>
+      <div className="inventory-article__meta"><span>Referência: <strong>{item.sku}</strong></span><span>Unidade: <strong>{item.unit}</strong></span><span>Categoria: <strong>{categoryPathForItem(item)}</strong></span></div>
       <div className="inventory-article__stock">
         <span>Stock: <strong>{formatQuantity(item.physical_stock, item.unit)} {item.unit}</strong></span>
         <span>Disponível: <strong>{formatQuantity(item.available_stock, item.unit)} {item.unit}</strong></span>
@@ -396,13 +279,17 @@ function InventoryArticleList({
 function ItemFormModal({
   item,
   categories,
+  canManageCatalog,
   onClose,
   onSaved,
+  onDeleted,
 }: {
   item: InventoryItem | null;
-  categories: string[];
+  categories: InventoryCategoryImageInfo[];
+  canManageCatalog: boolean;
   onClose: () => void;
   onSaved: (saved: InventoryItem, created: boolean) => void;
+  onDeleted?: (deleted: InventoryItem) => void;
 }) {
   const [sku, setSku] = useState(item?.sku ?? "");
   const [name, setName] = useState(item?.name ?? "");
@@ -417,7 +304,9 @@ function ItemFormModal({
   const [leadTime, setLeadTime] = useState(item?.lead_time_days === null || item?.lead_time_days === undefined ? "" : String(item.lead_time_days));
   const [error, setError] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
-  const canonicalCategory = canonicalInventoryCategory(category);
+  const [deleting, setDeleting] = useState(false);
+  const selectedCategoryInfo = categories.find((candidate) => candidate.name === category);
+  const canonicalCategory = canonicalInventoryCategory(selectedCategoryInfo?.path?.[0] ?? category);
   const equipmentCategory = ["Painéis", "Inversores", "Baterias"].includes(canonicalCategory);
   const showManufacturerModel = equipmentCategory || Boolean(item?.manufacturer || item?.model);
   const showPower = ["Painéis", "Inversores"].includes(canonicalCategory) || Boolean(item?.power_w);
@@ -458,6 +347,20 @@ function ItemFormModal({
     }
   }
 
+  async function handleDelete() {
+    if (!item || deleting || saving || !window.confirm("Tens a certeza?")) return;
+    setError(null);
+    setDeleting(true);
+    try {
+      await deleteInventoryItem(item.id);
+      onDeleted?.(item);
+    } catch (err) {
+      setError(errorMessage(err, "Não foi possível apagar o artigo."));
+    } finally {
+      setDeleting(false);
+    }
+  }
+
   const editing = item !== null;
   return (
     <Modal
@@ -468,7 +371,10 @@ function ItemFormModal({
           <button type="button" className="btn" onClick={onClose}>
             Cancelar
           </button>
-          <button type="submit" form="item-form" className="btn btn--primary" disabled={saving}>
+          {editing && canManageCatalog && <button type="button" className="btn btn--ghost" onClick={() => void handleDelete()} disabled={saving || deleting}>
+            {deleting ? "A apagar…" : "Apagar"}
+          </button>}
+          <button type="submit" form="item-form" className="btn btn--primary" disabled={saving || deleting}>
             {saving ? "A guardar…" : editing ? "Guardar alterações" : "Criar artigo"}
           </button>
         </>
@@ -490,20 +396,21 @@ function ItemFormModal({
         </div>
         <div className="field">
           <label htmlFor="item-category">Categoria</label>
-          <input
+          <select
             id="item-category"
-            className="input"
-            list="item-category-suggestions"
+            className="select"
             value={category}
             onChange={(e) => setCategory(e.target.value)}
-            maxLength={64}
-            placeholder="Escolha ou escreva uma categoria nova"
-          />
-          <datalist id="item-category-suggestions">
-            {categories.map((categoryOption) => (
-              <option key={categoryOption} value={categoryOption} />
-            ))}
-          </datalist>
+          >
+            <option value="">Sem categoria</option>
+            {categories.map((categoryOption) => {
+              const path = categoryOption.path?.length ? categoryOption.path : [categoryOption.name];
+              const depth = path.length - 1;
+              return <option key={categoryOption.name} value={categoryOption.name}>
+                {`${"\u00a0\u00a0".repeat(depth)}${path.join(" › ")}`}
+              </option>;
+            })}
+          </select>
         </div>
         <div className="field span-2">
           <label htmlFor="item-name">Nome</label>
@@ -544,86 +451,82 @@ function ItemFormModal({
   );
 }
 
-function OpeningStockModal({ item, owner, locations, onClose, onDone }: {
-  item: InventoryItem;
-  owner: InventoryOwner;
-  locations: InventoryLocation[];
+function CreateInventoryCategoryModal({
+  categories,
+  initialParentName,
+  onClose,
+  onCreated,
+}: {
+  categories: InventoryCategoryImageInfo[];
+  initialParentName?: string | null;
   onClose: () => void;
-  onDone: () => void;
+  onCreated: (category: InventoryCategoryImageInfo) => void;
 }) {
-  const [quantity, setQuantity] = useState("");
-  const [reference, setReference] = useState("");
-  const [locationId, setLocationId] = useState(
-    locations.find((location) => location.location_type === "central")?.id ?? locations[0]?.id ?? "",
-  );
+  const [name, setName] = useState("");
+  const [parentName, setParentName] = useState(initialParentName ?? "");
   const [error, setError] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
-  const [idempotencyKey] = useState(newIdempotencyKey);
 
-  async function handleSubmit(e: FormEvent) {
-    e.preventDefault();
+  async function handleSubmit(event: FormEvent) {
+    event.preventDefault();
     setError(null);
-    if (!quantity || Number(quantity) <= 0 || !reference.trim()) {
-      setError("Indique uma quantidade positiva e uma referência.");
+    if (!name.trim()) {
+      setError("Indique o nome da categoria.");
       return;
     }
     setSaving(true);
     try {
-      await createOpeningStock({
-        item_id: item.id,
-        quantity: quantity.trim(),
-        reference: reference.trim(),
-        idempotency_key: idempotencyKey,
-        ...(locationId ? { location_id: locationId } : {}),
-      }, owner);
-      onDone();
+      const created = parentName
+        ? await createInventoryCategory(name.trim(), parentName)
+        : await createInventoryCategory(name.trim());
+      onCreated(created);
     } catch (err) {
-      setError(errorMessage(err, "Não foi possível registar o stock inicial."));
-    } finally {
+      setError(errorMessage(err, "Não foi possível criar a categoria."));
       setSaving(false);
     }
   }
 
   return (
     <Modal
-      title={`Stock inicial — ${item.name}`}
+      title={parentName ? "Criar subcategoria" : "Criar categoria"}
       onClose={onClose}
-      footer={
-        <>
-          <button type="button" className="btn" onClick={onClose}>
-            Cancelar
-          </button>
-          <button type="submit" form="opening-stock-form" className="btn btn--primary" disabled={saving}>
-            {saving ? "A registar…" : "Registar entrada"}
-          </button>
-        </>
-      }
+      footer={<>
+        <button type="button" className="btn" onClick={onClose}>Cancelar</button>
+        <button type="submit" form="inventory-category-form" className="btn btn--primary" disabled={saving}>
+          {saving ? "A guardar…" : parentName ? "Criar subcategoria" : "Criar categoria"}
+        </button>
+      </>}
     >
-      <form id="opening-stock-form" className="form-grid" onSubmit={handleSubmit}>
-        {error && (
-          <div className="span-2">
-            <Alert tone="danger">{error}</Alert>
-          </div>
-        )}
-        <div className="span-2">
-          <Alert tone="info">A entrada é append-only, fica ligada à localização central e é protegida por uma chave de idempotência.</Alert>
+      <form id="inventory-category-form" className="form-grid" onSubmit={(event) => void handleSubmit(event)}>
+        {error && <div className="span-2"><Alert tone="danger">{error}</Alert></div>}
+        <div className="field span-2">
+          <label htmlFor="inventory-category-parent">Categoria-mãe</label>
+          <select
+            id="inventory-category-parent"
+            className="select"
+            value={parentName}
+            onChange={(event) => setParentName(event.target.value)}
+          >
+            <option value="">Categoria principal</option>
+            {categories.filter((category) => (category.path?.length ?? 1) < 3).map((category) => (
+              <option key={category.name} value={category.name}>
+                {(category.path?.length ? category.path : [category.name]).join(" › ")}
+              </option>
+            ))}
+          </select>
         </div>
-        {locations.length > 0 && (
-          <div className="field span-2">
-            <label htmlFor="opening-location">Localização</label>
-            <select id="opening-location" className="select" value={locationId} onChange={(e) => setLocationId(e.target.value)}>
-              <option value="">— escolha —</option>
-              {locations.map((location) => <option key={location.id} value={location.id}>{location.name}</option>)}
-            </select>
-          </div>
-        )}
-        <div className="field">
-          <label htmlFor="opening-quantity">Quantidade</label>
-          <input id="opening-quantity" className="input" type="number" min="0.001" step="0.001" value={quantity} onChange={(e) => setQuantity(e.target.value)} />
-        </div>
-        <div className="field">
-          <label htmlFor="opening-reference">Referência</label>
-          <input id="opening-reference" className="input" value={reference} onChange={(e) => setReference(e.target.value)} maxLength={256} />
+        <div className="field span-2">
+          <label htmlFor="inventory-category-name">Nome da categoria</label>
+          <input
+            id="inventory-category-name"
+            className="input"
+            value={name}
+            onChange={(event) => setName(event.target.value)}
+            maxLength={64}
+            autoComplete="off"
+            required
+          />
+          <span className="field__hint">A categoria fica disponível no catálogo sem criar artigos nem alterar stock.</span>
         </div>
       </form>
     </Modal>
@@ -825,7 +728,8 @@ export default function Inventory() {
   currentOwnerRef.current = owner;
   currentAccountKeyRef.current = accountKey;
   const [items, setItems] = useState<InventoryItem[] | null>(null);
-  const [categories, setCategories] = useState<string[]>([]);
+  const [creatingCategory, setCreatingCategory] = useState(false);
+  const [creatingCategoryParent, setCreatingCategoryParent] = useState<string | null>(null);
   const [categoryImages, setCategoryImages] = useState<InventoryCategoryImageInfo[]>([]);
   const [locations, setLocations] = useState<InventoryLocation[] | null>(null);
   const [movements, setMovements] = useState<InventoryMovement[] | null>(null);
@@ -840,11 +744,10 @@ export default function Inventory() {
   const inspectorTriggerRef = useRef<HTMLElement | null>(null);
   const focusInspectorAfterOpenRef = useRef(false);
   const [error, setError] = useState<string | null>(null);
-  const [registering, setRegistering] = useState(false);
+  const [stockOperation, setStockOperation] = useState<{ operation: StockOperation; item: InventoryItem | null } | null>(null);
   const [creatingItem, setCreatingItem] = useState(false);
   const [editingItem, setEditingItem] = useState<InventoryItem | null>(null);
   const [viewingItem, setViewingItem] = useState<{ item: InventoryItem; owner: InventoryOwner; accountKey: string } | null>(null);
-  const [openingStockItem, setOpeningStockItem] = useState<InventoryItem | null>(null);
   const [deactivatingItem, setDeactivatingItem] = useState<InventoryItem | null>(null);
   const [locationForm, setLocationForm] = useState<{ location: InventoryLocation | null; centralOnly: boolean } | null>(null);
   const [locationManagementOpen, setLocationManagementOpen] = useState(false);
@@ -863,41 +766,106 @@ export default function Inventory() {
   );
   const itemUnits = useMemo(() => new Map((items ?? []).map((item) => [item.id, item.unit])), [items]);
   const centralLocation = activeCentralLocations.length === 1 ? activeCentralLocations[0] : null;
+  const categoryModel = useMemo(() => {
+    const detailByLabel = new Map<string, InventoryCategoryImageInfo>();
+    const labelByKey = new Map<string, string>();
+    const labelByName = new Map<string, string>();
+    for (const detail of categoryImages) {
+      const label = inventoryCategoryDisplayLabel(detail);
+      if (detailByLabel.has(label)) continue;
+      detailByLabel.set(label, detail);
+      labelByKey.set(detail.category_key, label);
+      labelByName.set(detail.name, label);
+    }
+    const pathByLabel = new Map<string, string[]>();
+    const parentByLabel = new Map<string, string>();
+    const childrenByLabel = new Map<string, string[]>();
+    for (const [label, detail] of detailByLabel) {
+      const rawPath = detail.path?.length ? detail.path : detail.parent_name ? [detail.parent_name, detail.name] : [detail.name];
+      pathByLabel.set(label, rawPath.map((name) => labelByName.get(name) ?? name));
+      if (detail.parent_name) {
+        const parentLabel = labelByName.get(detail.parent_name);
+        if (parentLabel && parentLabel !== label) {
+          parentByLabel.set(label, parentLabel);
+          childrenByLabel.set(parentLabel, [...(childrenByLabel.get(parentLabel) ?? []), label]);
+        }
+      }
+    }
+    const builtInOrder = new Map<string, number>(
+      INVENTORY_CATEGORY_ORDER.map((label, index) => [label, index] as const),
+    );
+    const sortNodes = (left: string, right: string) => {
+      const leftOrder = builtInOrder.get(left);
+      const rightOrder = builtInOrder.get(right);
+      if (leftOrder !== undefined || rightOrder !== undefined) {
+        return (leftOrder ?? Number.MAX_SAFE_INTEGER) - (rightOrder ?? Number.MAX_SAFE_INTEGER);
+      }
+      return left.localeCompare(right, "pt-PT");
+    };
+    const roots = [...detailByLabel.keys()].filter((label) => !parentByLabel.has(label)).sort(sortNodes);
+    const labels: string[] = [];
+    const visit = (label: string) => {
+      if (labels.includes(label)) return;
+      labels.push(label);
+      for (const child of (childrenByLabel.get(label) ?? []).sort((a, b) => a.localeCompare(b, "pt-PT"))) visit(child);
+    };
+    roots.forEach(visit);
+    [...detailByLabel.keys()].forEach(visit);
+    return { labels, detailByLabel, labelByKey, pathByLabel, parentByLabel };
+  }, [categoryImages]);
   const selectedCategorySlug = searchParams.get("categoria");
-  const selectedCategory = INVENTORY_CATEGORY_ORDER.find((label) => inventoryCategorySlug(label) === selectedCategorySlug) ?? null;
-  const resultsMode = Boolean(searchParams.get("q")) && !selectedCategory;
-  const categoryImageByLabel = useMemo(
-    () => new Map(categoryImages.map((detail) => [canonicalInventoryCategory(detail.name), detail])),
-    [categoryImages],
+  const slugForCategory = useCallback(
+    (label: string) => categoryModel.detailByLabel.get(label)?.slug ?? inventoryCategorySlug(label),
+    [categoryModel],
   );
+  const selectedCategory = categoryModel.labels.find((label) => slugForCategory(label) === selectedCategorySlug) ?? null;
+  const categoryPathLabel = useCallback(
+    (label: string) => (categoryModel.pathByLabel.get(label) ?? [label]).join(" › "),
+    [categoryModel],
+  );
+  const resultsMode = Boolean(searchParams.get("q")) && !selectedCategory;
   const categoryForItem = useCallback((item: InventoryItem) => {
-    const category = canonicalInventoryCategory(item.category);
-    return INVENTORY_CATEGORY_ORDER.includes(category as typeof INVENTORY_CATEGORY_ORDER[number])
-      ? category
-      : "Outros/Sem categoria";
-  }, []);
+    const byKey = item.category_key ? categoryModel.labelByKey.get(item.category_key) : undefined;
+    if (byKey) return byKey;
+    const label = canonicalInventoryCategory(item.category);
+    return categoryModel.labels.includes(label) ? label : UNASSIGNED_CATEGORY_LABEL;
+  }, [categoryModel]);
+  const categoryPathForItem = useCallback((item: InventoryItem) => {
+    if (!item.category) return "Sem categoria";
+    const label = categoryForItem(item);
+    const path = categoryModel.pathByLabel.get(label);
+    // Mantém a categoria original para itens legados/fora do catálogo e categorias de topo.
+    return path && path.length > 1 ? categoryPathLabel(label) : item.category;
+  }, [categoryForItem, categoryModel, categoryPathLabel]);
   const catalogGroups = useMemo(() => {
-    const groups: InventoryCategoryGroup[] = INVENTORY_CATEGORY_ORDER.map((label) => ({ label, items: [] }));
-    const groupsByLabel = new Map(groups.map((group) => [group.label, group]));
-    for (const item of items ?? []) groupsByLabel.get(categoryForItem(item))?.items.push(item);
-    return groups.sort((left, right) => Number(left.items.length === 0) - Number(right.items.length === 0));
-  }, [items, categoryForItem]);
+    return categoryModel.labels.map((label) => {
+      const selectedPath = categoryModel.pathByLabel.get(label) ?? [label];
+      const included = new Set(categoryModel.labels.filter((candidate) => {
+        const path = categoryModel.pathByLabel.get(candidate) ?? [candidate];
+        return selectedPath.every((part, index) => path[index] === part);
+      }));
+      return {
+        label,
+        items: (items ?? []).filter((item) => included.has(categoryForItem(item))),
+      };
+    });
+  }, [items, categoryModel, categoryForItem]);
   const visibleGroups = useMemo(
     () => hideEmptyCategories ? catalogGroups.filter((group) => group.items.length > 0) : catalogGroups,
     [catalogGroups, hideEmptyCategories],
   );
   const searchResults = useMemo(
-    () => searchInventoryItems(items ?? [], searchQuery, categoryForItem),
-    [items, searchQuery, categoryForItem],
+    () => searchInventoryItems(items ?? [], searchQuery, categoryPathForItem),
+    [items, searchQuery, categoryPathForItem],
   );
   const searchOptions = searchResults.slice(0, 8);
   const showSearchSuggestions = searchFocused && searchInput.trim().length > 0 && !resultsMode;
   const resultGroups = useMemo(() => {
-    const groups: InventoryCategoryGroup[] = INVENTORY_CATEGORY_ORDER.map((label) => ({ label, items: [] }));
+    const groups: InventoryCategoryGroup[] = categoryModel.labels.map((label) => ({ label, items: [] }));
     const groupsByLabel = new Map(groups.map((group) => [group.label, group]));
     for (const item of searchResults) groupsByLabel.get(categoryForItem(item))?.items.push(item);
     return groups.filter((group) => group.items.length > 0);
-  }, [searchResults, categoryForItem]);
+  }, [searchResults, categoryModel, categoryForItem]);
 
   const load = useCallback(() => {
     setError(null);
@@ -918,7 +886,6 @@ export default function Inventory() {
         setLocations(loadedLocations);
         setMovements(loadedMovements);
         setCategoryImages(loadedCategoryDetails);
-        setCategories(loadedCategoryDetails.map((detail) => detail.name));
       })
       .catch((err) => setError(errorMessage(err, "Não foi possível contactar o servidor.")));
   }, [owner]);
@@ -980,7 +947,7 @@ export default function Inventory() {
     setViewingItem(null);
     inspectorTriggerRef.current = null;
     focusInspectorAfterOpenRef.current = false;
-    setSearchParams({ categoria: inventoryCategorySlug(category) });
+    setSearchParams({ categoria: slugForCategory(category) });
     setSearchInput("");
     setSearchQuery("");
     setActiveSearchOption(-1);
@@ -1052,7 +1019,8 @@ export default function Inventory() {
   }
 
   const ownerSelector = (
-    <div className="inventory-owner-toggle" role="group" aria-label="Inventário por proprietário">
+    <div className="inventory-owner-toggle" role="group" aria-label="Empresa do inventário">
+      <span className="inventory-owner-toggle__label">Empresa</span>
       <button type="button" className="inventory-owner-toggle__button" aria-pressed={owner === "solcor"} onClick={() => setOwner("solcor")}>
         Solcor
       </button>
@@ -1135,19 +1103,29 @@ export default function Inventory() {
   return (
     <div className="inventory-page">
       <PageHeader
-        title="Inventário"
-        subtitle="Catálogo e stock por localização."
+        title={`Inventário · ${OWNER_LABELS[owner]}`}
+        subtitle={`Armazém de ${OWNER_LABELS[owner]}: catálogo e stock. Para material de uma obra, use o separador Inventário do projeto.`}
         actions={
           <>
             {ownerSelector}
+            {canManageCatalog && (
+              <button type="button" className="btn" onClick={() => { setCreatingCategoryParent(null); setCreatingCategory(true); }}>
+                <Icon name="plus" size={16} /> Criar categoria
+              </button>
+            )}
             {canManageCatalog && (
               <button type="button" className="btn" onClick={() => setCreatingItem(true)}>
                 <Icon name="plus" size={16} /> Criar artigo
               </button>
             )}
             {canManageCentral && (
-              <button type="button" className="btn btn--primary" onClick={() => setRegistering(true)} disabled={!activeItems.length}>
-                <Icon name="plus" size={16} /> Registar movimento
+              <button type="button" className="btn" onClick={() => setStockOperation({ operation: "saida", item: null })} disabled={!activeItems.length}>
+                Saída ou perda
+              </button>
+            )}
+            {canManageCentral && (
+              <button type="button" className="btn btn--primary" onClick={() => setStockOperation({ operation: "entrada", item: null })} disabled={!activeItems.length}>
+                <Icon name="plus" size={16} /> Dar entrada
               </button>
             )}
           </>
@@ -1186,7 +1164,7 @@ export default function Inventory() {
             {showSearchSuggestions && <div className="inventory-search__suggestions" id="inventory-search-results">
               {searchOptions.length > 0 ? <div role="listbox" aria-label="Sugestões de artigos">
                 {searchOptions.map((item, index) => {
-                  const category = categoryForItem(item);
+                  const category = categoryPathForItem(item);
                   return <div
                     id={`inventory-search-option-${index}`}
                     key={item.id}
@@ -1223,18 +1201,21 @@ export default function Inventory() {
           const group = catalogGroups.find((candidate) => candidate.label === selectedCategory) ?? { label: selectedCategory, items: [] };
           const sections = sectionedInventoryGroups(group.items);
           return <section className="inventory-category-detail">
-            <nav className="inventory-breadcrumb" aria-label="Trilho de navegação">
-              <button type="button" className="btn btn--sm btn--ghost" onClick={showAllCategories}>Inventário</button><span aria-hidden="true">›</span><span aria-current="page">{selectedCategory}</span>
+              <nav className="inventory-breadcrumb" aria-label="Trilho de navegação">
+              <button type="button" className="btn btn--sm btn--ghost" onClick={showAllCategories}>Inventário</button><span aria-hidden="true">›</span><span aria-current="page">{categoryPathLabel(selectedCategory)}</span>
             </nav>
             <div className={`inventory-category-layout${isDesktopInspector && currentViewingItem ? " inventory-category-layout--inspecting" : ""}`}>
               <div className="inventory-category-main">
-                <div className="inventory-detail-heading"><div><h2>{selectedCategory}</h2><p>{group.items.length} {group.items.length === 1 ? "artigo" : "artigos"} · {sumStockByUnit(group.items, "physical_stock")} em stock</p></div>
+                <div className="inventory-detail-heading"><div><h2>{categoryPathLabel(selectedCategory)}</h2><p>{group.items.length} {group.items.length === 1 ? "artigo" : "artigos"} · {sumStockByUnit(group.items, "physical_stock")} em stock</p></div>
+                  {canManageCatalog && categoryModel.detailByLabel.get(selectedCategory)?.is_catalog === true && (categoryModel.pathByLabel.get(selectedCategory)?.length ?? 1) < 3 && <button type="button" className="btn btn--sm" onClick={() => {
+                    setCreatingCategoryParent(categoryModel.detailByLabel.get(selectedCategory)?.name ?? selectedCategory);
+                    setCreatingCategory(true);
+                  }}>Criar subcategoria</button>}
                   <label className="inventory-sort"><span>Ordenar artigos</span><select className="select" value={sort} onChange={(event) => setSort(event.target.value as InventorySort)}><option value="name">Nome</option><option value="stock">Stock</option></select></label>
                 </div>
                 {(() => {
-                  const imageInfo = categoryImages.find((detail) => detail.name === selectedCategory)
-                    ?? categoryImageByLabel.get(selectedCategory);
-                  const isCanonicalApiCategory = imageInfo?.name === selectedCategory;
+                  const imageInfo = categoryModel.detailByLabel.get(selectedCategory);
+                  const isCanonicalApiCategory = imageInfo !== undefined && imageInfo.name !== "Outros";
                   return <InventoryCategoryImage
                     category={imageInfo?.name ?? selectedCategory}
                     hasCustomImage={imageInfo?.has_custom_image ?? false}
@@ -1243,14 +1224,14 @@ export default function Inventory() {
                     canManage={canManageCatalog && isCanonicalApiCategory}
                     onImageChanged={(updatedImage) => {
                       if (currentOwnerRef.current !== owner || currentAccountKeyRef.current !== accountKey) return;
-                      setCategoryImages((current) => current.map((detail) => detail.name === updatedImage.name ? updatedImage : detail));
+                      setCategoryImages((current) => current.map((detail) => detail.name === updatedImage.name ? { ...detail, ...updatedImage } : detail));
                     }}
                   />;
                 })()}
                 {group.items.length === 0 ? <EmptyState icon="database" title={`Ainda não há artigos em ${selectedCategory}.`} /> : <div className="inventory-detail-sections">
                   {sections.map((section) => <section className="inventory-subsection" key={section.section ?? "all"}>
                     {section.section && <h3>{section.section}</h3>}
-                    <InventoryArticleList group={{ label: selectedCategory, items: section.items }} sort={sort} canManageCatalog={canManageCatalog} canManageCentral={canManageCentral} onEdit={setEditingItem} onDetail={openItemDetail} onOpeningStock={setOpeningStockItem} onDeactivate={setDeactivatingItem} onReactivate={(item) => void reactivateItem(item)} />
+                    <InventoryArticleList group={{ label: selectedCategory, items: section.items }} sort={sort} categoryPathForItem={categoryPathForItem} canManageCatalog={canManageCatalog} canManageCentral={canManageCentral} onEdit={setEditingItem} onDetail={openItemDetail} onStock={(item, operation) => setStockOperation({ operation, item })} onDeactivate={setDeactivatingItem} onReactivate={(item) => void reactivateItem(item)} />
                   </section>)}
                 </div>}
               </div>
@@ -1266,27 +1247,30 @@ export default function Inventory() {
         })() : resultsMode ? <section className="inventory-search-page">
           <h2>Resultados para «{searchParams.get("q") ?? ""}»</h2>
           {resultGroups.length === 0 ? <EmptyState icon="search" title="Sem resultados" text={`Sem resultados para «${searchParams.get("q") ?? ""}» — ver todas as categorias.`} action={<button type="button" className="btn btn--primary" onClick={showAllCategories}>Ver todas as categorias</button>} /> : resultGroups.map((group) => <section className="inventory-result-group" key={group.label}>
-            <div className="inventory-result-group__heading"><h3>{group.label}</h3><button type="button" className="btn btn--sm" onClick={() => openCategory(group.label)}>Ver categoria</button></div>
-            <InventoryArticleList group={group} sort="name" canManageCatalog={canManageCatalog} canManageCentral={canManageCentral} onEdit={setEditingItem} onDetail={openItemDetail} onOpeningStock={setOpeningStockItem} onDeactivate={setDeactivatingItem} onReactivate={(item) => void reactivateItem(item)} />
+            <div className="inventory-result-group__heading"><h3>{categoryPathLabel(group.label)}</h3><button type="button" className="btn btn--sm" onClick={() => openCategory(group.label)}>Ver categoria</button></div>
+            <InventoryArticleList group={group} sort="name" categoryPathForItem={categoryPathForItem} canManageCatalog={canManageCatalog} canManageCentral={canManageCentral} onEdit={setEditingItem} onDetail={openItemDetail} onStock={(item, operation) => setStockOperation({ operation, item })} onDeactivate={setDeactivatingItem} onReactivate={(item) => void reactivateItem(item)} />
           </section>)}
-        </section> : items.length === 0 ? <EmptyState icon="database" title="Sem artigos de inventário ainda." text={canManageCatalog ? "Crie o primeiro artigo para poder registar stock inicial." : "Um utilizador autorizado pode criar o catálogo."} action={canManageCatalog ? <button type="button" className="btn btn--primary" onClick={() => setCreatingItem(true)}><Icon name="plus" size={16} /> Criar artigo</button> : undefined} /> : <div className="inventory-category-grid">
+        </section> : <>
+          {items.length === 0 && <EmptyState icon="database" title="Sem artigos de inventário ainda." text={canManageCatalog ? "Crie o primeiro artigo para poder registar stock inicial." : "Um utilizador autorizado pode criar o catálogo."} action={canManageCatalog ? <button type="button" className="btn btn--primary" onClick={() => setCreatingItem(true)}><Icon name="plus" size={16} /> Criar artigo</button> : undefined} />}
+          <div className="inventory-category-grid">
           {visibleGroups.map((group) => {
             const itemCountLabel = `${group.items.length} ${group.items.length === 1 ? "artigo" : "artigos"}`;
-            const imageInfo = categoryImageByLabel.get(group.label);
-            return <button type="button" className={`inventory-category-card${group.items.length === 0 ? " inventory-category-card--empty" : ""}`} key={group.label} onClick={() => openCategory(group.label)}>
+            const imageInfo = categoryModel.detailByLabel.get(group.label);
+            return <button type="button" className={`inventory-category-card${group.items.length === 0 ? " inventory-category-card--empty" : ""}`} key={group.label} aria-label={`Ver artigos em ${categoryPathLabel(group.label)}`} onClick={() => openCategory(group.label)}>
               <InventoryCategoryImage
-                category={group.label}
+                category={imageInfo?.name ?? group.label}
                 hasCustomImage={imageInfo?.has_custom_image ?? false}
                 imageVersion={imageInfo?.image_version ?? null}
                 accountKey={accountKey}
               />
-              <span className="inventory-category-card__name">{group.label}</span>
+              <span className="inventory-category-card__name">{categoryPathLabel(group.label)}</span>
               <span className="inventory-category-card__count">{itemCountLabel}</span>
               <span className="inventory-category-card__stock">{sumStockByUnit(group.items, "physical_stock")} em stock</span>
               <span className="inventory-category-card__action">Ver artigos <span aria-hidden="true">→</span></span>
             </button>;
           })}
-        </div>}
+          </div>
+        </>}
       </Card>
 
       <div className="section-gap" id="inventory-locations">
@@ -1349,7 +1333,7 @@ export default function Inventory() {
                     <tr key={movement.id}>
                       <td className="nowrap muted">{new Date(movement.created_at).toLocaleString("pt-PT")}</td>
                       <td>{movement.item_name ?? "—"}</td>
-                      <td><Badge tone="neutral">{MOVEMENT_TYPE_LABELS[movement.movement_type] ?? movement.movement_type}</Badge></td>
+                      <td><Badge tone="neutral">{movementLabel(movement)}</Badge></td>
                       <td className="nowrap">{formatQuantity(movement.quantity, itemUnits.get(movement.item_id))} {itemUnits.get(movement.item_id) ?? ""}</td>
                       <td>{movement.project_name ?? <span className="muted">—</span>}</td>
                       <td>{movement.reference || <span className="muted">—</span>}</td>
@@ -1371,10 +1355,26 @@ export default function Inventory() {
           {itemDetailContent}
         </Modal>
       )}
+      {creatingCategory && (
+        <CreateInventoryCategoryModal
+          categories={categoryImages}
+          initialParentName={creatingCategoryParent}
+          onClose={() => setCreatingCategory(false)}
+          onCreated={(created) => {
+            setCreatingCategory(false);
+            setCreatingCategoryParent(null);
+            setCategoryImages((current) => current.some((detail) => detail.category_key === created.category_key)
+              ? current
+              : [...current, created]);
+            notify(`${created.parent_name ? "Subcategoria" : "Categoria"} «${created.name}» criada.`, "success");
+          }}
+        />
+      )}
       {creatingItem && (
         <ItemFormModal
           item={null}
-          categories={categories}
+          categories={categoryImages}
+          canManageCatalog={canManageCatalog}
           onClose={() => setCreatingItem(false)}
           onSaved={(saved) => {
             setCreatingItem(false);
@@ -1386,36 +1386,34 @@ export default function Inventory() {
       {editingItem && (
         <ItemFormModal
           item={editingItem}
-          categories={categories}
+          categories={categoryImages}
+          canManageCatalog={canManageCatalog}
           onClose={() => setEditingItem(null)}
           onSaved={(saved) => {
             setEditingItem(null);
             notify(`Artigo «${saved.name}» atualizado.`, "success");
             load();
           }}
-        />
-      )}
-      {openingStockItem && (
-        <OpeningStockModal
-          item={openingStockItem}
-          owner={owner}
-          locations={activeLocations}
-          onClose={() => setOpeningStockItem(null)}
-          onDone={() => {
-            setOpeningStockItem(null);
-            notify("Stock inicial registado.", "success");
+          onDeleted={(deleted) => {
+            setEditingItem(null);
+            setViewingItem((current) => current?.item.id === deleted.id ? null : current);
+            notify(`Artigo «${deleted.name}» apagado.`, "success");
             load();
           }}
         />
       )}
-      {registering && activeItems.length > 0 && (
-        <RegisterMovementModal
+      {stockOperation && (
+        <InventoryStockModal
+          key={`${owner}:${stockOperation.operation}:${stockOperation.item?.id ?? "novo"}`}
+          operation={stockOperation.operation}
           items={activeItems}
-          locations={activeLocations}
-          onClose={() => setRegistering(false)}
-          onDone={() => {
-            setRegistering(false);
-            notify("Movimento registado.", "success");
+          owner={owner}
+          central={centralLocation}
+          initialItem={stockOperation.item}
+          onClose={() => setStockOperation(null)}
+          onDone={(message) => {
+            setStockOperation(null);
+            notify(message, "success");
             load();
           }}
         />

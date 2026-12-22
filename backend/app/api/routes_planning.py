@@ -1,17 +1,20 @@
 """Endpoints de calendário de planeamento e read model do Processo.
 
-Eventos ``source=process`` são projeções read-only. Eventos manuais continuam
-locais; nenhuma rota chama Microsoft Graph.
+Eventos ``source=process`` são projeções read-only. Eventos manuais são locais
+e, com a sincronização ligada (GRAPH_CALENDAR_SYNC_ENABLED), enviados ao Outlook
+dos responsáveis em segundo plano depois de gravados (app/services/calendar_sync.py).
 """
 from __future__ import annotations
 
 import datetime as dt
 import uuid
+from typing import Literal
 
-from fastapi import APIRouter, Depends, HTTPException, Query
+from fastapi import APIRouter, BackgroundTasks, Depends, HTTPException, Query
 from sqlalchemy.exc import SQLAlchemyError
 from sqlalchemy.orm import Session
 
+from app.config import Settings, get_settings
 from app.db import get_db
 from app.models.calendar import CalendarEvent
 from app.models.people import Person
@@ -39,6 +42,7 @@ from app.services.planning import (
     PlanningPreferenceValidationError,
     cancel_calendar_event,
     create_calendar_event,
+    create_weekly_calendar_event_series,
     event_assignee_ids,
     get_event_for_mutation,
     get_planning_preferences,
@@ -46,11 +50,13 @@ from app.services.planning import (
     list_calendar_events,
     list_process_calendar_events,
     list_process_options,
+    update_calendar_event_series,
     update_calendar_event,
     update_planning_preferences,
 )
 from app.security.perm import Perm
 from app.security.guards import require_permission
+from app.services import calendar_sync
 
 router = APIRouter(prefix="/api/planning", tags=["planning"])
 preferences_router = APIRouter(prefix="/api/me", tags=["planning"])
@@ -73,6 +79,23 @@ def _deny_installer_generic_planning(ctx: AuthContext) -> None:
 def _require_calendar_write(ctx: AuthContext) -> None:
     if is_installer_readonly_scope(ctx) or not ctx.has_permission(Perm.CALENDAR_MANAGE):
         raise HTTPException(status_code=403, detail="O papel externo tem acesso somente de leitura.")
+
+
+def _queue_calendar_sync(
+    db: Session, event: CalendarEvent, background_tasks: BackgroundTasks, settings: Settings, *, whole_series: bool
+) -> None:
+    """Marca como «por sincronizar» e envia ao Outlook depois de responder."""
+    if not settings.calendar_sync_active():
+        return
+    events = (
+        db.query(CalendarEvent).filter(CalendarEvent.series_id == event.series_id).all()
+        if whole_series and event.series_id is not None
+        else [event]
+    )
+    ids = calendar_sync.mark_pending(events, settings)
+    db.commit()
+    if ids:
+        background_tasks.add_task(calendar_sync.run_calendar_sync, ids)
 
 
 def _manual_process_responsible(db: Session, event: CalendarEvent) -> tuple[list[uuid.UUID], list[str]]:
@@ -164,6 +187,12 @@ def _to_read(db: Session, event: CalendarEvent, ctx: AuthContext) -> CalendarEve
             data.process_subtask_title = subtask.title
             if data.process_stage_id is None:
                 data.process_stage_id = subtask.stage_id
+    if event.series is not None:
+        data.recurrence_series_id = event.series.id
+        data.recurrence_rule = "weekly"
+        data.recurrence_index = (event.series_occurrence_index or 0) + 1
+        data.recurrence_count = event.series.occurrence_count
+        data.recurrence_until = event.series.until_date
     label, color = CALENDAR_EVENT_CATEGORIES.get(event.category, CALENDAR_EVENT_CATEGORIES["other"])
     data.category_label = label
     data.category_color = color
@@ -363,29 +392,45 @@ def get_event_endpoint(
 
 @router.post("/events", response_model=CalendarEventRead, status_code=201)
 def create_event_endpoint(
-    body: CalendarEventCreate, db: Session = Depends(get_db), ctx: AuthContext = Depends(get_auth_context)
+    body: CalendarEventCreate,
+    background_tasks: BackgroundTasks,
+    db: Session = Depends(get_db),
+    ctx: AuthContext = Depends(get_auth_context),
+    settings: Settings = Depends(get_settings),
 ) -> CalendarEventRead:
     _deny_installer_generic_planning(ctx)
     try:
         supplied = body.model_dump(exclude_unset=True)
-        event = create_calendar_event(
-            db,
-            ctx=ctx,
-            title=body.title,
-            starts_at=body.starts_at,
-            ends_at=body.ends_at,
-            project_id=body.project_id,
-            task_id=body.task_id,
-            assigned_to_person_id=body.assigned_to_person_id,
-            assigned_to_person_ids=(body.assigned_to_person_ids if "assigned_to_person_ids" in supplied else None),
-            category=body.category,
-            process_stage_id=body.process_stage_id,
-            process_subtask_id=body.process_subtask_id,
-        )
+        common = {
+            "ctx": ctx,
+            "title": body.title,
+            "starts_at": body.starts_at,
+            "ends_at": body.ends_at,
+            "project_id": body.project_id,
+            "task_id": body.task_id,
+            "assigned_to_person_id": body.assigned_to_person_id,
+            "assigned_to_person_ids": (
+                body.assigned_to_person_ids if "assigned_to_person_ids" in supplied else None
+            ),
+            "category": body.category,
+            "process_stage_id": body.process_stage_id,
+            "process_subtask_id": body.process_subtask_id,
+        }
+        if body.recurrence == "weekly":
+            assert body.recurrence_until is not None and body.idempotency_key is not None
+            event = create_weekly_calendar_event_series(
+                db,
+                recurrence_until=body.recurrence_until,
+                idempotency_key=body.idempotency_key,
+                **common,
+            )
+        else:
+            event = create_calendar_event(db, **common)
     except PermissionError as exc:
         raise HTTPException(status_code=403, detail=str(exc))
     except CalendarEventValidationError as exc:
         raise HTTPException(status_code=exc.status_code, detail=str(exc))
+    _queue_calendar_sync(db, event, background_tasks, settings, whole_series=body.recurrence == "weekly")
     return _to_read(db, event, ctx)
 
 
@@ -393,32 +438,70 @@ def create_event_endpoint(
 def update_event_endpoint(
     event_id: uuid.UUID,
     body: CalendarEventUpdate,
+    background_tasks: BackgroundTasks,
+    scope: Literal["occurrence", "series"] = Query(default="occurrence"),
     db: Session = Depends(get_db),
     ctx: AuthContext = Depends(get_auth_context),
+    settings: Settings = Depends(get_settings),
 ) -> CalendarEventRead:
     _deny_installer_generic_planning(ctx)
     event = get_event_for_mutation(db, event_id)
     if event is None:
         raise HTTPException(status_code=404, detail="Evento não encontrado.")
     try:
-        updated = update_calendar_event(db, event=event, changes=body.model_dump(exclude_unset=True), ctx=ctx)
+        changes = body.model_dump(exclude_unset=True)
+        updated = (
+            update_calendar_event_series(db, event=event, changes=changes, ctx=ctx)
+            if scope == "series"
+            else update_calendar_event(db, event=event, changes=changes, ctx=ctx)
+        )
     except PermissionError as exc:
         raise HTTPException(status_code=403, detail=str(exc))
     except CalendarEventValidationError as exc:
         raise HTTPException(status_code=exc.status_code, detail=str(exc))
+    _queue_calendar_sync(db, updated, background_tasks, settings, whole_series=scope == "series")
     return _to_read(db, updated, ctx)
 
 
 @router.post("/events/{event_id}/cancel", response_model=CalendarEventRead)
 def cancel_event_endpoint(
-    event_id: uuid.UUID, db: Session = Depends(get_db), ctx: AuthContext = Depends(get_auth_context)
+    event_id: uuid.UUID,
+    background_tasks: BackgroundTasks,
+    scope: Literal["occurrence", "series"] = Query(default="occurrence"),
+    db: Session = Depends(get_db),
+    ctx: AuthContext = Depends(get_auth_context),
+    settings: Settings = Depends(get_settings),
 ) -> CalendarEventRead:
     _deny_installer_generic_planning(ctx)
     event = get_event_for_mutation(db, event_id)
     if event is None:
         raise HTTPException(status_code=404, detail="Evento não encontrado.")
     try:
-        updated = cancel_calendar_event(db, event=event, ctx=ctx)
+        updated = cancel_calendar_event(db, event=event, ctx=ctx, whole_series=scope == "series")
     except PermissionError as exc:
         raise HTTPException(status_code=403, detail=str(exc))
+    except CalendarEventValidationError as exc:
+        raise HTTPException(status_code=exc.status_code, detail=str(exc))
+    _queue_calendar_sync(db, updated, background_tasks, settings, whole_series=scope == "series")
     return _to_read(db, updated, ctx)
+
+
+@router.post("/events/{event_id}/sync", response_model=CalendarEventRead)
+def sync_event_endpoint(
+    event_id: uuid.UUID,
+    db: Session = Depends(get_db),
+    ctx: AuthContext = Depends(get_auth_context),
+    settings: Settings = Depends(get_settings),
+) -> CalendarEventRead:
+    """Repete já a sincronização com o Outlook (por exemplo depois de um erro)."""
+    _deny_installer_generic_planning(ctx)
+    event = get_event_for_mutation(db, event_id)
+    if event is None:
+        raise HTTPException(status_code=404, detail="Evento não encontrado.")
+    if not can_manage_calendar_event(ctx, event.project):
+        raise HTTPException(status_code=403, detail="Sem permissão para gerir este evento.")
+    if not settings.calendar_sync_active():
+        raise HTTPException(status_code=409, detail="A sincronização com o Outlook está desligada.")
+    calendar_sync.sync_events(db, [event.id], settings)
+    db.refresh(event)
+    return _to_read(db, event, ctx)

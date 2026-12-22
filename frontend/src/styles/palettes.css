@@ -1,0 +1,239 @@
+/* Temas de cor opcionais (escolhidos por cada pessoa no painel inicial).
+   O tema por omissão, «Floresta», são os tokens de app.css; cada tema aqui
+   só substitui os tokens de superfície, texto, barra lateral e tabelas.
+   Os pares de contraste são verificados em src/styles/palettes.test.ts. */
+
+/* Areia e carvão — claro */
+:root[data-palette="areia"]:not([data-theme="dark"]) {
+  --bg: #f1ede4;
+  --surface: #fffdf8;
+  --surface-2: #f3efe6;
+  --surface-3: #e8e2d5;
+  --border: #d9d1c0;
+  --border-strong: #857c6c;
+  --text: #2a2620;
+  --text-muted: #5c5548;
+  --text-subtle: #625b4e;
+  --sidebar-bg: #24302a;
+  --sidebar-bg-2: #1d2823;
+  --sidebar-text: #d9d4c7;
+  --sidebar-accent: #8fdcb0;
+  --sidebar-focus: 0 0 0 3px #8fdcb0;
+  --table-head-bg: #e6dfcf;
+  --table-head-text: #3b3528;
+  --topbar-accent: #24302a;
+  --neutral: #5c5548;
+  --neutral-soft: #f3efe6;
+  --skeleton-highlight: #f3efe6;
+  --login-hero-start: #24302a;
+  --login-hero-text: #d9d4c7;
+  --login-hero-muted: #d9d4c7;
+  --login-hero-item: #d9d4c7;
+  --login-hero-icon: #8fdcb0;
+}
+
+/* Areia e carvão — escuro */
+:root[data-palette="areia"][data-theme="dark"] {
+  --bg: #110f0d;
+  --surface: #1c1a17;
+  --surface-2: #26231f;
+  --surface-3: #2f2b26;
+  --border: #3a352e;
+  --border-strong: #6e665a;
+  --text: #f2ede4;
+  --text-muted: #bdb5a6;
+  --text-subtle: #a59d8f;
+  --sidebar-bg: #0a0908;
+  --sidebar-bg-2: #0f0e0c;
+  --sidebar-text: #b8b0a0;
+  --sidebar-active-bg: #2a2620;
+  --table-head-bg: #26231f;
+  --table-head-text: #c9c1b2;
+  --topbar-accent: #3a352e;
+  --neutral: #bdb5a6;
+  --neutral-soft: #26231f;
+  --skeleton-highlight: #26231f;
+  --login-hero-start: #0a0908;
+}
+
+/* Ardósia azul — claro */
+:root[data-palette="ardosia"]:not([data-theme="dark"]) {
+  --bg: #e6eaf0;
+  --surface: #ffffff;
+  --surface-2: #edf0f4;
+  --surface-3: #dde3ea;
+  --border: #c9d1db;
+  --border-strong: #6f7c8a;
+  --text: #15202b;
+  --text-muted: #465363;
+  --text-subtle: #4f5c6b;
+  --sidebar-bg: #1c2a38;
+  --sidebar-bg-2: #16222e;
+  --sidebar-text: #c4d0dc;
+  --sidebar-accent: #8fdcb0;
+  --sidebar-focus: 0 0 0 3px #8fdcb0;
+  --table-head-bg: #2b3d4f;
+  --table-head-text: #ffffff;
+  --topbar-accent: #2b3d4f;
+  --neutral: #465363;
+  --neutral-soft: #edf0f4;
+  --skeleton-highlight: #edf0f4;
+  --login-hero-start: #1c2a38;
+  --login-hero-text: #c4d0dc;
+  --login-hero-muted: #c4d0dc;
+  --login-hero-item: #c4d0dc;
+  --login-hero-icon: #8fdcb0;
+}
+
+/* Ardósia azul — escuro */
+:root[data-palette="ardosia"][data-theme="dark"] {
+  --bg: #080d12;
+  --surface: #111a22;
+  --surface-2: #18232d;
+  --surface-3: #202c37;
+  --border: #26323e;
+  --border-strong: #5a6878;
+  --text: #eef3f7;
+  --text-muted: #a9b6c3;
+  --text-subtle: #93a2b1;
+  --sidebar-bg: #05080c;
+  --sidebar-bg-2: #080d12;
+  --sidebar-text: #9fb0c0;
+  --sidebar-active-bg: #18242f;
+  --table-head-bg: #1a2530;
+  --table-head-text: #a9b6c3;
+  --topbar-accent: #26323e;
+  --neutral: #a9b6c3;
+  --neutral-soft: #18232d;
+  --skeleton-highlight: #18232d;
+  --login-hero-start: #05080c;
+}
+
+/* Verde Solcor forte — claro */
+:root[data-palette="verde"]:not([data-theme="dark"]) {
+  --bg: #ecf5ef;
+  --surface: #ffffff;
+  --surface-2: #e6f1ea;
+  --surface-3: #d5e7db;
+  --border: #c6ddce;
+  --border-strong: #6d8a77;
+  --text: #0f2a1b;
+  --text-muted: #3f5a49;
+  --text-subtle: #46614f;
+  --sidebar-bg: #1a6e43;
+  --sidebar-bg-2: #16603a;
+  --sidebar-text: #eef8f2;
+  --sidebar-active-bg: rgba(255, 255, 255, 0.22);
+  --sidebar-hover-bg: rgba(255, 255, 255, 0.12);
+  --sidebar-accent: #ffffff;
+  --sidebar-focus: 0 0 0 3px #ffffff;
+  --table-head-bg: #1a6e43;
+  --table-head-text: #ffffff;
+  --topbar-accent: #1a6e43;
+  --neutral: #3f5a49;
+  --neutral-soft: #e6f1ea;
+  --skeleton-highlight: #e6f1ea;
+  --login-hero-start: #1a6e43;
+  --login-hero-text: #eef8f2;
+  --login-hero-muted: #eef8f2;
+  --login-hero-item: #eef8f2;
+  --login-hero-icon: #ffffff;
+}
+
+/* Verde Solcor forte — escuro */
+:root[data-palette="verde"][data-theme="dark"] {
+  --bg: #03100a;
+  --surface: #0a1d13;
+  --surface-2: #10291b;
+  --surface-3: #163322;
+  --border: #1b3a28;
+  --border-strong: #4f7a60;
+  --text: #e8f5ed;
+  --text-muted: #a3c4b0;
+  --text-subtle: #8fb39d;
+  --sidebar-bg: #010805;
+  --sidebar-bg-2: #03100a;
+  --sidebar-text: #9fc9b0;
+  --sidebar-active-bg: #123322;
+  --table-head-bg: #0f2c1d;
+  --table-head-text: #a3c4b0;
+  --topbar-accent: #1b3a28;
+  --brand: #3ee08a;
+  --brand-strong: #3ee08a;
+  --brand-text: #3ee08a;
+  --brand-soft: #0b2a19;
+  --link: #3ee08a;
+  --focus-color: #3ee08a;
+  --sidebar-accent: #3ee08a;
+  --neutral: #a3c4b0;
+  --neutral-soft: #10291b;
+  --skeleton-highlight: #10291b;
+  --login-hero-start: #010805;
+}
+
+/* Preto e branco — claro */
+:root[data-palette="contraste"]:not([data-theme="dark"]) {
+  --bg: #ebebeb;
+  --surface: #ffffff;
+  --surface-2: #f2f2f2;
+  --surface-3: #e2e2e2;
+  --border: #cccccc;
+  --border-strong: #7a7a7a;
+  --text: #111111;
+  --text-muted: #444444;
+  --text-subtle: #4f4f4f;
+  --sidebar-bg: #161616;
+  --sidebar-bg-2: #0f0f0f;
+  --sidebar-text: #d0d0d0;
+  --sidebar-accent: #5fd393;
+  --sidebar-focus: 0 0 0 3px #5fd393;
+  --table-head-bg: #161616;
+  --table-head-text: #ffffff;
+  --topbar-accent: #161616;
+  --neutral: #444444;
+  --neutral-soft: #f2f2f2;
+  --skeleton-highlight: #f2f2f2;
+  --login-hero-start: #161616;
+  --login-hero-text: #d0d0d0;
+  --login-hero-muted: #d0d0d0;
+  --login-hero-item: #d0d0d0;
+  --login-hero-icon: #5fd393;
+}
+
+/* Preto e branco — escuro */
+:root[data-palette="contraste"][data-theme="dark"] {
+  --bg: #000000;
+  --surface: #111111;
+  --surface-2: #1a1a1a;
+  --surface-3: #242424;
+  --border: #333333;
+  --border-strong: #6a6a6a;
+  --text: #ffffff;
+  --text-muted: #bdbdbd;
+  --text-subtle: #a6a6a6;
+  --sidebar-bg: #000000;
+  --sidebar-bg-2: #050505;
+  --sidebar-text: #b0b0b0;
+  --sidebar-active-bg: #1f1f1f;
+  --table-head-bg: #1c1c1c;
+  --table-head-text: #bdbdbd;
+  --topbar-accent: #333333;
+  --neutral: #bdbdbd;
+  --neutral-soft: #1a1a1a;
+  --skeleton-highlight: #1a1a1a;
+  --login-hero-start: #000000;
+}
+
+/* Na impressão os temas escuros voltam aos valores claros de app.css. */
+@media print {
+  :root[data-palette][data-theme="dark"] {
+    --bg: #ffffff;
+    --surface: #ffffff;
+    --text: #121c16;
+    --text-muted: #47534b;
+    --text-subtle: #535f57;
+    --border: #c4cdc6;
+    --table-head-bg: #174d32;
+    --table-head-text: #ffffff;
+  }
+}

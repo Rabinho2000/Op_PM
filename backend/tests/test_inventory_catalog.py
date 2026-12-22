@@ -1,9 +1,24 @@
 """Fluxo do catálogo de inventário — testes verticais escritos antes do código."""
 from __future__ import annotations
 
+import uuid
+from decimal import Decimal
+
+import pytest
+
+from app.models.document import Document
 from app.models.identity import User
-from app.models.inventory import InventoryItem
+from app.models.inventory import (
+    InventoryCatalogHistory,
+    InventoryItem,
+    InventoryMovement,
+    MaterialRequest,
+    MaterialRequestItem,
+    ProjectMaterialRequirement,
+)
+from app.models.project import Project
 from app.models.supplier import Supplier
+from app.services.inventory_catalog import InventoryItemHasHistoryError, delete_inventory_item
 
 
 def _headers(email: str = "chefe.sintetico@example.invalid") -> dict[str, str]:
@@ -66,6 +81,152 @@ def test_chefe_can_edit_and_deactivate_item_with_append_only_history(db_session,
     )
     assert history.status_code == 200, history.text
     assert [entry["action"] for entry in history.json()] == ["deactivate", "edit", "create"]
+
+
+def test_chefe_can_delete_unused_item_and_history_keeps_its_identity(api_client):
+    created = api_client.post(
+        "/api/inventory/items",
+        json={"sku": "CAT-DELETE", "name": "Artigo sintético eliminável", "unit": "un"},
+        headers=_headers(),
+    )
+    assert created.status_code == 201, created.text
+    item_id = created.json()["id"]
+
+    deleted = api_client.delete(f"/api/inventory/items/{item_id}", headers=_headers())
+    assert deleted.status_code == 204, deleted.text
+    listed = api_client.get("/api/inventory/items", headers=_headers())
+    assert all(item["id"] != item_id for item in listed.json())
+    history = api_client.get(f"/api/inventory/catalog-history?entity_id={item_id}", headers=_headers())
+    assert history.status_code == 200, history.text
+    removed = next(entry for entry in history.json() if entry["action"] == "delete")
+    assert removed["changes"] == {"name": "Artigo sintético eliminável", "sku": "CAT-DELETE"}
+
+
+def test_delete_with_movement_and_derived_stock_returns_409_and_keeps_item(api_client):
+    created = api_client.post(
+        "/api/inventory/items",
+        json={"sku": "CAT-USED-MOVEMENT", "name": "Artigo sintético com movimento", "unit": "un"},
+        headers=_headers(),
+    )
+    assert created.status_code == 201, created.text
+    item_id = created.json()["id"]
+    movement = api_client.post(
+        "/api/inventory/movements",
+        json={"item_id": item_id, "movement_type": "entrada", "quantity": "2"},
+        headers=_headers(),
+    )
+    assert movement.status_code == 201, movement.text
+
+    deleted = api_client.delete(f"/api/inventory/items/{item_id}", headers=_headers())
+    assert deleted.status_code == 409
+    assert deleted.json()["detail"] == "Este artigo já tem histórico; desativa-o em vez de o apagar."
+    listed = api_client.get("/api/inventory/items", headers=_headers())
+    assert any(item["id"] == item_id for item in listed.json())
+
+
+def test_delete_with_material_request_line_returns_409(db_session, api_client):
+    created = api_client.post(
+        "/api/inventory/items",
+        json={"sku": "CAT-USED-REQUEST", "name": "Artigo sintético num pedido", "unit": "un"},
+        headers=_headers(),
+    )
+    assert created.status_code == 201, created.text
+    project = db_session.query(Project).first()
+    request = MaterialRequest(project_id=project.id)
+    db_session.add(request)
+    db_session.flush()
+    db_session.add(MaterialRequestItem(request_id=request.id, item_id=created.json()["id"], quantity="1"))
+    db_session.commit()
+
+    deleted = api_client.delete(f"/api/inventory/items/{created.json()['id']}", headers=_headers())
+    assert deleted.status_code == 409
+    assert deleted.json()["detail"] == "Este artigo já tem histórico; desativa-o em vez de o apagar."
+
+
+def test_delete_with_project_material_requirement_returns_409(db_session, api_client):
+    created = api_client.post(
+        "/api/inventory/items",
+        json={"sku": "CAT-USED-REQUIREMENT", "name": "Artigo sintético requerido", "unit": "un"},
+        headers=_headers(),
+    )
+    assert created.status_code == 201, created.text
+    project = db_session.query(Project).first()
+    db_session.add(
+        ProjectMaterialRequirement(
+            project_id=project.id,
+            item_id=uuid.UUID(created.json()["id"]),
+            quantity_required="1",
+        )
+    )
+    db_session.commit()
+
+    deleted = api_client.delete(f"/api/inventory/items/{created.json()['id']}", headers=_headers())
+    assert deleted.status_code == 409
+    assert deleted.json()["detail"] == "Este artigo já tem histórico; desativa-o em vez de o apagar."
+
+
+def test_delete_with_catalog_document_reference_returns_409(db_session, api_client):
+    created = api_client.post(
+        "/api/inventory/items",
+        json={"sku": "CAT-USED-DOCUMENT", "name": "Artigo sintético documentado", "unit": "un"},
+        headers=_headers(),
+    )
+    assert created.status_code == 201, created.text
+    db_session.add(
+        Document(
+            title="Documento sintético",
+            category="material",
+            material_item_id=uuid.UUID(created.json()["id"]),
+        )
+    )
+    db_session.commit()
+
+    deleted = api_client.delete(f"/api/inventory/items/{created.json()['id']}", headers=_headers())
+    assert deleted.status_code == 409
+    assert deleted.json()["detail"] == "Este artigo já tem histórico; desativa-o em vez de o apagar."
+
+
+def test_delete_item_requires_the_existing_catalog_permission(api_client):
+    created = api_client.post(
+        "/api/inventory/items",
+        json={"sku": "CAT-DELETE-DENIED", "name": "Artigo sintético protegido", "unit": "un"},
+        headers=_headers(),
+    )
+    assert created.status_code == 201, created.text
+
+    denied = api_client.delete(
+        f"/api/inventory/items/{created.json()['id']}",
+        headers=_headers("comercial.sintetico@example.invalid"),
+    )
+    assert denied.status_code == 403
+
+
+def test_delete_service_commits_and_audits_an_unused_item(db_session):
+    item = InventoryItem(sku="CAT-SERVICE-DELETE", name="Artigo sintético de serviço", unit="un")
+    db_session.add(item)
+    db_session.commit()
+    db_session.refresh(item)
+    item_id = item.id
+
+    photo_name, document_names = delete_inventory_item(db_session, item=item, actor_person_id=None)
+
+    assert photo_name is None
+    assert document_names == []
+    assert db_session.get(InventoryItem, item_id) is None
+    history = db_session.query(InventoryCatalogHistory).filter_by(entity_id=item_id, action="delete").one()
+    assert '"sku": "CAT-SERVICE-DELETE"' in history.changes_json
+
+
+def test_delete_service_blocks_a_movement_before_deleting(db_session):
+    item = InventoryItem(sku="CAT-SERVICE-USED", name="Artigo sintético com histórico", unit="un")
+    db_session.add(item)
+    db_session.flush()
+    db_session.add(InventoryMovement(item_id=item.id, movement_type="entrada", quantity=Decimal("1")))
+    db_session.commit()
+
+    with pytest.raises(InventoryItemHasHistoryError, match="Este artigo já tem histórico"):
+        delete_inventory_item(db_session, item=item, actor_person_id=None)
+    assert db_session.get(InventoryItem, item.id) is not None
 
 
 def test_catalog_patch_rejects_malformed_field_types(api_client):
@@ -341,7 +502,18 @@ def test_inventory_categories_are_canonical_and_null_is_allowed(api_client):
         "Consumíveis",
         "Outros",
     ]
-    assert categories.json() == expected
+    names = categories.json()
+    assert names[: len(expected)] == expected
+    # Com a base criada pelas migrações (CI) aparecem também as categorias dos
+    # grupos de material a enviar para obra (migração e6b8c0d2f4a7).
+    assert set(names[len(expected):]) <= {
+        "Lastro",
+        "Quadros de backup (Gateway)",
+        "Carregadores VE",
+        "Quadros FV",
+        "Contadores de produção",
+        "Linha de vida",
+    }
 
     created = api_client.post(
         "/api/inventory/items",

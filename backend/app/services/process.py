@@ -39,8 +39,15 @@ from app.schemas.process import (
     ProcessSubtaskRead,
     ProcessSummary,
 )
-from app.security.permissions import AuthContext, PermissionDenied, can_update_process_stage
+from app.security.permissions import (
+    AuthContext,
+    PermissionDenied,
+    can_edit_list_checkpoints,
+    can_update_process,
+    can_update_process_stage,
+)
 from app.services.installers import business_day
+from app.services.process_checkpoints import resolve_checkpoints
 from app.services.process_alerts import notify_stage_completed_if_transitioned, stage_completion_snapshot
 from app.security.perm import Perm
 
@@ -300,9 +307,15 @@ def progress_percent_by_project(db: Session, project_ids: list[uuid.UUID]) -> di
 
 
 def _set_subtask_done_without_commit(
-    db: Session, *, project: Project, subtask: WorkflowSubtask, done: bool, ctx: AuthContext
+    db: Session,
+    *,
+    project: Project,
+    subtask: WorkflowSubtask,
+    done: bool,
+    ctx: AuthContext,
+    checkpoint_override: bool = False,
 ) -> bool:
-    if not can_update_process_stage(ctx, project, subtask.stage):
+    if not checkpoint_override and not can_update_process_stage(ctx, project, subtask.stage):
         raise PermissionDenied(Perm.WORKFLOW_UPDATE_PROGRESS)
     progress = (
         db.query(ProjectSubtaskProgress)
@@ -360,12 +373,32 @@ def set_stage_subtasks_done(
     if stage is None:
         raise ProcessError("Etapa não encontrada.")
     subtasks = db.query(WorkflowSubtask).filter(WorkflowSubtask.stage_id == stage.id).order_by(WorkflowSubtask.sort_order).all()
-    if any(not can_update_process_stage(ctx, project, subtask.stage) for subtask in subtasks):
+    regular_scope = can_update_process(ctx, project) and all(
+        can_update_process_stage(ctx, project, subtask.stage) for subtask in subtasks
+    )
+    checkpoint_stage_ids = {
+        checkpoint.stage.id
+        for checkpoint in resolve_checkpoints(db)
+        if checkpoint.stage is not None
+    }
+    list_scope = (
+        can_edit_list_checkpoints(ctx, project)
+        and not can_update_process(ctx, project)
+        and stage.id in checkpoint_stage_ids
+    )
+    if not regular_scope and not list_scope:
         raise PermissionDenied(Perm.WORKFLOW_UPDATE_PROGRESS)
     was_complete = stage_completion_snapshot(db, project.id, stage.id)
     try:
         for subtask in subtasks:
-            _set_subtask_done_without_commit(db, project=project, subtask=subtask, done=done, ctx=ctx)
+            _set_subtask_done_without_commit(
+                db,
+                project=project,
+                subtask=subtask,
+                done=done,
+                ctx=ctx,
+                checkpoint_override=list_scope,
+            )
         notify_stage_completed_if_transitioned(
             db, project=project, stage=stage, was_complete=was_complete, actor=ctx
         )

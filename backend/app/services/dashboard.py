@@ -44,6 +44,7 @@ from app.security.permissions import AuthContext, can_approve_absence
 from app.services.absences import visible_absences_query
 from app.services.projects import compute_project_task_summary, visible_projects_query
 from app.services.tasks import visible_tasks_query
+from app.services.vacation_balances import holiday_dates, working_days
 from app.utils.timezones import LISBON_TZ, today_lisbon, week_range_lisbon
 from app.security.perm import Perm
 
@@ -122,13 +123,50 @@ def _work_project_mini(project: Project, next_task: Task | None) -> DashboardWor
     return DashboardWorkProject(
         id=project.id,
         name=project.name,
+        power_kwp=project.power_kwp,
         expected_start_date=project.work_start_date or project.start_date,
+        expected_end_date=project.work_end_date,
         pm_display_name=project.pm.display_name if project.pm else None,
         installer_display_name=", ".join(installer_names) or None,
         team_display_name=", ".join(team_names) or None,
         next_task_title=next_task.title if next_task else None,
         next_task_due_date=next_task.due_date if next_task else None,
     )
+
+
+# Prazo da obra em dias úteis (sem fins de semana nem feriados ativos):
+# verde antes do previsto, amarelo do dia previsto até 2 dias a mais,
+# vermelho a partir de 3 dias acima do previsto.
+SCHEDULE_ATTENTION_MAX_OVER = 2
+
+
+def schedule_status(elapsed: int, planned: int) -> str:
+    over = elapsed - planned
+    if over < 0:
+        return "on_track"
+    if over <= SCHEDULE_ATTENTION_MAX_OVER:
+        return "attention"
+    return "late"
+
+
+def _fill_work_schedule(
+    entries: list[DashboardWorkProject], today: dt.date, *, construction_ids: set[uuid.UUID], db: Session
+) -> None:
+    dated = [entry for entry in entries if entry.expected_start_date is not None]
+    if not dated:
+        return
+    first = min(entry.expected_start_date for entry in dated)
+    last = max([today, *(entry.expected_end_date for entry in dated if entry.expected_end_date is not None)])
+    holidays = holiday_dates(db, first, last)
+    for entry in dated:
+        start = entry.expected_start_date
+        end = entry.expected_end_date
+        if end is not None and end >= start:
+            entry.work_days_planned = working_days(start, end, holidays)
+        if entry.id in construction_ids:
+            entry.work_days_elapsed = working_days(start, today, holidays) if start <= today else 0
+            if entry.work_days_planned is not None:
+                entry.schedule_status = schedule_status(entry.work_days_elapsed, entry.work_days_planned)
 
 
 def compute_dashboard_works(db: Session, ctx: AuthContext) -> DashboardWorks:
@@ -174,6 +212,9 @@ def compute_dashboard_works(db: Session, ctx: AuthContext) -> DashboardWorks:
         )
 
     entries = {project.id: _work_project_mini(project, next_task_for(project)) for project in projects}
+    _fill_work_schedule([entry for entry in entries.values()], today_lisbon(), construction_ids={
+        project.id for project in projects if project.lifecycle_status == "construcao"
+    }, db=db)
     construction = [entries[project.id] for project in projects if project.lifecycle_status == "construcao"]
     construction.sort(key=lambda project: (project.name.casefold(), str(project.id)))
     preparation = [entries[project.id] for project in projects if project.lifecycle_status == "preparacao"]

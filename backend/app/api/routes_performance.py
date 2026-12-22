@@ -13,6 +13,8 @@ from app.db import get_db
 from app.models.people import Person
 from app.models.performance import GoalPeriod
 from app.schemas.performance import (
+    CumulativeBuiltPoint,
+    CumulativeBuiltRead,
     GoalPeriodCreate,
     GoalPeriodRead,
     GoalPeriodUpdate,
@@ -25,6 +27,8 @@ from app.schemas.performance import (
 )
 from app.security.permissions import AuthContext
 from app.services.performance import (
+    cumulative_built_by_day,
+    completed_without_date,
     PerformanceError,
     completed_tasks_by_week,
     compute_goal_progress,
@@ -101,6 +105,37 @@ def _goal_to_read(db: Session, goal: GoalPeriod) -> GoalPeriodRead:
     return data
 
 
+@router.get("/kwp-cumulative", response_model=CumulativeBuiltRead)
+def kwp_cumulative_endpoint(
+    year: int | None = Query(default=None, ge=2000, le=2100),
+    db: Session = Depends(get_db),
+    ctx: AuthContext = Depends(require_performance_view),
+) -> CumulativeBuiltRead:
+    """kWp construído acumulado no ano, dia a dia, e a meta anual de kWp."""
+    effective_year = year or dt.date.today().year
+    points = cumulative_built_by_day(db, year=effective_year)
+    def yearly_goal(metrics: tuple[str, ...]) -> GoalPeriod | None:
+        return (
+            db.query(GoalPeriod)
+            .filter(
+                GoalPeriod.period_type == "year",
+                GoalPeriod.year == effective_year,
+                GoalPeriod.scope == "company",
+                GoalPeriod.metric.in_(metrics),
+            )
+            .first()
+        )
+
+    kwp_goal = yearly_goal(("kwp", "power_installed"))
+    installations_goal = yearly_goal(("installations", "projects_completed"))
+    return CumulativeBuiltRead(
+        year=effective_year,
+        points=[CumulativeBuiltPoint(**p.__dict__) for p in points],
+        target_kwp=kwp_goal.target_value if kwp_goal else None,
+        target_installations=installations_goal.target_value if installations_goal else None,
+    )
+
+
 @router.get("/summary", response_model=PerformanceSummary)
 def performance_summary_endpoint(
     year: int | None = Query(default=None),
@@ -125,6 +160,7 @@ def performance_summary_endpoint(
     )
     portfolio = compute_portfolio_breakdown(db, ctx)
     yearly = installations_and_kwp_by_year(db, ctx)
+    without_date_count, without_date_kwp = completed_without_date(db, pm_person_id=pm_person_id)
 
     return PerformanceSummary(
         goals=[_goal_to_read(db, g) for g in goals],
@@ -139,6 +175,8 @@ def performance_summary_endpoint(
             pending_certification_count=portfolio.pending_certification_count,
         ),
         yearly=[YearlyIndicator(year=y, installations=v["installations"], kwp=v["kwp"]) for y, v in yearly.items()],
+        completed_without_date=without_date_count,
+        completed_without_date_kwp=without_date_kwp,
     )
 
 

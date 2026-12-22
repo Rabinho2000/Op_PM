@@ -13,7 +13,8 @@ from sqlalchemy.orm import Session
 
 from app.db import get_db
 from app.models.people import Person
-from app.models.project import Project, ProjectHistory, ProjectTeamAssignment
+from app.models.project import Project, ProjectExternalId, ProjectHistory, ProjectTeamAssignment
+from app.models.project_data import ProjectLicensingData
 from app.schemas.installers import (
     TeamAssignmentCreate,
     TeamAssignmentRead,
@@ -40,21 +41,31 @@ from app.security.permissions import (
     can_edit_project,
     can_view_project,
     can_view_project_payments,
+    can_view_project_licensing_data,
+    can_edit_project_licensing_data,
     can_plan_project_work,
     can_edit_project_payments,
+    can_edit_list_project_payments,
+    can_update_process,
     is_installer_readonly_scope,
     can_edit_project_credentials,
     can_reveal_project_credential,
     can_edit_project_sim_cards,
     can_reveal_project_sim_secrets,
     can_edit_project_surplus_contracts,
+    can_edit_list_checkpoints,
+    can_set_project_installer,
+    can_view_list_provisional_certificate,
+    can_edit_list_provisional_certificate,
 )
 from app.security.project_fields import PM_EDITABLE_PROJECT_FIELDS
-from app.services.installers import PlanError, update_work_plan
+from app.services.installers import PlanError, update_project_installer_from_list, update_work_plan
 from app.services.process import progress_percent_by_project
 from app.services.project_lifecycle import LIFECYCLE_FLOW, LIFECYCLE_STATUS_CODES, LIFECYCLE_STATUSES
-from app.services.project_payments import payment_summaries_by_project
+from app.services.process_checkpoints import checkpoint_states_by_project
+from app.services.project_payments import PaymentSummary, empty_payment_summary, payment_summaries_by_project
 from app.services.projects import (
+    DuplicateClickupTaskId,
     DuplicateProjectName,
     change_lifecycle_status,
     check_project_name,
@@ -65,7 +76,6 @@ from app.services.projects import (
     get_project_channel_project,
     get_visible_project,
     list_projects_channel,
-    list_projects,
     restore_project,
     visible_projects_query,
 )
@@ -108,24 +118,41 @@ _deny_create = permission_denied_message("Não tem permissão para criar projeto
 _deny_plan_work = permission_denied_message("Sem permissão para planear a obra deste projeto.")
 
 # Allowlist mínima para um PM fora do âmbito normal do projeto (`project.view_all_pm_status`):
-# identificação, ciclo de vida (o `status` deriva das tarefas: fica no valor por omissão), PM, potência e as flags `can_*`. Tudo o resto do DTO (contactos,
-# morada/coordenadas, notas, cartão M2M, resumos derivados de tarefas, obra/instalador, fotografia,
-# pagamentos) volta ao valor por omissão do schema.
+# identificação, ciclo de vida (o `status` deriva das tarefas: fica no valor por omissão), PM,
+# potência e as flags `can_*`. As caixas, data provisória, instalador principal e pagamentos
+# são acrescentados abaixo apenas com as respetivas permissões estreitas. O restante DTO
+# (contactos, morada/coordenadas, notas, cartão M2M, tarefas, equipa/datas de obra, etc.)
+# volta ao valor por omissão do schema.
 _FOREIGN_PM_READABLE_FIELDS = frozenset({
     "id", "name", "lifecycle_status", "is_active", "created_at", "updated_at",
     "power_kwp", "pm_person_id", "pm_display_name", "has_pm", "editable_fields",
     "can_manage_tasks", "can_view_project_scope", "can_change_status", "can_plan_work",
     "can_edit_project_photo", "can_delete", "can_restore", "can_edit_credentials",
     "can_reveal_credentials", "can_edit_sim_cards", "can_reveal_sim_secrets",
-    "can_edit_surplus_contracts", "can_edit_payments",
+    "can_edit_surplus_contracts", "can_edit_payments", "can_update_process",
 })
 _REQUIRED_FIELD_BLANKS: dict[str, object] = {"notes": "", "work_dates_estimated": False}
 
 
-def _redact_foreign_pm_project(data: ProjectRead) -> None:
+def _redact_foreign_pm_project(data: ProjectRead, ctx: AuthContext) -> None:
     """Redige o DTO (já separado do ORM) do PM que só lê o registo base de projeto alheio."""
+    readable_fields = set(_FOREIGN_PM_READABLE_FIELDS)
+    if ctx.has_permission(Perm.PROJECT_LIST_CHECKPOINTS_EDIT_ALL):
+        readable_fields.update({"process_checkpoints", "can_edit_list_checkpoints"})
+    if ctx.has_permission(Perm.PROJECT_LIST_PROVISIONAL_CERTIFICATE_EDIT_ALL):
+        readable_fields.update({
+            "provisional_certificate_date", "can_view_licensing_data", "can_edit_licensing_data",
+            "can_view_list_provisional_certificate", "can_edit_list_provisional_certificate",
+        })
+    if ctx.has_permission(Perm.PROJECT_INSTALLER_EDIT_ALL_PM):
+        readable_fields.update({"installer_id", "installer_name", "can_set_installer"})
+    if ctx.has_permission(Perm.PAYMENT_EDIT_ALL_PM):
+        readable_fields.update({
+            "payments", "payment_invoices", "payment_milestones", "can_view_list_payments",
+            "can_edit_list_payments",
+        })
     for name, field in ProjectRead.model_fields.items():
-        if name in _FOREIGN_PM_READABLE_FIELDS:
+        if name in readable_fields:
             continue
         value = (
             _REQUIRED_FIELD_BLANKS.get(name)
@@ -137,6 +164,19 @@ def _redact_foreign_pm_project(data: ProjectRead) -> None:
 
 _COMPUTE = object()  # "calcular só para este projeto" (por oposição a `None` = sem catálogo)
 _PAYMENTS_COMPUTE = object()
+_LICENSING_COMPUTE = object()
+
+
+def provisional_certificates(db: Session, project_ids: list[uuid.UUID]) -> dict[uuid.UUID, dt.date | None]:
+    """Data do certificado provisório por projeto (uma query para a lista)."""
+    result: dict[uuid.UUID, dt.date | None] = {}
+    for start in range(0, len(project_ids), 500):
+        chunk = project_ids[start : start + 500]
+        for pid, value in db.query(
+            ProjectLicensingData.project_id, ProjectLicensingData.provisional_certificate_date
+        ).filter(ProjectLicensingData.project_id.in_(chunk)):
+            result[pid] = value
+    return result
 
 
 def _to_read(
@@ -144,14 +184,25 @@ def _to_read(
     project: Project,
     ctx: AuthContext,
     process_percents: dict[uuid.UUID, int] | None | object = _COMPUTE,
-    payment_summaries: dict[uuid.UUID, dict[str, bool]] | None | object = _PAYMENTS_COMPUTE,
+    payment_summaries: dict[uuid.UUID, PaymentSummary] | None | object = _PAYMENTS_COMPUTE,
+    checkpoint_states: dict[uuid.UUID, dict[str, bool | None]] | None = None,
     *,
+    provisional_dates: dict[uuid.UUID, dt.date | None] | object = _LICENSING_COMPUTE,
     include_payments: bool = True,
+    include_clickup_task_id: bool = False,
 ) -> ProjectRead:
     """`process_percents`: percentagem do processo de vários projetos, já calculada (a listagem
     calcula-a uma vez para todos, sem uma query por projeto). Omitido, calcula-se só para este;
     `None` = catálogo do processo ainda não carregado."""
     data = ProjectRead.model_validate(project)
+    if include_clickup_task_id:
+        clickup_link = (
+            db.query(ProjectExternalId.external_id)
+            .filter(ProjectExternalId.project_id == project.id, ProjectExternalId.source_system == "clickup")
+            .order_by(ProjectExternalId.created_at, ProjectExternalId.id)
+            .first()
+        )
+        data.clickup_task_id = clickup_link[0] if clickup_link else None
     data.pm_display_name = project.pm.display_name if project.pm else None
     data.has_pm = project.has_pm
     data.has_email = project.has_email
@@ -189,29 +240,49 @@ def _to_read(
     data.can_reveal_sim_secrets = can_reveal_project_sim_secrets(ctx, project)
     data.can_edit_surplus_contracts = can_edit_project_surplus_contracts(ctx, project)
     data.can_edit_payments = can_edit_project_payments(ctx, project)
-    if include_payments and ctx.has_permission(Perm.PAYMENT_VIEW):
+    data.can_update_process = can_update_process(ctx, project)
+    data.can_edit_list_checkpoints = can_edit_list_checkpoints(ctx, project)
+    data.can_set_installer = can_set_project_installer(ctx, project)
+    data.can_view_list_provisional_certificate = can_view_list_provisional_certificate(ctx, project)
+    data.can_edit_list_provisional_certificate = can_edit_list_provisional_certificate(ctx, project)
+    data.can_view_list_payments = can_view_project_payments(ctx, project)
+    data.can_edit_list_payments = can_edit_list_project_payments(ctx, project)
+    states = checkpoint_states if checkpoint_states is not None else checkpoint_states_by_project(db, [project.id])
+    data.process_checkpoints = states.get(project.id)
+    if include_payments and (
+        ctx.has_permission(Perm.PAYMENT_VIEW) or ctx.has_permission(Perm.PAYMENT_EDIT_ALL_PM)
+    ):
         summaries = (
             payment_summaries_by_project(db, ctx=ctx, projects=[project])
             if payment_summaries is _PAYMENTS_COMPUTE
-            else cast(dict[uuid.UUID, dict[str, bool]] | None, payment_summaries)
+            else cast(dict[uuid.UUID, PaymentSummary] | None, payment_summaries)
         )
-        data.payments = (
-            summaries.get(project.id, {
-                "adjudicacao": False,
-                "entrada_obra": False,
-                "fim_obra": False,
-                "certificado_final": False,
-            })
+        payment_summary = (
+            summaries.get(project.id, empty_payment_summary())
             if summaries is not None and can_view_project_payments(ctx, project)
             else None
         )
+        data.payments = dict(payment_summary.received) if payment_summary else None
+        data.payment_invoices = dict(payment_summary.invoiced) if payment_summary else None
+        data.payment_milestones = list(payment_summary.milestones) if payment_summary else None
     else:
         data.payments = None
+        data.payment_invoices = None
+        data.payment_milestones = None
+    data.can_view_licensing_data = can_view_project_licensing_data(ctx, project)
+    data.can_edit_licensing_data = can_edit_project_licensing_data(ctx, project)
+    if can_view_list_provisional_certificate(ctx, project):
+        dates = (
+            provisional_certificates(db, [project.id])
+            if provisional_dates is _LICENSING_COMPUTE
+            else cast(dict[uuid.UUID, dt.date | None], provisional_dates)
+        )
+        data.provisional_certificate_date = dates.get(project.id)
     data.installer_name = project.installer.name if project.installer else None
     data.installer_team_name = project.installer_team.name if project.installer_team else None
     data.installer_team_leader_name = project.installer_team.leader_name if project.installer_team else None
     if project.deleted_at is None and not data.can_view_project_scope:
-        _redact_foreign_pm_project(data)
+        _redact_foreign_pm_project(data, ctx)
     if is_installer_readonly_scope(ctx):
         # External read model contains business context only; never expose
         # contact, admin/audit, integration, or foreign-person fields.
@@ -231,6 +302,7 @@ def _to_read(
         data.upac_registration = None
         data.m2m_card = None
         data.upac_connection_date_raw = None
+        data.clickup_task_id = None
         data.award_year_raw = None
         data.notes = ""
         data.editable_fields = []
@@ -242,6 +314,7 @@ def _to_read(
         data.can_edit_sim_cards = False
         data.can_reveal_sim_secrets = False
         data.can_edit_surplus_contracts = False
+        data.can_update_process = False
         if project.installer_id not in ctx.active_installer_ids:
             data.installer_id = None
             data.installer_team_id = None
@@ -289,10 +362,12 @@ def list_projects_endpoint(
     percents = progress_percent_by_project(db, [p.id for p in projects])
     payments = (
         payment_summaries_by_project(db, ctx=ctx, projects=projects)
-        if ctx.has_permission(Perm.PAYMENT_VIEW)
+        if ctx.has_permission(Perm.PAYMENT_VIEW) or ctx.has_permission(Perm.PAYMENT_EDIT_ALL_PM)
         else None
     )
-    result = [_to_read(db, p, ctx, percents, payments) for p in projects]
+    checkpoints = checkpoint_states_by_project(db, [p.id for p in projects])
+    provisional = provisional_certificates(db, [p.id for p in projects])
+    result = [_to_read(db, p, ctx, percents, payments, checkpoints, provisional_dates=provisional) for p in projects]
     # Estado derivado da checklist e dos estados finais do ciclo de vida
     # (compute_project_task_summary), por isso o filtro aplica-se depois do
     # cálculo — nunca uma segunda regra.
@@ -391,6 +466,23 @@ def list_deleted_projects_endpoint(
     return [_to_read(db, project, ctx, include_payments=False) for project in projects]
 
 
+@router.get("/by-external/clickup/{task_id}", response_model=ProjectRead)
+def get_project_by_clickup_task_id_endpoint(
+    task_id: str,
+    db: Session = Depends(get_db),
+    ctx: AuthContext = Depends(get_auth_context),
+) -> ProjectRead:
+    project = (
+        visible_projects_query(db, ctx)
+        .join(ProjectExternalId, ProjectExternalId.project_id == Project.id)
+        .filter(ProjectExternalId.source_system == "clickup", ProjectExternalId.external_id == task_id)
+        .one_or_none()
+    )
+    if project is None:
+        raise HTTPException(status_code=404, detail="Projeto não encontrado ou sem permissão para o ver.")
+    return _to_read(db, project, ctx, include_clickup_task_id=True)
+
+
 @router.get("/{project_id}", response_model=ProjectRead)
 def get_project_endpoint(
     project_id: uuid.UUID,
@@ -400,7 +492,7 @@ def get_project_endpoint(
     project = get_project_channel_project(db, ctx, project_id)
     if project is None:
         raise HTTPException(status_code=404, detail="Projeto não encontrado ou sem permissão para o ver.")
-    return _to_read(db, project, ctx)
+    return _to_read(db, project, ctx, include_clickup_task_id=True)
 
 
 @router.patch(
@@ -421,8 +513,11 @@ def update_project_endpoint(
     project = db.query(Project).filter(Project.id == project_id, Project.deleted_at.is_(None)).one_or_none()
     if project is None:
         raise HTTPException(status_code=404, detail="Projeto não encontrado.")
-    updated = update_project_service(db, project=project, changes=body, ctx=ctx)
-    return _to_read(db, updated, ctx)
+    try:
+        updated = update_project_service(db, project=project, changes=body, ctx=ctx)
+    except DuplicateClickupTaskId as exc:
+        raise HTTPException(status_code=409, detail=str(exc)) from exc
+    return _to_read(db, updated, ctx, include_clickup_task_id=True)
 
 
 @router.delete(
@@ -504,9 +599,36 @@ def update_work_plan_endpoint(
     """Instalador, equipa e datas da obra (D-071). 404 fora do âmbito, 403 sem
     `project.plan_work`, 422 quando uma regra não se cumpre."""
     _require_installer_mutation_scope(ctx)
-    project = visible_project_or_404(db, ctx, project_id)
+    project = get_visible_project(db, ctx, project_id)
+    narrow_installer = False
+    if project is None and ctx.has_permission(Perm.PROJECT_INSTALLER_EDIT_ALL_PM):
+        project = (
+            db.query(Project)
+            .filter(Project.id == project_id)
+            .one_or_none()
+        )
+    if project is None:
+        raise HTTPException(status_code=404, detail="Projeto não encontrado ou sem permissão para o ver.")
+    if project.deleted_at is not None:
+        raise HTTPException(status_code=404, detail="Projeto não encontrado ou sem permissão para o ver.")
+    narrow_installer = (
+        not can_plan_project_work(ctx, project)
+        and can_set_project_installer(ctx, project)
+    )
+    changes = body.model_dump(exclude_unset=True)
+    if narrow_installer and (
+        "installer_id" not in changes
+        or not set(changes).issubset({"installer_id", "installer_team_id"})
+        or ("installer_team_id" in changes and changes["installer_team_id"] is not None)
+    ):
+        raise HTTPException(status_code=403, detail="Só pode alterar o instalador deste projeto na lista.")
     try:
-        updated = update_work_plan(db, project=project, changes=body.model_dump(exclude_unset=True), ctx=ctx)
+        if narrow_installer:
+            updated = update_project_installer_from_list(
+                db, project=project, installer_id=changes["installer_id"], ctx=ctx
+            )
+        else:
+            updated = update_work_plan(db, project=project, changes=changes, ctx=ctx)
     except PlanError as exc:
         raise HTTPException(status_code=422, detail=str(exc))
     return _to_read(db, updated, ctx)
@@ -566,13 +688,19 @@ def create_team_assignment_endpoint(
 ) -> TeamAssignmentRead:
     _require_installer_mutation_scope(ctx)
     project = visible_project_or_404(db, ctx, project_id)
+    start_date = body.start_date or project.work_start_date
+    end_date = body.end_date or project.work_end_date
+    if start_date is None or end_date is None:
+        raise HTTPException(
+            status_code=400, detail="Defina primeiro as datas da obra no plano de obra («Editar plano»)."
+        )
     try:
         result = create_project_assignment(
             db,
             project=project,
             team_id=body.team_id,
-            start_date=body.start_date,
-            end_date=body.end_date,
+            start_date=start_date,
+            end_date=end_date,
             note=body.note,
             ctx=ctx,
         )
@@ -603,8 +731,12 @@ def update_team_assignment_endpoint(
     if assignment is None:
         raise HTTPException(status_code=404, detail="Afectação não encontrada.")
     try:
+        changes = body.model_dump(exclude_unset=True)
+        sync_window = bool(changes.pop("sync_project_window", False))
+        if not changes:
+            raise AssignmentError("Indique pelo menos um campo a alterar.")
         result = update_project_assignment(
-            db, project=project, assignment=assignment, changes=body.model_dump(exclude_unset=True), ctx=ctx
+            db, project=project, assignment=assignment, changes=changes, ctx=ctx, sync_project_window=sync_window
         )
     except AssignmentError as exc:
         raise HTTPException(status_code=400, detail=str(exc))
@@ -664,7 +796,9 @@ def get_project_history_endpoint(
     )
     result: list[ProjectHistoryRead] = []
     for entry in entries:
-        if entry.field_name.startswith("payment.") and not ctx.has_permission(Perm.PAYMENT_VIEW):
+        if entry.field_name.startswith("payment.") and not can_view_project_payments(ctx, project):
+            continue
+        if entry.field_name.startswith("cost.") and not ctx.has_permission(Perm.COST_VIEW):
             continue
         data = ProjectHistoryRead.model_validate(entry)
         if entry.changed_by_person_id:

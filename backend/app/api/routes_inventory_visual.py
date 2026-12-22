@@ -15,7 +15,7 @@ from sqlalchemy.orm import Session
 from app.config import Settings, get_settings
 from app.db import get_db
 from app.models.inventory import (
-    INVENTORY_CATEGORIES,
+    InventoryCategory,
     InventoryCategoryImage,
     InventoryItem,
     InventoryItemDocument,
@@ -26,10 +26,26 @@ from app.schemas.inventory import (
     InventoryCategoryUnitStockRead,
     InventoryItemDocumentRead,
 )
-from app.schemas.inventory_catalog import normalize_inventory_category
+from app.schemas.inventory_catalog import (
+    InventoryCategoryError,
+    inventory_category_key_for_read,
+    inventory_category_slug,
+    normalize_inventory_category_for_read,
+)
 from app.security.permissions import AuthContext
 from app.services.file_storage import detect_image_type, safe_stored_file_path, write_private_file
 from app.services.inventory import item_balance
+from app.services.inventory_categories import (
+    inventory_category_metadata,
+    inventory_category_paths,
+    list_inventory_category_names,
+    resolve_category_name,
+)
+from app.services.inventory_catalog import (
+    CatalogError,
+    InventoryItemHasHistoryError,
+    delete_inventory_item,
+)
 from app.api.deps import require_inventory_catalog, require_inventory_view
 
 router = APIRouter(prefix="/api/inventory", tags=["inventory-visual"])
@@ -102,31 +118,57 @@ def _remove_media(settings: Settings, folder: str, stored_name: str | None) -> N
     _unlink_media(_media_path(settings, folder, stored_name))
 
 
-def _canonical_category(value: str) -> str:
+def _canonical_category(value: str, db: Session) -> str:
+    """Nome canónico de uma categoria existente (422 se inválida ou inexistente)."""
     try:
-        category = normalize_inventory_category(value)
-    except ValueError as exc:
+        return resolve_category_name(db, value)
+    except InventoryCategoryError as exc:
         raise HTTPException(status_code=422, detail=str(exc)) from exc
-    if category is None:
-        raise HTTPException(status_code=422, detail="Categoria inválida.")
-    return category
+
+
+def _category_images_for_name(
+    images: list[InventoryCategoryImage], category: str
+) -> list[InventoryCategoryImage]:
+    key = inventory_category_key_for_read(category)
+    return [image for image in images if inventory_category_key_for_read(image.category) == key]
+
+
+def _preferred_category_image(
+    images: list[InventoryCategoryImage], category: str
+) -> InventoryCategoryImage | None:
+    """Imagem da categoria; se houver variantes legadas do nome, prefere a exata e a mais recente."""
+    matching = _category_images_for_name(images, category)
+    exact = next((image for image in matching if image.category == category), None)
+    if exact is not None:
+        return exact
+    return max(matching, key=lambda image: (image.updated_at, image.category), default=None)
 
 
 def _category_details(db: Session) -> list[InventoryCategoryImageRead]:
-    rows = {
-        image.category: image
-        for image in db.query(InventoryCategoryImage).filter(
-            InventoryCategoryImage.category.in_(INVENTORY_CATEGORIES)
-        ).all()
+    images = db.query(InventoryCategoryImage).all()
+    categories = list_inventory_category_names(db)
+    metadata = inventory_category_metadata(db, categories)
+    catalog_keys = {
+        inventory_category_key_for_read(name)
+        for (name,) in db.query(InventoryCategory.name).all()
     }
-    return [
-        InventoryCategoryImageRead(
-            name=category,
-            has_custom_image=category in rows,
-            image_version=rows[category].updated_at.isoformat() if category in rows else None,
+    details = []
+    for category in categories:
+        image = _preferred_category_image(images, category)
+        parent_name, path = metadata.get(inventory_category_key_for_read(category), (None, [category]))
+        details.append(
+            InventoryCategoryImageRead(
+                name=category,
+                category_key=inventory_category_key_for_read(category),
+                slug=inventory_category_slug(category),
+                has_custom_image=image is not None,
+                image_version=image.updated_at.isoformat() if image is not None else None,
+                parent_name=parent_name,
+                path=path,
+                is_catalog=inventory_category_key_for_read(category) in catalog_keys,
+            )
         )
-        for category in INVENTORY_CATEGORIES
-    ]
+    return details
 
 
 @router.get("/categories/details", response_model=list[InventoryCategoryImageRead])
@@ -144,16 +186,17 @@ async def upload_inventory_category_image(
     ctx: AuthContext = Depends(require_inventory_catalog),
     settings: Settings = Depends(get_settings),
 ) -> dict[str, str | bool]:
-    canonical = _canonical_category(category)
+    canonical = _canonical_category(category, db)
     content = await file.read(MAX_ITEM_PHOTO_BYTES + 1)
     content_type, extension = _upload_image(content, limit=MAX_ITEM_PHOTO_BYTES, label="A imagem")
     new_name = _stored_name(extension)
     new_path = _write_media(settings, "category_images", new_name, content)
-    old_name: str | None = None
+    old_names: list[str] = []
     updated_at = dt.datetime.now(dt.timezone.utc)
     try:
-        image = db.get(InventoryCategoryImage, canonical)
-        old_name = image.stored_name if image is not None else None
+        images = _category_images_for_name(db.query(InventoryCategoryImage).all(), canonical)
+        image = _preferred_category_image(images, canonical)
+        old_names = [existing.stored_name for existing in images]
         if image is None:
             image = InventoryCategoryImage(
                 category=canonical,
@@ -164,13 +207,19 @@ async def upload_inventory_category_image(
             )
             db.add(image)
         else:
+            image.category = canonical
             image.stored_name = new_name
             image.content_type = content_type
             image.updated_by_person_id = ctx.person_id
             image.updated_at = updated_at
+        for duplicate in images:
+            if duplicate is not image:
+                db.delete(duplicate)
         db.flush()
         result = {
             "name": canonical,
+            "category_key": inventory_category_key_for_read(canonical),
+            "slug": inventory_category_slug(canonical),
             "has_custom_image": True,
             "image_version": updated_at.isoformat(),
             "content_type": content_type,
@@ -180,7 +229,9 @@ async def upload_inventory_category_image(
         db.rollback()
         _unlink_media(new_path)
         raise
-    _remove_media(settings, "category_images", old_name)
+    for old_name in old_names:
+        if old_name != new_name:
+            _remove_media(settings, "category_images", old_name)
     return result
 
 
@@ -191,8 +242,8 @@ def get_inventory_category_image(
     ctx: AuthContext = Depends(require_inventory_view),
     settings: Settings = Depends(get_settings),
 ) -> Response:
-    canonical = _canonical_category(category)
-    image = db.get(InventoryCategoryImage, canonical)
+    canonical = _canonical_category(category, db)
+    image = _preferred_category_image(db.query(InventoryCategoryImage).all(), canonical)
     if image is None:
         raise HTTPException(status_code=404, detail="Imagem personalizada da categoria não encontrada.")
     content = _read_media(
@@ -213,14 +264,16 @@ def delete_inventory_category_image(
     ctx: AuthContext = Depends(require_inventory_catalog),
     settings: Settings = Depends(get_settings),
 ) -> Response:
-    canonical = _canonical_category(category)
-    image = db.get(InventoryCategoryImage, canonical)
-    if image is None:
+    canonical = _canonical_category(category, db)
+    images = _category_images_for_name(db.query(InventoryCategoryImage).all(), canonical)
+    if not images:
         raise HTTPException(status_code=404, detail="Imagem personalizada da categoria não encontrada.")
-    old_name = image.stored_name
-    db.delete(image)
+    old_names = [image.stored_name for image in images]
+    for image in images:
+        db.delete(image)
     db.commit()
-    _remove_media(settings, "category_images", old_name)
+    for old_name in old_names:
+        _remove_media(settings, "category_images", old_name)
     return Response(status_code=204)
 
 
@@ -230,23 +283,29 @@ def inventory_category_summary(
     db: Session = Depends(get_db),
     ctx: AuthContext = Depends(require_inventory_view),
 ) -> list[InventoryCategorySummaryRead]:
-    totals = {category: _InventoryCategoryTotals() for category in INVENTORY_CATEGORIES}
+    categories = list_inventory_category_names(db)
+    canonical_by_key = {inventory_category_key_for_read(name): name for name in categories}
+    totals = {category: _InventoryCategoryTotals() for category in categories}
     items = db.query(InventoryItem).filter(InventoryItem.is_active.is_(True)).all()
+    category_paths = inventory_category_paths(
+        db, [value for item in items if (value := normalize_inventory_category_for_read(item.category))]
+    )
     for item in items:
-        try:
-            category = normalize_inventory_category(item.category)
-        except ValueError:
-            continue
-        if category is None:
+        value = normalize_inventory_category_for_read(item.category)
+        if value is None:
             continue
         balance = item_balance(db, item, owner)
-        aggregate = totals[category]
-        aggregate.item_count += 1
-        aggregate.stock_by_unit[item.unit] = (
-            aggregate.stock_by_unit.get(item.unit, Decimal("0.000")) + balance.physical_stock
-        )
-        if balance.physical_stock < item.min_stock:
-            aggregate.low_stock_count += 1
+        for path_name in category_paths.get(inventory_category_key_for_read(value), [value]):
+            category = canonical_by_key.get(inventory_category_key_for_read(path_name))
+            if category is None:
+                continue
+            aggregate = totals[category]
+            aggregate.item_count += 1
+            aggregate.stock_by_unit[item.unit] = (
+                aggregate.stock_by_unit.get(item.unit, Decimal("0.000")) + balance.physical_stock
+            )
+            if balance.physical_stock < item.min_stock:
+                aggregate.low_stock_count += 1
     return [
         InventoryCategorySummaryRead(
             category=category,
@@ -258,7 +317,7 @@ def inventory_category_summary(
             ],
             low_stock_count=totals[category].low_stock_count,
         )
-        for category in INVENTORY_CATEGORIES
+        for category in categories
     ]
 
 
@@ -324,6 +383,31 @@ def delete_inventory_item_photo(
     item.photo_content_type = None
     db.commit()
     _remove_media(settings, "item_photos", old_name)
+    return Response(status_code=204)
+
+
+@router.delete("/items/{item_id}", status_code=204)
+def delete_inventory_item_endpoint(
+    item_id: uuid.UUID,
+    db: Session = Depends(get_db),
+    ctx: AuthContext = Depends(require_inventory_catalog),
+    settings: Settings = Depends(get_settings),
+) -> Response:
+    item = _get_item_or_404(db, item_id)
+    try:
+        photo_name, document_names = delete_inventory_item(
+            db, item=item, actor_person_id=ctx.person_id
+        )
+    except InventoryItemHasHistoryError as exc:
+        raise HTTPException(status_code=409, detail=str(exc)) from exc
+    except CatalogError as exc:
+        raise HTTPException(status_code=404, detail=str(exc)) from exc
+
+    # A eliminação na BD já ficou confirmada. Limpar os ficheiros depois do
+    # commit evita deixar registos sem ficheiro se a transação falhar.
+    _remove_media(settings, "item_photos", photo_name)
+    for stored_name in document_names:
+        _remove_media(settings, "item_documents", stored_name)
     return Response(status_code=204)
 
 

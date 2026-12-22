@@ -1,0 +1,201 @@
+/* Página Custos (todas as obras). Só tokens do tema. */
+.costs-filters {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-end;
+  gap: 12px;
+  margin-bottom: 16px;
+}
+.costs-filters label {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  font-size: 0.8rem;
+  color: var(--text-muted);
+}
+.costs-filters select,
+.costs-filters input[type="search"] {
+  min-height: 40px;
+  min-width: 150px;
+}
+.costs-filters__search {
+  flex: 1 1 220px;
+}
+.costs-filters__search input {
+  width: 100%;
+}
+.costs-filters label.costs-filters__check {
+  flex-direction: row;
+  align-items: center;
+  min-height: 40px;
+  color: var(--text);
+}
+.costs-note {
+  margin: 0 0 16px;
+  font-size: 0.82rem;
+  color: var(--text-muted);
+}
+.costs-note--inset {
+  margin: 8px 16px 12px;
+}
+.costs-grid {
+  display: grid;
+  grid-template-columns: minmax(0, 1.2fr) minmax(0, 1fr);
+  gap: 16px;
+  margin-bottom: 16px;
+  align-items: start;
+}
+@media (max-width: 900px) {
+  .costs-grid {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+
+/* Gráfico de barras: uma série (custo real), sem legenda. */
+.costs-chart {
+  margin: 0;
+}
+.costs-chart__plot {
+  display: flex;
+  align-items: stretch;
+  gap: 2px;
+  height: 200px;
+  border-bottom: 1px solid var(--border);
+}
+.costs-chart__col {
+  position: relative;
+  flex: 1 1 0;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  outline: none;
+}
+.costs-chart__track {
+  flex: 1;
+  display: flex;
+  align-items: flex-end;
+  justify-content: center;
+}
+.costs-chart__bar {
+  width: min(70%, 36px);
+  min-height: 0;
+  background: var(--brand);
+  border-radius: 4px 4px 0 0;
+}
+.costs-chart__col:hover .costs-chart__bar,
+.costs-chart__col:focus-visible .costs-chart__bar {
+  filter: brightness(0.85);
+}
+.costs-chart__col:focus-visible {
+  box-shadow: inset 0 0 0 2px var(--brand);
+  border-radius: 4px;
+}
+.costs-chart__label {
+  position: absolute;
+  top: 100%;
+  left: 0;
+  right: 0;
+  padding-top: 4px;
+  text-align: center;
+  font-size: 0.72rem;
+  color: var(--text-muted);
+  white-space: nowrap;
+}
+.costs-chart__plot + * {
+  margin-top: 0;
+}
+.costs-chart {
+  padding-bottom: 22px;
+}
+.costs-chart__tip {
+  display: none;
+  position: absolute;
+  bottom: calc(100% - 28px);
+  left: 50%;
+  transform: translateX(-50%);
+  z-index: 2;
+  padding: 6px 8px;
+  border-radius: 6px;
+  background: var(--text);
+  color: var(--surface);
+  font-size: 0.75rem;
+  white-space: nowrap;
+  pointer-events: none;
+}
+.costs-chart__col:hover .costs-chart__tip,
+.costs-chart__col:focus-visible .costs-chart__tip {
+  display: block;
+}
+.costs-chart__col:first-child .costs-chart__tip {
+  left: 0;
+  transform: none;
+}
+.costs-chart__col:last-child .costs-chart__tip {
+  left: auto;
+  right: 0;
+  transform: none;
+}
+.costs-chart__empty {
+  margin: 0;
+  color: var(--text-muted);
+}
+
+.costs-table .num {
+  text-align: right;
+  white-space: nowrap;
+  font-variant-numeric: tabular-nums;
+}
+.costs-table tbody th,
+.costs-table tfoot th {
+  background: transparent;
+  text-align: left;
+  font-weight: 600;
+  text-transform: none;
+  letter-spacing: normal;
+  color: var(--text);
+}
+.costs-table tfoot th,
+.costs-table tfoot td {
+  font-weight: 700;
+  border-top: 2px solid var(--border);
+}
+.costs-table__sub {
+  display: block;
+  font-size: 0.76rem;
+  font-weight: 400;
+  color: var(--text-muted);
+}
+.costs-sort {
+  appearance: none;
+  border: 0;
+  background: none;
+  padding: 0;
+  font: inherit;
+  color: inherit;
+  text-transform: inherit;
+  letter-spacing: inherit;
+  cursor: pointer;
+}
+.costs-table--projects th:first-child {
+  min-width: 220px;
+}
+
+/* Faturação: previsão agrupada por mês. */
+.billing-month + .billing-month {
+  border-top: 1px solid var(--border);
+}
+.billing-month__title {
+  display: flex;
+  justify-content: space-between;
+  gap: 12px;
+  flex-wrap: wrap;
+  margin: 0;
+  padding: 12px 16px 4px;
+  font-size: 0.95rem;
+  text-transform: capitalize;
+}
+.billing-month__title .muted {
+  text-transform: none;
+  font-weight: 500;
+  font-size: 0.82rem;
+}

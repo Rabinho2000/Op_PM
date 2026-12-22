@@ -35,7 +35,7 @@ def test_pm_editable_and_admin_only_fields_cover_every_project_update_field():
 
 def test_required_admin_only_fields_from_the_original_request_are_present():
     """Confirma explicitamente os campos citados no pedido original."""
-    for field_name in ("name", "client_email", "client_contact", "pm_person_id", "is_active"):
+    for field_name in ("name", "client_email", "client_contact", "pm_person_id", "is_active", "clickup_task_id"):
         assert field_name in ADMIN_ONLY_PROJECT_FIELDS
 
 
@@ -128,6 +128,17 @@ def test_pm_cannot_reassign_pm_person_id_on_own_project(db_session, api_client):
         headers=_headers("pm.um.sintetico@example.invalid"),
     )
     assert resp.status_code == 403
+
+
+def test_pm_cannot_edit_clickup_task_id_on_own_project(db_session, api_client):
+    project = db_session.query(Project).filter(Project.name == "Instalação Sintética de Demonstração").one()
+    response = api_client.patch(
+        f"/api/projects/{project.id}",
+        json={"clickup_task_id": "task_admin_only"},
+        headers=_headers("pm.um.sintetico@example.invalid"),
+    )
+    assert response.status_code == 403
+    assert "clickup_task_id" in response.json()["detail"]
 
 
 def test_mixed_request_with_one_admin_field_is_rejected_atomically(db_session, api_client):

@@ -77,6 +77,8 @@ class PerformanceSummary(BaseModel):
     goals: list[GoalPeriodRead]
     portfolio: PortfolioBreakdownRead
     yearly: list[YearlyIndicator]
+    completed_without_date: int
+    completed_without_date_kwp: Decimal
 
 
 class CompletedTaskRead(BaseModel):
@@ -101,3 +103,21 @@ class CompletedTasksWeeklyRead(BaseModel):
     week_start: dt.date
     week_end: dt.date
     pms: list[CompletedTasksWeeklyPmRead]
+
+
+class CumulativeBuiltPoint(BaseModel):
+    date: dt.date
+    kwp: Decimal
+    installations: int
+    cumulative_kwp: Decimal
+    cumulative_installations: int
+
+
+class CumulativeBuiltRead(BaseModel):
+    """kWp construído acumulado ao longo do ano (gráfico das metas)."""
+
+    year: int
+    points: list[CumulativeBuiltPoint]
+    # Meta anual de kWp da empresa (se definida), para a linha de ritmo.
+    target_kwp: Decimal | None = None
+    target_installations: Decimal | None = None

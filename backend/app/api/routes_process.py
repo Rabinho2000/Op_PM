@@ -12,12 +12,15 @@ from sqlalchemy.orm import Session
 
 from app.db import get_db
 from app.schemas.process import ContactProgressUpdate, ProcessRead, SubtaskProgressUpdate
+from app.schemas.projects import ProjectRead
 from app.security.current_user import get_auth_context
-from app.security.permissions import AuthContext, is_installer_readonly_scope
+from app.security.permissions import AuthContext, can_view_project, is_installer_readonly_scope
 from app.services.process import ProcessError, build_project_process, set_contact_done, set_stage_subtasks_done, set_subtask_done
 from app.utils.timezones import today_lisbon
 from app.security.guards import permission_denied_message
 from app.api.deps import visible_project_or_404
+from app.security.perm import Perm
+from app.services.projects import get_project_channel_project
 
 router = APIRouter(prefix="/api/projects", tags=["process"])
 
@@ -72,7 +75,7 @@ def update_subtask_endpoint(
 
 @router.patch(
     "/{project_id}/process/stages/{stage_id}/subtasks",
-    response_model=ProcessRead,
+    response_model=ProcessRead | ProjectRead,
     dependencies=[Depends(_deny_mark_progress)],
 )
 def update_stage_subtasks_endpoint(
@@ -81,14 +84,25 @@ def update_stage_subtasks_endpoint(
     body: SubtaskProgressUpdate,
     db: Session = Depends(get_db),
     ctx: AuthContext = Depends(get_auth_context),
-) -> ProcessRead:
+) -> ProcessRead | ProjectRead:
     if is_installer_readonly_scope(ctx):
         raise HTTPException(status_code=403, detail="O papel externo tem acesso somente de leitura.")
-    project = visible_project_or_404(db, ctx, project_id)
+    if ctx.has_permission(Perm.PROJECT_LIST_CHECKPOINTS_EDIT_ALL):
+        project = get_project_channel_project(db, ctx, project_id)
+        if project is None:
+            raise HTTPException(status_code=404, detail="Projeto não encontrado ou sem permissão para o ver.")
+    else:
+        project = visible_project_or_404(db, ctx, project_id)
     try:
         set_stage_subtasks_done(db, project=project, stage_id=stage_id, done=body.done, ctx=ctx)
     except ProcessError as exc:
         raise HTTPException(status_code=404, detail=str(exc))
+    if not can_view_project(ctx, project):
+        # A caixa da lista não pode devolver o processo completo ao PM que só
+        # tem o âmbito estreito de etapas-chave.
+        from app.api.routes_projects import _to_read
+
+        return _to_read(db, project, ctx)
     return _redact_process(build_project_process(db, project, ctx, today_lisbon()), ctx)
 
 

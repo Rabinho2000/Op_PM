@@ -1,0 +1,586 @@
+/* Formatações da interface (escolhidas em «Aparência»). Mudam a estrutura —
+   menu, barra de topo, botões, abas, tabelas e letra — sem tocar nas cores:
+   todas usam os tokens da paleta ativa (app.css / palettes.css).
+   «Atual» é a formatação de sempre (sem atributo). */
+
+/* ======================================================================
+   Compacta: menu claro com secções, topo com caminho e pesquisa,
+   controlos mais baixos e tabelas densas. Letra Public Sans.
+   ====================================================================== */
+
+:root[data-layout="compacta"] {
+  --font: "Public Sans", -apple-system, BlinkMacSystemFont, "Segoe UI", system-ui, sans-serif;
+  --font-display: "Public Sans", -apple-system, BlinkMacSystemFont, "Segoe UI", system-ui, sans-serif;
+  --radius: 8px;
+  --radius-sm: 6px;
+  --header-h: 52px;
+
+  /* Menu lateral claro e cabeçalhos discretos. São os tokens por elemento
+     (styles/elements.css), por isso a cor que a pessoa escolher prevalece. */
+  --nav-bg: var(--surface-2);
+  --nav-text: var(--text-muted);
+  --nav-text-strong: var(--text);
+  --nav-label: var(--text-subtle);
+  --nav-hover-bg: var(--hover-strong-bg);
+  --nav-hover-text: var(--text);
+  --nav-active-bg: var(--active-bg);
+  --nav-active-text: var(--active-text);
+  --nav-divider: var(--border);
+  --nav-focus: var(--focus);
+  --topbar-border: var(--border);
+  --th-bg: var(--surface-2);
+  --th-text: var(--text-muted);
+}
+
+:root[data-layout="compacta"] body {
+  font-size: 14px;
+}
+
+:root[data-layout="compacta"] .app-shell--sidebar-expanded {
+  --sidebar-w: 236px;
+}
+
+/* Menu lateral claro */
+:root[data-layout="compacta"] .sidebar {
+  border-right: 1px solid var(--nav-divider);
+}
+
+:root[data-layout="compacta"] .sidebar__brand {
+  /* O logótipo tem letras brancas: o bloco da marca fica na cor escura da paleta. */
+  background: var(--nav-brand-bg);
+  color: var(--nav-brand-text);
+  border-bottom-color: var(--nav-brand-bg);
+}
+
+:root[data-layout="compacta"] .sidebar__brand .brand-sub {
+  color: var(--nav-brand-sub);
+}
+
+:root[data-layout="compacta"] .sidebar__section-label,
+:root[data-layout="compacta"] .sidebar__footer,
+:root[data-layout="compacta"] .sidebar__environment {
+  color: var(--nav-label);
+}
+
+:root[data-layout="compacta"] .nav-link {
+  min-height: 34px;
+  padding: 6px 10px;
+  gap: 10px;
+  font-size: 0.88rem;
+}
+
+:root[data-layout="compacta"] .nav-link.active {
+  box-shadow: none;
+  font-weight: 600;
+}
+
+:root[data-layout="compacta"] .nav-link:focus-visible {
+  box-shadow: var(--nav-focus);
+}
+
+.nav-group {
+  display: contents;
+}
+
+.nav-group__label {
+  display: block;
+  padding: 14px 10px 4px;
+  font-size: 0.72rem;
+  font-weight: 500;
+  color: var(--nav-label);
+}
+
+.sidebar--compact .nav-group__label {
+  display: none;
+}
+
+/* Barra de topo com caminho e pesquisa */
+:root[data-layout="compacta"] .topbar {
+  padding: 0 20px;
+  border-bottom: 1px solid var(--topbar-border);
+}
+
+:root[data-layout="compacta"] .topbar__title {
+  font-weight: 500;
+  font-size: 0.92rem;
+}
+
+.topbar__crumb {
+  color: var(--topbar-text-muted);
+  font-weight: 400;
+}
+
+.topbar__crumb-sep {
+  margin: 0 8px;
+  color: var(--topbar-control-border, var(--border-strong));
+}
+
+/* Conteúdo, títulos e cartões */
+:root[data-layout="compacta"] .content {
+  padding: 20px 24px;
+}
+
+:root[data-layout="compacta"] .page-header {
+  margin-bottom: 16px;
+}
+
+:root[data-layout="compacta"] .page-header h1 {
+  font-size: 1.35rem;
+  font-weight: 600;
+}
+
+:root[data-layout="compacta"] .card__header {
+  padding: 12px 16px 0;
+}
+
+:root[data-layout="compacta"] .card__body {
+  padding: 10px 16px 16px;
+}
+
+:root[data-layout="compacta"] .card__title {
+  font-size: 0.92rem;
+  font-weight: 600;
+}
+
+:root[data-layout="compacta"] .card__title-icon {
+  width: 24px;
+  height: 24px;
+  border-radius: 6px;
+}
+
+/* Botões e campos mais baixos */
+:root[data-layout="compacta"] .btn {
+  min-height: 34px;
+  padding: 0 12px;
+  font-size: 0.85rem;
+}
+
+:root[data-layout="compacta"] .btn--icon {
+  width: 34px;
+  padding: 0;
+}
+
+:root[data-layout="compacta"] .input,
+:root[data-layout="compacta"] .select {
+  min-height: 36px;
+  padding: 6px 10px;
+  font-size: 0.875rem;
+}
+
+/* Tabelas densas com cabeçalho discreto */
+:root[data-layout="compacta"] .table {
+  font-size: 0.86rem;
+}
+
+:root[data-layout="compacta"] .table th,
+:root[data-layout="compacta"] .table td {
+  padding: 8px 12px;
+}
+
+:root[data-layout="compacta"] .table thead th {
+  text-transform: none;
+  letter-spacing: 0;
+  font-weight: 500;
+  border-bottom: 1px solid var(--border);
+}
+
+/* Abas sublinhadas na cor do texto */
+:root[data-layout="compacta"] .tabs {
+  gap: 18px;
+  margin-bottom: 16px;
+}
+
+:root[data-layout="compacta"] .tab {
+  padding: 8px 0;
+  font-weight: 500;
+}
+
+:root[data-layout="compacta"] .tab[aria-selected="true"] {
+  color: var(--tab-active-text, var(--text));
+  border-bottom-color: var(--tab-active-text, var(--text));
+}
+
+/* ======================================================================
+   Navegação no topo: sem menu lateral (em ecrãs largos), áreas numa barra
+   no topo com «Mais», abas segmentadas e cantos retos. Letra IBM Plex Sans.
+   No telemóvel mantém-se a barra inferior e a gaveta de sempre.
+   ====================================================================== */
+
+:root[data-layout="topo"] {
+  --font: "IBM Plex Sans", -apple-system, BlinkMacSystemFont, "Segoe UI", system-ui, sans-serif;
+  --font-display: "IBM Plex Sans", -apple-system, BlinkMacSystemFont, "Segoe UI", system-ui, sans-serif;
+  --radius: 4px;
+  --radius-sm: 3px;
+  --header-h: 48px;
+  --topnav-h: 48px;
+  --topbar-border: var(--border);
+}
+
+.topnav {
+  position: sticky;
+  top: 0;
+  z-index: 32;
+  display: flex;
+  align-items: center;
+  gap: 2px;
+  height: var(--topnav-h, 48px);
+  padding: 0 20px;
+  background: var(--topnav-bg);
+  color: var(--topnav-text);
+}
+
+.topnav__brand {
+  display: inline-flex;
+  align-items: center;
+  margin-right: 18px;
+}
+
+.topnav__link {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  height: var(--topnav-h, 48px);
+  padding: 0 12px;
+  border-bottom: 2px solid transparent;
+  color: var(--topnav-text);
+  font-size: 0.9rem;
+  font-weight: 500;
+  text-decoration: none;
+  white-space: nowrap;
+  cursor: pointer;
+}
+
+.topnav__link:hover {
+  color: var(--topnav-text-strong);
+}
+
+.topnav__link.active {
+  color: var(--topnav-text-strong);
+  border-bottom-color: var(--topnav-accent);
+}
+
+.topnav__link:focus-visible {
+  outline: none;
+  box-shadow: var(--topnav-focus);
+}
+
+.topnav__more {
+  position: relative;
+}
+
+.topnav__more > summary {
+  list-style: none;
+}
+
+.topnav__more > summary::-webkit-details-marker {
+  display: none;
+}
+
+.topnav__more[open] > summary svg {
+  transform: rotate(90deg);
+}
+
+.topnav__menu {
+  position: absolute;
+  top: calc(100% + 4px);
+  left: 0;
+  z-index: 40;
+  display: grid;
+  grid-template-columns: repeat(2, minmax(200px, 1fr));
+  gap: 4px 16px;
+  min-width: 460px;
+  padding: 12px;
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  box-shadow: var(--popover-shadow);
+}
+
+.topnav__menu-group {
+  display: grid;
+  align-content: start;
+  gap: 1px;
+}
+
+.topnav__menu-label {
+  padding: 6px 8px 4px;
+  font-size: 0.75rem;
+  color: var(--text-subtle);
+}
+
+.topnav__menu-link {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 34px;
+  padding: 0 8px;
+  border-radius: var(--radius-sm);
+  color: var(--text);
+  font-size: 0.88rem;
+  text-decoration: none;
+}
+
+.topnav__menu-link:hover {
+  background: var(--hover-bg);
+  color: var(--text);
+}
+
+.topnav__menu-link.active {
+  color: var(--active-on-surface);
+  font-weight: 600;
+}
+
+@media (min-width: 761px) {
+  :root[data-layout="topo"] .sidebar,
+  :root[data-layout="topo"] .sidebar-tooltip,
+  :root[data-layout="topo"] .backdrop {
+    display: none;
+  }
+
+  :root[data-layout="topo"] .main-area {
+    margin-left: 0;
+  }
+
+  :root[data-layout="topo"] .topbar {
+    top: var(--topnav-h, 48px);
+  }
+}
+
+@media (max-width: 760px) {
+  .topnav {
+    display: none;
+  }
+}
+
+:root[data-layout="topo"] .topbar {
+  padding: 0 24px;
+  border-bottom: 1px solid var(--topbar-border);
+}
+
+:root[data-layout="topo"] .topbar__title {
+  font-weight: 500;
+  font-size: 0.92rem;
+}
+
+:root[data-layout="topo"] .content {
+  margin: 0 auto;
+  padding: 24px 28px;
+}
+
+:root[data-layout="topo"] .page-header h1 {
+  font-size: 1.45rem;
+  font-weight: 600;
+}
+
+:root[data-layout="topo"] .card__title {
+  font-weight: 600;
+}
+
+:root[data-layout="topo"] .btn {
+  min-height: 38px;
+  font-weight: 500;
+}
+
+/* Abas num bloco segmentado */
+:root[data-layout="topo"] .tabs {
+  gap: 2px;
+  width: fit-content;
+  max-width: 100%;
+  padding: 3px;
+  border: 0;
+  border-radius: var(--radius);
+  background: var(--surface-2);
+}
+
+:root[data-layout="topo"] .tab {
+  padding: 6px 14px;
+  margin-bottom: 0;
+  border-bottom: 0;
+  border-radius: var(--radius-sm);
+  font-weight: 500;
+}
+
+:root[data-layout="topo"] .tab[aria-selected="true"] {
+  color: var(--tab-active-text, var(--text));
+  background: var(--surface);
+  box-shadow: 0 0 0 1px var(--border);
+}
+
+/* Na Compacta o menu fica sempre aberto: não há botão para o recolher. */
+:root[data-layout="compacta"] .sidebar__collapse {
+  display: none;
+}
+
+/* ======================================================================
+   Personalização avançada (por pessoa): tipo de letra e tamanho do texto.
+   Vêm depois das formatações para a letra escolhida prevalecer.
+   ====================================================================== */
+
+:root[data-font="public_sans"] {
+  --font: "Public Sans", -apple-system, BlinkMacSystemFont, "Segoe UI", system-ui, sans-serif;
+  --font-display: var(--font);
+}
+
+:root[data-font="ibm_plex"] {
+  --font: "IBM Plex Sans", -apple-system, BlinkMacSystemFont, "Segoe UI", system-ui, sans-serif;
+  --font-display: var(--font);
+}
+
+:root[data-font="manrope"] {
+  --font: Manrope, -apple-system, BlinkMacSystemFont, "Segoe UI", system-ui, sans-serif;
+  --font-display: var(--font);
+}
+
+:root[data-font="inter"] {
+  --font: Inter, -apple-system, BlinkMacSystemFont, "Segoe UI", system-ui, sans-serif;
+  --font-display: var(--font);
+}
+
+:root[data-font="roboto"] {
+  --font: Roboto, -apple-system, BlinkMacSystemFont, "Segoe UI", system-ui, sans-serif;
+  --font-display: var(--font);
+}
+
+:root[data-font="open_sans"] {
+  --font: "Open Sans", -apple-system, BlinkMacSystemFont, "Segoe UI", system-ui, sans-serif;
+  --font-display: var(--font);
+}
+
+:root[data-font="lato"] {
+  --font: Lato, -apple-system, BlinkMacSystemFont, "Segoe UI", system-ui, sans-serif;
+  --font-display: var(--font);
+}
+
+:root[data-font="source_sans"] {
+  --font: "Source Sans 3", -apple-system, BlinkMacSystemFont, "Segoe UI", system-ui, sans-serif;
+  --font-display: var(--font);
+}
+
+:root[data-font="nunito_sans"] {
+  --font: "Nunito Sans", -apple-system, BlinkMacSystemFont, "Segoe UI", system-ui, sans-serif;
+  --font-display: var(--font);
+}
+
+:root[data-font="work_sans"] {
+  --font: "Work Sans", -apple-system, BlinkMacSystemFont, "Segoe UI", system-ui, sans-serif;
+  --font-display: var(--font);
+}
+
+:root[data-font="dm_sans"] {
+  --font: "DM Sans", -apple-system, BlinkMacSystemFont, "Segoe UI", system-ui, sans-serif;
+  --font-display: var(--font);
+}
+
+:root[data-font="montserrat"] {
+  --font: Montserrat, -apple-system, BlinkMacSystemFont, "Segoe UI", system-ui, sans-serif;
+  --font-display: var(--font);
+}
+
+:root[data-font="poppins"] {
+  --font: Poppins, -apple-system, BlinkMacSystemFont, "Segoe UI", system-ui, sans-serif;
+  --font-display: var(--font);
+}
+
+:root[data-font="archivo"] {
+  --font: Archivo, -apple-system, BlinkMacSystemFont, "Segoe UI", system-ui, sans-serif;
+  --font-display: var(--font);
+}
+
+:root[data-font="merriweather"] {
+  --font: Merriweather, Georgia, "Times New Roman", serif;
+  --font-display: var(--font);
+}
+
+:root[data-font="source_serif"] {
+  --font: "Source Serif 4", Georgia, "Times New Roman", serif;
+  --font-display: var(--font);
+}
+
+/* Letra dos títulos, quando é diferente da do texto. */
+:root[data-heading-font="sistema"] {
+  --font-display: -apple-system, BlinkMacSystemFont, "Segoe UI", system-ui, sans-serif;
+}
+
+:root[data-heading-font="public_sans"] {
+  --font-display: "Public Sans", -apple-system, BlinkMacSystemFont, "Segoe UI", system-ui, sans-serif;
+}
+
+:root[data-heading-font="ibm_plex"] {
+  --font-display: "IBM Plex Sans", -apple-system, BlinkMacSystemFont, "Segoe UI", system-ui, sans-serif;
+}
+
+:root[data-heading-font="manrope"] {
+  --font-display: Manrope, -apple-system, BlinkMacSystemFont, "Segoe UI", system-ui, sans-serif;
+}
+
+:root[data-heading-font="inter"] {
+  --font-display: Inter, -apple-system, BlinkMacSystemFont, "Segoe UI", system-ui, sans-serif;
+}
+
+:root[data-heading-font="roboto"] {
+  --font-display: Roboto, -apple-system, BlinkMacSystemFont, "Segoe UI", system-ui, sans-serif;
+}
+
+:root[data-heading-font="open_sans"] {
+  --font-display: "Open Sans", -apple-system, BlinkMacSystemFont, "Segoe UI", system-ui, sans-serif;
+}
+
+:root[data-heading-font="lato"] {
+  --font-display: Lato, -apple-system, BlinkMacSystemFont, "Segoe UI", system-ui, sans-serif;
+}
+
+:root[data-heading-font="source_sans"] {
+  --font-display: "Source Sans 3", -apple-system, BlinkMacSystemFont, "Segoe UI", system-ui, sans-serif;
+}
+
+:root[data-heading-font="nunito_sans"] {
+  --font-display: "Nunito Sans", -apple-system, BlinkMacSystemFont, "Segoe UI", system-ui, sans-serif;
+}
+
+:root[data-heading-font="work_sans"] {
+  --font-display: "Work Sans", -apple-system, BlinkMacSystemFont, "Segoe UI", system-ui, sans-serif;
+}
+
+:root[data-heading-font="dm_sans"] {
+  --font-display: "DM Sans", -apple-system, BlinkMacSystemFont, "Segoe UI", system-ui, sans-serif;
+}
+
+:root[data-heading-font="montserrat"] {
+  --font-display: Montserrat, -apple-system, BlinkMacSystemFont, "Segoe UI", system-ui, sans-serif;
+}
+
+:root[data-heading-font="poppins"] {
+  --font-display: Poppins, -apple-system, BlinkMacSystemFont, "Segoe UI", system-ui, sans-serif;
+}
+
+:root[data-heading-font="archivo"] {
+  --font-display: Archivo, -apple-system, BlinkMacSystemFont, "Segoe UI", system-ui, sans-serif;
+}
+
+:root[data-heading-font="merriweather"] {
+  --font-display: Merriweather, Georgia, "Times New Roman", serif;
+}
+
+:root[data-heading-font="source_serif"] {
+  --font-display: "Source Serif 4", Georgia, "Times New Roman", serif;
+}
+
+/* Títulos que não são h1-h4 mas fazem esse papel. */
+.topbar__title,
+.card__title,
+.modal__head h2,
+.sidebar__brand {
+  font-family: var(--font-display);
+}
+
+:root[data-text-size="grande"] {
+  font-size: 112.5%;
+}
+
+:root[data-text-size="grande"] body {
+  font-size: 16.5px;
+}
+
+:root[data-text-size="grande"][data-layout="compacta"] body {
+  font-size: 15.5px;
+}

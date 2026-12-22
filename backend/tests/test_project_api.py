@@ -76,7 +76,13 @@ def test_pm_projects_list_includes_projects_outside_assignment_scope(api_client)
     assert foreign["can_change_status"] is True
     assert foreign["editable_fields"] == []
     assert foreign["can_plan_work"] is False
-    assert foreign["payments"] is None
+    assert foreign["payments"] is not None
+    assert foreign["payment_invoices"] is not None
+    assert foreign["process_checkpoints"] is not None
+    assert foreign["can_edit_list_checkpoints"] is True
+    assert foreign["can_set_installer"] is True
+    assert foreign["can_edit_list_provisional_certificate"] is True
+    assert foreign["can_edit_list_payments"] is True
 
 
 def test_history_entry_created_for_every_field_changed(db_session, api_client):
@@ -139,10 +145,10 @@ def test_unauthenticated_request_is_rejected(api_client):
 
 _SENSITIVE_BASE_FIELDS = (
     "client_name", "client_contact", "client_email", "address", "lat", "lon", "power_raw",
-    "start_date", "installer_id", "installer_team_id", "work_start_date", "work_end_date",
+    "start_date", "installer_team_id", "work_start_date", "work_end_date",
     "clickup_status_mirror", "role", "equipment_notes", "injection_notes", "om_notes",
     "commercial_assumptions", "upac_registration", "m2m_card", "upac_connection_date_raw",
-    "award_year_raw", "installer_name", "installer_team_name", "installer_team_leader_name",
+    "award_year_raw", "installer_team_name", "installer_team_leader_name",
     "next_task_title", "next_task_due_date",
 )
 
@@ -174,7 +180,9 @@ def _assert_redacted(body: dict) -> None:
     for field in _SENSITIVE_BASE_FIELDS:
         assert body[field] in (None, ""), field
     assert body["notes"] == ""
-    assert body["payments"] is None
+    assert body["payments"] is not None
+    assert body["payment_invoices"] is not None
+    assert body["payment_milestones"] is not None
     assert body["has_email"] is False and body["has_contact"] is False and body["has_coordinates"] is False
     assert body["overdue_tasks_count"] == 0 and body["workflow_progress_percent"] == 0
     assert body["photos_pending_warning"] is False and body["has_project_photo"] is False
@@ -190,6 +198,19 @@ def test_pm_foreign_project_is_redacted_in_list_detail_and_status(db_session, ap
     _assert_redacted(detail.json())
     assert detail.json()["name"] == "Instalação Sintética Incompleta"
     assert detail.json()["can_change_status"] is True
+    assert detail.json()["process_checkpoints"] is not None
+    assert detail.json()["can_edit_list_checkpoints"] is True
+    assert detail.json()["provisional_certificate_date"] is None
+    assert detail.json()["can_view_list_provisional_certificate"] is True
+    assert detail.json()["can_edit_list_provisional_certificate"] is True
+    assert detail.json()["can_set_installer"] is True
+    assert detail.json()["can_view_list_payments"] is True
+    assert detail.json()["can_edit_list_payments"] is True
+    # A ficha conserva os sinalizadores de leitura dos recursos completos.
+    assert detail.json()["can_update_process"] is False
+    assert detail.json()["can_edit_licensing_data"] is False
+    assert detail.json()["can_plan_work"] is False
+    assert detail.json()["can_edit_payments"] is False
 
     listed = next(p for p in api_client.get("/api/projects", headers=pm).json() if p["id"] == str(project.id))
     _assert_redacted(listed)

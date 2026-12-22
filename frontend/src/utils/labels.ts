@@ -38,12 +38,14 @@ export const ABSENCE_TYPE_TONES: Record<AbsenceType, Tone> = {
   ferias: "violet",
   baixa_medica: "danger",
   outro: "info",
+  aniversario: "warning",
 };
 
 export const PAYMENT_MILESTONE_ORDER: PaymentMilestoneCode[] = [
   "adjudicacao",
   "entrada_obra",
   "fim_obra",
+  "pos_entrega",
   "certificado_final",
 ];
 
@@ -51,6 +53,7 @@ export const PAYMENT_MILESTONE_LABELS: Record<PaymentMilestoneCode, string> = {
   adjudicacao: "Adjudicação",
   entrada_obra: "Entrada de Obra",
   fim_obra: "Fim de Obra",
+  pos_entrega: "30 dias após entrega",
   certificado_final: "Certificado final",
 };
 
@@ -58,6 +61,7 @@ export const PAYMENT_MILESTONE_ABBREVIATIONS: Record<PaymentMilestoneCode, strin
   adjudicacao: "FT Adj",
   entrada_obra: "EO",
   fim_obra: "FO",
+  pos_entrega: "30d",
   certificado_final: "Ct",
 };
 
@@ -90,11 +94,13 @@ export const PROJECT_FIELD_LABELS: Record<string, string> = {
   commercial_assumptions: "Pressupostos comerciais",
   upac_registration: "Registo UPAC",
   m2m_card: "Cartão M2M",
-  upac_connection_date_raw: "Data de ligação UPAC",
+  upac_connection_date_raw: "Data de ligação",
+  clickup_task_id: "ID da tarefa ClickUp",
   award_year_raw: "Ano de adjudicação",
   "payment.adjudicacao": "Pagamento recebido — Adjudicação",
   "payment.entrada_obra": "Pagamento recebido — Entrada de Obra",
   "payment.fim_obra": "Pagamento recebido — Fim de Obra",
+  "payment.pos_entrega": "Pagamento recebido — 30 dias após entrega",
   "payment.certificado_final": "Pagamento recebido — Certificado final",
   notes: "Notas",
   is_active: "Ativo",

@@ -2,7 +2,7 @@ from __future__ import annotations
 
 import pytest
 
-from app.models.inventory import InventoryItemDocument
+from app.models.inventory import InventoryCategory, InventoryItemDocument
 
 CHEFE = {"X-Dev-User-Email": "chefe.sintetico@example.invalid"}
 VIEWER = {"X-Dev-User-Email": "pm.um.sintetico@example.invalid"}
@@ -72,6 +72,35 @@ def test_inventory_item_photo_upload_read_delete_and_headers(tmp_path, make_api_
     deleted = client.delete(f"/api/inventory/items/{item['id']}/photo", headers=CHEFE)
     assert deleted.status_code == 204
     assert client.get(f"/api/inventory/items/{item['id']}/photo", headers=VIEWER).status_code == 404
+
+
+def test_delete_unused_item_removes_its_photo_and_document_files_and_audits(tmp_path, make_api_client):
+    from app.config import Settings
+
+    client = make_api_client(Settings(inventory_file_dir=tmp_path))
+    item = _create_item(client, sku="DELETE-MEDIA")
+    photo = client.post(
+        f"/api/inventory/items/{item['id']}/photo",
+        files={"file": ("photo.png", PNG, "image/png")},
+        headers=CHEFE,
+    )
+    document = client.post(
+        f"/api/inventory/items/{item['id']}/documents",
+        data={"kind": "manual", "title": "Manual sintético"},
+        files={"file": ("manual.pdf", b"%PDF-1.7\nsynthetic\n%%EOF", "application/pdf")},
+        headers=CHEFE,
+    )
+    assert photo.status_code == 200, photo.text
+    assert document.status_code == 201, document.text
+    assert list((tmp_path / "item_photos").glob("*"))
+    assert list((tmp_path / "item_documents").glob("*"))
+
+    deleted = client.delete(f"/api/inventory/items/{item['id']}", headers=CHEFE)
+    assert deleted.status_code == 204, deleted.text
+    assert list((tmp_path / "item_photos").glob("*")) == []
+    assert list((tmp_path / "item_documents").glob("*")) == []
+    history = client.get(f"/api/inventory/catalog-history?entity_id={item['id']}", headers=CHEFE)
+    assert any(entry["action"] == "delete" for entry in history.json())
 
 
 def test_item_photo_rejects_false_magic_and_oversize(tmp_path, make_api_client):
@@ -175,14 +204,23 @@ def test_document_write_permissions(api_client):
     assert api_client.get(path).status_code == 401
 
 
-def test_category_images_details_replace_remove_and_validate(tmp_path, make_api_client):
+def test_category_images_details_replace_remove_and_validate(tmp_path, make_api_client, db_session):
     from app.config import Settings
 
     client = make_api_client(Settings(inventory_file_dir=tmp_path))
     details = client.get("/api/inventory/categories/details", headers=VIEWER)
     assert details.status_code == 200
     panels = next(row for row in details.json() if row["name"] == "Painéis")
-    assert panels == {"name": "Painéis", "has_custom_image": False, "image_version": None}
+    assert panels["is_catalog"] is (db_session.get(InventoryCategory, "Painéis") is not None)
+    assert {key: value for key, value in panels.items() if key != "is_catalog"} == {
+        "name": "Painéis",
+        "category_key": "paineis",
+        "slug": "paineis",
+        "has_custom_image": False,
+        "image_version": None,
+        "parent_name": None,
+        "path": ["Painéis"],
+    }
     bad = client.post(
         "/api/inventory/categories/nao-existe/image",
         files={"file": ("x.png", PNG, "image/png")},
@@ -222,7 +260,7 @@ def test_category_image_permissions(api_client):
 
 
 def test_category_summary_is_owner_scoped(api_client):
-    item = _create_item(api_client, sku="SUMMARY-OWNER", category="Cabos DC", min_stock="7", name="Cabo owner")
+    item = _create_item(api_client, sku="SUMMARY-OWNER", category="Baterias", min_stock="7", name="Cabo owner")
     verde_location = api_client.post(
         "/api/inventory/locations",
         json={"code": "VERDE-CENTRAL", "name": "Central Verde", "location_type": "central", "owner": "verde_milenar"},
@@ -239,8 +277,8 @@ def test_category_summary_is_owner_scoped(api_client):
     solcor = api_client.get("/api/inventory/categories/summary?owner=solcor", headers=VIEWER)
     verde = api_client.get("/api/inventory/categories/summary?owner=verde_milenar", headers=VIEWER)
     assert solcor.status_code == verde.status_code == 200
-    cabos_solcor = next(row for row in solcor.json() if row["category"] == "Cabos DC")
-    cabos_verde = next(row for row in verde.json() if row["category"] == "Cabos DC")
+    cabos_solcor = next(row for row in solcor.json() if row["category"] == "Baterias")
+    cabos_verde = next(row for row in verde.json() if row["category"] == "Baterias")
     assert cabos_solcor["item_count"] == cabos_verde["item_count"] == 1
     assert cabos_solcor["stock_by_unit"] == [{"unit": "un", "total_stock": "5.000"}]
     assert cabos_verde["stock_by_unit"] == [{"unit": "un", "total_stock": "11.000"}]
@@ -255,7 +293,7 @@ def test_category_summary_keeps_mixed_units_separate_and_owner_scoped(api_client
         items.append(_create_item(
             api_client,
             sku=sku,
-            category="Cabos DC",
+            category="Inversores",
             unit=unit,
             min_stock="5",
         ))
@@ -289,8 +327,8 @@ def test_category_summary_keeps_mixed_units_separate_and_owner_scoped(api_client
     verde_rows = api_client.get(
         "/api/inventory/categories/summary?owner=verde_milenar", headers=VIEWER
     ).json()
-    solcor = next(row for row in solcor_rows if row["category"] == "Cabos DC")
-    verde = next(row for row in verde_rows if row["category"] == "Cabos DC")
+    solcor = next(row for row in solcor_rows if row["category"] == "Inversores")
+    verde = next(row for row in verde_rows if row["category"] == "Inversores")
 
     assert solcor["item_count"] == verde["item_count"] == 2
     assert solcor["stock_by_unit"] == [

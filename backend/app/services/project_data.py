@@ -35,9 +35,9 @@ ENTITY_TYPE_SURPLUS = "surplus"
 ENTITY_TYPE_SIM = "sim"
 
 # Etapas do licenciamento, da menor para a maior. Estado derivado = a maior
-# etapa que tem data preenchida (ver `derive_licensing_state`).
+# etapa que tem data preenchida (ver `derive_licensing_state`). O cadastro
+# deixou de existir: `registration_date` fica só como dado antigo.
 LICENSING_STAGES: tuple[tuple[str, str], ...] = (
-    ("cadastrado", "registration_date"),
     ("certificacao_pedida", "certification_request_date"),
     ("inspecionado", "inspection_date"),
     ("certificado_provisorio", "provisional_certificate_date"),
@@ -703,6 +703,60 @@ def upsert_communication_data(
         source=source,
         note=note,
     )
+
+
+def set_wifi_password(
+    db: Session,
+    *,
+    project_id: uuid.UUID,
+    encrypted_password: str | None,
+    changed_by_person_id: uuid.UUID | None,
+) -> ProjectCommunicationData:
+    """`encrypted_password` já vem cifrado (a cifra é da rota); `None` remove.
+    O histórico só regista que mudou — nunca o valor."""
+    data = get_communication_data(db, project_id)
+    if data is None:
+        data = ProjectCommunicationData(project_id=project_id)
+        db.add(data)
+    had_password = data.wifi_password_encrypted is not None
+    if encrypted_password is None and not had_password:
+        db.commit()
+        db.refresh(data)
+        return data
+    db.flush()
+    _record_history(
+        db,
+        project_id=project_id,
+        entity_type=ENTITY_TYPE_COMMUNICATION,
+        record_id=data.id,
+        field_name="wifi_password",
+        old_value=PASSWORD_HISTORY_MARKER if had_password else None,
+        new_value=PASSWORD_HISTORY_MARKER if encrypted_password is not None else None,
+        changed_by_person_id=changed_by_person_id,
+        note="palavra-passe do Wi-Fi alterada" if encrypted_password is not None else "palavra-passe do Wi-Fi removida",
+    )
+    data.wifi_password_encrypted = encrypted_password
+    db.commit()
+    db.refresh(data)
+    return data
+
+
+def record_wifi_password_reveal(
+    db: Session, *, data: ProjectCommunicationData, revealed_by_person_id: uuid.UUID | None
+) -> None:
+    """Regista quem viu a palavra-passe do Wi-Fi e quando, sem o valor."""
+    _record_history(
+        db,
+        project_id=data.project_id,
+        entity_type=ENTITY_TYPE_COMMUNICATION,
+        record_id=data.id,
+        field_name="wifi_password_revealed",
+        old_value=None,
+        new_value=None,
+        changed_by_person_id=revealed_by_person_id,
+        note="palavra-passe do Wi-Fi revelada",
+    )
+    db.commit()
 
 
 def list_data_history(

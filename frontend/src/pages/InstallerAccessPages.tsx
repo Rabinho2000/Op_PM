@@ -19,6 +19,7 @@ import { hasInstallerCapability, INSTALLER_ACCESS_PERMISSIONS } from "../session
 import { formatQuantity } from "../utils/quantities";
 import { todayIsoLisbon } from "../utils/dates";
 import { Alert, Badge, Card, EmptyState, ErrorState, LoadingState, PageHeader, ProgressBar } from "../components/ui";
+import EntityTag from "../components/EntityTag";
 
 function useReloadable<T>(loader: () => Promise<T>, fallback: string) {
   const [value, setValue] = useState<T | null>(null);
@@ -170,7 +171,7 @@ export function InstallerWorksPage() {
       {!error && data && <>
         <Alert tone="info">Modo consulta: não é possível arrastar, redimensionar, guardar vistas ou alterar preferências.</Alert>
         <div className="grid grid--stats"><Card title="Obras" icon="columns"><strong>{data.summary.works}</strong></Card><Card title="Conflitos" icon="alert"><strong>{data.summary.conflicts}</strong></Card><Card title="Por calendarizar" icon="calendar"><strong>{data.summary.unscheduled}</strong></Card></div>
-        {data.works.length === 0 ? <div className="card"><EmptyState title="Nenhuma obra no período" /></div> : <div className="grid grid--cards">{data.works.map((work) => <Card key={`${work.project_id}-${work.work_start_date}`} title={<Link to={`/projects/${work.project_id}`}>{work.name}</Link>} icon="columns"><div className="stack stack--sm"><div>{work.work_start_date ?? "—"} a {work.work_end_date ?? "—"}</div><div className="small muted">{work.installer_team_name ?? work.installer_name ?? "Equipa atribuída"}{work.conflict ? " · conflito de datas" : ""}</div></div></Card>)}</div>}
+        {data.works.length === 0 ? <div className="card"><EmptyState title="Nenhuma obra no período" /></div> : <div className="grid grid--cards">{data.works.map((work) => <Card key={`${work.project_id}-${work.work_start_date}`} title={<Link to={`/projects/${work.project_id}`}>{work.name}</Link>} icon="columns"><div className="stack stack--sm"><div>{work.work_start_date ?? "—"} a {work.work_end_date ?? "—"}</div><div className="small muted">{work.installer_name ? <EntityTag kind="installer" id={work.installer_id} name={work.installer_name}>{work.installer_team_name ?? work.installer_name}</EntityTag> : work.installer_team_name ?? "Equipa atribuída"}{work.conflict ? " · conflito de datas" : ""}</div></div></Card>)}</div>}
       </>}
     </>
   );
@@ -197,7 +198,7 @@ export function InstallerTeamsPage() {
       {error && <div className="card"><ErrorState message={error} onRetry={reload} /></div>}
       {!error && !value && <div className="card"><LoadingState label="A carregar equipas…" /></div>}
       {!error && value && installers.length === 0 && <div className="card"><EmptyState title="Nenhuma equipa associada" /></div>}
-      {!error && value && installers.map((installer) => <Card key={installer.id} title={installer.name} icon="wrench"><div className="stack stack--sm">{installer.teams.length === 0 ? <span className="muted">Sem equipas registadas.</span> : installer.teams.map((team) => <div key={team.id} className="cluster cluster--between"><span>{team.name}</span><Badge tone={team.is_active ? "success" : "neutral"}>{team.is_active ? "Ativa" : "Inativa"}</Badge></div>)}</div></Card>)}
+      {!error && value && installers.map((installer) => <Card key={installer.id} title={<EntityTag kind="installer" id={installer.id} name={installer.name} />} icon="wrench"><div className="stack stack--sm">{installer.teams.length === 0 ? <span className="muted">Sem equipas registadas.</span> : installer.teams.map((team) => <div key={team.id} className="cluster cluster--between"><span>{team.name}</span><Badge tone={team.is_active ? "success" : "neutral"}>{team.is_active ? "Ativa" : "Inativa"}</Badge></div>)}</div></Card>)}
     </>
   );
 }

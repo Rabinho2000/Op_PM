@@ -43,10 +43,15 @@
   cursor: pointer;
 }
 
-.requests-page__item:hover,
-.requests-page__item--selected {
+.requests-page__item:hover {
   border-color: var(--brand);
-  background: var(--brand-soft);
+  background: var(--hover-accent-bg);
+}
+
+.requests-page__item--selected,
+.requests-page__item--selected:hover {
+  border-color: var(--active-accent);
+  background: var(--active-tint-bg);
 }
 
 .requests-page__item-main,

@@ -151,6 +151,8 @@ def test_dashboard_works_includes_next_open_task_not_a_completed_task(api_client
         due_date=dt.date(2026, 10, 1),
     )
     db_session.add_all([first_due, later_due, completed])
+    project.power_kwp = 12.5
+    project.work_end_date = dt.date(2026, 12, 18)
     db_session.flush()
 
     response = api_client.get("/api/dashboard/works", headers=CHEFE)
@@ -159,3 +161,33 @@ def test_dashboard_works_includes_next_open_task_not_a_completed_task(api_client
     result = next(p for p in response.json()["preparation"] if p["id"] == str(project.id))
     assert result["next_task_title"] == "Tarefa sintética mais próxima"
     assert result["next_task_due_date"] == "2026-11-01"
+    assert result["power_kwp"] == 12.5
+    assert result["expected_end_date"] == "2026-12-18"
+
+
+def test_schedule_status_thresholds_in_working_days():
+    from app.services.dashboard import schedule_status
+
+    assert schedule_status(4, 5) == "on_track"
+    assert schedule_status(5, 5) == "attention"
+    assert schedule_status(7, 5) == "attention"
+    assert schedule_status(8, 5) == "late"
+
+
+def test_works_count_only_working_days(db_session, api_client, monkeypatch):
+    import app.services.dashboard as dashboard
+    from app.models.holiday import Holiday
+
+    monkeypatch.setattr(dashboard, "today_lisbon", lambda: dt.date(2031, 3, 12))  # quarta-feira
+    db_session.add(Holiday(date=dt.date(2031, 3, 10), name="Feriado sintético", scope="nacional", is_active=True))
+    project = db_session.query(Project).filter(Project.lifecycle_status == "construcao", Project.is_active.is_(True)).first()
+    # Início sexta 7/3; fim previsto segunda 10/3 (feriado) → 1 dia útil previsto.
+    project.work_start_date = dt.date(2031, 3, 7)
+    project.work_end_date = dt.date(2031, 3, 10)
+    db_session.flush()
+
+    response = api_client.get("/api/dashboard/works", headers=CHEFE)
+    assert response.status_code == 200, response.text
+    row = next(p for p in response.json()["construction"] if p["id"] == str(project.id))
+    # Decorridos: sex 7, (sáb, dom, seg feriado), ter 11, qua 12 = 3 úteis → 2 acima → amarelo.
+    assert (row["work_days_planned"], row["work_days_elapsed"], row["schedule_status"]) == (1, 3, "attention")

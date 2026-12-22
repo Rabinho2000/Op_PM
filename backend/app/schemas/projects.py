@@ -7,6 +7,7 @@ from __future__ import annotations
 
 import datetime as dt
 import math
+import re
 import uuid
 from typing import Annotated
 
@@ -52,6 +53,7 @@ class ProjectRead(BaseModel):
     upac_registration: str | None
     m2m_card: str | None
     upac_connection_date_raw: str | None
+    clickup_task_id: str | None = None
     award_year_raw: str | None
     is_active: bool
     deleted_at: dt.datetime | None = None
@@ -99,7 +101,27 @@ class ProjectRead(BaseModel):
     can_reveal_sim_secrets: bool = False
     can_edit_surplus_contracts: bool = False
     payments: dict[str, bool] | None = None
+    # Fatura emitida por marco (mesmas chaves e visibilidade de `payments`).
+    payment_invoices: dict[str, bool] | None = None
+    # Marcos desta obra, por ordem (o 5.º, «30 dias após entrega», só com % no contrato).
+    payment_milestones: list[str] | None = None
+    # Caixas de etapas-chave (process_checkpoints): True/False = etapa feita ou não;
+    # None = a caixa não tem etapa correspondente no processo carregado.
+    process_checkpoints: dict[str, bool | None] | None = None
+    can_update_process: bool = False
+    # Capacidades dedicadas à lista; não abrem os separadores completos da ficha.
+    can_edit_list_checkpoints: bool = False
+    can_set_installer: bool = False
+    can_view_list_provisional_certificate: bool = False
+    can_edit_list_provisional_certificate: bool = False
+    can_view_list_payments: bool = False
+    can_edit_list_payments: bool = False
     can_edit_payments: bool = False
+    # Certificado provisório da DGEG (Dados de licenciamento): caixa na lista.
+    # None também quando quem pede não vê os dados de licenciamento.
+    provisional_certificate_date: dt.date | None = None
+    can_view_licensing_data: bool = False
+    can_edit_licensing_data: bool = False
     installer_name: str | None = None
     installer_team_name: str | None = None
     installer_team_leader_name: str | None = None
@@ -165,6 +187,7 @@ class ProjectUpdate(BaseModel):
     upac_registration: UpacRegistration | None = None
     m2m_card: M2mCard | None = None
     upac_connection_date_raw: UpacConnectionDateRaw | None = None
+    clickup_task_id: str | None = None
     award_year_raw: AwardYearRaw | None = None
     notes: LongNote | None = None
     is_active: bool | None = None
@@ -182,6 +205,36 @@ class ProjectUpdate(BaseModel):
     @classmethod
     def strip_name(cls, value: object) -> object:
         return value.strip() if isinstance(value, str) else value
+
+    @field_validator("upac_connection_date_raw", mode="before")
+    @classmethod
+    def validate_upac_connection_date(cls, value: object) -> object:
+        if value is None or (isinstance(value, str) and not value.strip()):
+            return None
+        if not isinstance(value, str):
+            raise ValueError("A data de ligação tem de estar no formato AAAA-MM-DD.")
+        cleaned = value.strip()
+        try:
+            parsed = dt.date.fromisoformat(cleaned)
+        except ValueError as exc:
+            raise ValueError("A data de ligação tem de estar no formato AAAA-MM-DD.") from exc
+        if parsed.isoformat() != cleaned:
+            raise ValueError("A data de ligação tem de estar no formato AAAA-MM-DD.")
+        return cleaned
+
+    @field_validator("clickup_task_id", mode="before")
+    @classmethod
+    def validate_clickup_task_id(cls, value: object) -> object:
+        if value is None:
+            return None
+        if not isinstance(value, str):
+            raise ValueError("O ID da tarefa ClickUp tem de ser texto.")
+        cleaned = value.strip()
+        if not cleaned:
+            return None
+        if len(cleaned) > 64 or re.fullmatch(r"[A-Za-z0-9_-]+", cleaned) is None:
+            raise ValueError("O ID da tarefa ClickUp tem de ter 1 a 64 caracteres: letras, números, _ ou -.")
+        return cleaned
 
 
 class ProjectCreate(BaseModel):

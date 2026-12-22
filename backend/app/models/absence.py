@@ -24,7 +24,11 @@ if TYPE_CHECKING:
 TYPE_FERIAS = "ferias"
 TYPE_BAIXA_MEDICA = "baixa_medica"
 TYPE_OUTRO = "outro"
-ABSENCE_TYPES: frozenset[str] = frozenset({TYPE_FERIAS, TYPE_BAIXA_MEDICA, TYPE_OUTRO})
+# Dia de aniversário: 1 dos 23 dias anuais, gozado no próprio dia ou na mesma semana.
+TYPE_ANIVERSARIO = "aniversario"
+ABSENCE_TYPES: frozenset[str] = frozenset({TYPE_FERIAS, TYPE_BAIXA_MEDICA, TYPE_OUTRO, TYPE_ANIVERSARIO})
+# Tipos que descontam do saldo anual e ficam pendentes de aprovação.
+APPROVAL_TYPES: frozenset[str] = frozenset({TYPE_FERIAS, TYPE_ANIVERSARIO})
 
 STATUS_PENDENTE = "pendente"
 STATUS_APROVADA = "aprovada"

@@ -27,9 +27,11 @@ def health(db: Session = Depends(get_db), settings: Settings = Depends(get_setti
         "dev_login_available": settings.app_env in ("local", "test") and not settings.auth_enabled,
         "integrations": {
             "graph_enabled": settings.graph_enabled,
+            "calendar_sync": settings.calendar_sync_active(),
             "clickup_enabled": settings.clickup_enabled,
             "financial_enabled": settings.financial_enabled,
             "claude_enabled": settings.claude_enabled,
+            "vehicles_enabled": settings.vehicles_source != "off",
         },
     }
     return response

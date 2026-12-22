@@ -172,6 +172,14 @@ def test_planning_preferences_default_are_per_user_and_invalid_values_are_reject
     assert other_user.status_code == 200
     assert other_user.json() == {"view": "month", "hide_weekends": False}
 
+    summary = api_client.patch(
+        "/api/me/planning-preferences",
+        json={"view": "summary"},
+        headers=_headers(PM_UM),
+    )
+    assert summary.status_code == 200
+    assert summary.json() == {"view": "summary", "hide_weekends": True}
+
     invalid = api_client.patch(
         "/api/me/planning-preferences",
         json={"view": "quarter"},

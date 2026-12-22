@@ -49,6 +49,7 @@ class InventoryItemRead(BaseModel):
     name: str
     unit: str
     category: str | None = None
+    category_key: str | None = None
     manufacturer: str | None = None
     model: str | None = None
     subcategory: str | None = None
@@ -86,8 +87,13 @@ class InventoryItemDocumentRead(BaseModel):
 
 class InventoryCategoryImageRead(BaseModel):
     name: str
+    category_key: str
+    slug: str
     has_custom_image: bool
     image_version: str | None = None
+    parent_name: str | None = None
+    path: list[str] = Field(default_factory=list)
+    is_catalog: bool
 
 
 class InventoryCategoryUnitStockRead(BaseModel):
@@ -177,6 +183,8 @@ class ProjectMaterialRequirementRead(BaseModel):
     consumed: Decimal = Decimal("0")
     missing: Decimal = Decimal("0")
     available_stock_sufficient: bool = True
+    # Grupo do material a enviar (None = peça solta, fora da lista de envio).
+    group_key: str | None = None
 
 
 class ProjectMaterialRequirementCreate(BaseModel):
@@ -204,8 +212,23 @@ class ProjectOnSiteRead(BaseModel):
     quantity: Decimal
 
 
+class ProjectMaterialGroupRead(BaseModel):
+    key: str
+    label: str
+    parent: str | None = None
+    categories: list[str]
+    not_applicable: bool = False
+
+
+class ProjectMaterialGroupUpdate(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    not_applicable: bool
+
+
 class ProjectInventorySummary(BaseModel):
     project_id: uuid.UUID
     requirements: list[ProjectMaterialRequirementRead]
     reservations: list[InventoryMovementRead]
     on_site: list[ProjectOnSiteRead] = []
+    material_groups: list[ProjectMaterialGroupRead] = []

@@ -2,6 +2,7 @@ import { FormEvent, useEffect, useState } from "react";
 import { listPeople, listSupportDelegations, Person, saveSupportDelegation, deleteSupportDelegation, SupportDelegation, errorMessage } from "../api/client";
 import { Alert, Card, EmptyState, ErrorState, LoadingState, PageHeader } from "../components/ui";
 import { useSession } from "../session/SessionContext";
+import EntityTag from "../components/EntityTag";
 
 export default function SupportOperations() {
   const { me } = useSession();
@@ -62,7 +63,7 @@ export default function SupportOperations() {
       </form>
     </Card>
     <Card title="Delegações atuais" icon="user">
-      {rows.length === 0 ? <EmptyState compact title="Não existem delegações configuradas." /> : <div className="table-wrap"><table className="table"><thead><tr><th>PM</th><th>Suporte</th><th /></tr></thead><tbody>{rows.map((row) => <tr key={row.pm_person_id}><td>{row.pm_display_name}</td><td>{row.support_display_name}</td><td><button className="btn btn--ghost" type="button" onClick={() => edit(row)}>Editar</button><button className="btn btn--ghost" type="button" onClick={() => void remove(row.pm_person_id)}>Remover</button></td></tr>)}</tbody></table></div>}
+      {rows.length === 0 ? <EmptyState compact title="Não existem delegações configuradas." /> : <div className="table-wrap"><table className="table"><thead><tr><th>PM</th><th>Suporte</th><th /></tr></thead><tbody>{rows.map((row) => <tr key={row.pm_person_id}><td><EntityTag kind="person" id={row.pm_person_id} name={row.pm_display_name} /></td><td><EntityTag kind="person" id={row.support_person_id} name={row.support_display_name} /></td><td><button className="btn btn--ghost" type="button" onClick={() => edit(row)}>Editar</button><button className="btn btn--ghost" type="button" onClick={() => void remove(row.pm_person_id)}>Remover</button></td></tr>)}</tbody></table></div>}
     </Card>
   </>;
 }

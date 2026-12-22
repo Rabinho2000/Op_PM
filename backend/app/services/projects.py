@@ -17,7 +17,7 @@ from sqlalchemy.orm import Query, Session
 from app.audit.log import record_project_change
 from app.models.identity import Role, User, UserRole
 from app.models.people import Person
-from app.models.project import Project
+from app.models.project import Project, ProjectExternalId
 from app.models.task import DEFAULT_TASK_TYPES, OPEN_TASK_STATUSES, STATUS_DONE, TASK_TYPE_FOTOS_DRIVE, TASK_TYPES_REQUIRE_PHOTOS, Task
 from app.schemas.projects import ProjectCreate, ProjectUpdate
 from app.security.catalog import ROLE_PM
@@ -37,16 +37,22 @@ from app.services.project_lifecycle import (
     status_change_warning,
 )
 from app.services.installers import derive_work_window
+from app.services.process_rules import complete_certified_project
 from app.security.project_fields import PM_EDITABLE_PROJECT_FIELDS
 from app.utils.text import normalize_key
 from app.security.perm import Perm
 
 _STANDARD_TASK_TYPES = frozenset(code for code, _ in DEFAULT_TASK_TYPES)
 _NUMERIC_PROJECT_PREFIX = re.compile(r"^\s*(\d+)_")
+_MISSING = object()
 
 
 class DuplicateProjectName(ValueError):
     """A normalized project name is already used by a non-deleted project."""
+
+
+class DuplicateClickupTaskId(ValueError):
+    """A ClickUp task ID is already linked to another project."""
 
 
 def _normalize_project_name(value: str) -> str:
@@ -101,6 +107,7 @@ def check_project_name(db: Session, *, name: str, ctx: AuthContext) -> list[Proj
 
 
 def create_project(db: Session, *, body: ProjectCreate, ctx: AuthContext, commit: bool = True) -> Project:
+    from app.services.billing import notify_billing_ready
     """Create a project and its audit trail atomically. Permission is checked
     here as well as by the route so no alternate caller can bypass RBAC.
     With the default ``commit=True`` the service commits and returns the ORM
@@ -181,6 +188,9 @@ def create_project(db: Session, *, body: ProjectCreate, ctx: AuthContext, commit
             changed_by_person_id=ctx.person_id,
             note="Criação manual via API.",
         )
+        complete_certified_project(db, project, actor_person_id=ctx.person_id)
+        # Faturação: o Financeiro é avisado de que a adjudicação pode ser faturada.
+        notify_billing_ready(db, project)
 
         if commit:
             db.commit()
@@ -542,6 +552,56 @@ def update_project(
                 f"{Perm.PROJECT_EDIT_OWN_PROGRESS}: {', '.join(disallowed_fields)})"
             )
 
+    clickup_task_id = changed_fields.pop("clickup_task_id", _MISSING)
+    clickup_links: list[ProjectExternalId] = []
+    if clickup_task_id is not _MISSING:
+        if clickup_task_id is not None:
+            collision = (
+                db.query(ProjectExternalId)
+                .filter(
+                    ProjectExternalId.source_system == "clickup",
+                    ProjectExternalId.external_id == clickup_task_id,
+                    ProjectExternalId.project_id != project.id,
+                )
+                .first()
+            )
+            if collision is not None:
+                raise DuplicateClickupTaskId("Este ID ClickUp já está ligado a outro projeto.")
+        clickup_links = (
+            db.query(ProjectExternalId)
+            .filter(ProjectExternalId.project_id == project.id, ProjectExternalId.source_system == "clickup")
+            .order_by(ProjectExternalId.created_at, ProjectExternalId.id)
+            .all()
+        )
+        current_link = clickup_links[0] if clickup_links else None
+        old_clickup_task_id = current_link.external_id if current_link else None
+        if old_clickup_task_id != clickup_task_id:
+            record_project_change(
+                db,
+                project_id=project.id,
+                field_name="clickup_task_id",
+                old_value=old_clickup_task_id,
+                new_value=clickup_task_id,
+                source="ui",
+                changed_by_person_id=ctx.person_id,
+                note="Edição manual via API.",
+            )
+            if clickup_task_id is None:
+                if current_link is not None:
+                    db.delete(current_link)
+            elif current_link is not None:
+                current_link.external_id = clickup_task_id
+            else:
+                db.add(
+                    ProjectExternalId(
+                        project_id=project.id,
+                        source_system="clickup",
+                        external_id=clickup_task_id,
+                    )
+                )
+        for duplicate_link in clickup_links[1:]:
+            db.delete(duplicate_link)
+
     for field_name, new_value in changed_fields.items():
         old_value = getattr(project, field_name)
         if old_value == new_value:
@@ -558,7 +618,23 @@ def update_project(
         )
         setattr(project, field_name, new_value)
 
-    db.commit()
+    try:
+        db.commit()
+    except IntegrityError as exc:
+        db.rollback()
+        if clickup_task_id is not _MISSING and clickup_task_id is not None:
+            collision = (
+                db.query(ProjectExternalId)
+                .filter(
+                    ProjectExternalId.source_system == "clickup",
+                    ProjectExternalId.external_id == clickup_task_id,
+                    ProjectExternalId.project_id != project.id,
+                )
+                .first()
+            )
+            if collision is not None:
+                raise DuplicateClickupTaskId("Este ID ClickUp já está ligado a outro projeto.") from exc
+        raise
     db.refresh(project)
     return project
 
@@ -576,6 +652,8 @@ def change_lifecycle_status(
     `project_history` (quem, quando, de/para, nota) e devolve, além do
     projeto, um aviso opcional quando a mudança salta estados (D6 — livre, só
     avisa). Repetir o estado atual é um no-op: sem histórico, sem aviso."""
+    from app.services.billing import notify_billing_ready
+
     if not can_change_project_status(ctx, project):
         raise PermissionDenied(Perm.PROJECT_CHANGE_STATUS)
     if new_status not in LIFECYCLE_STATUS_CODES:
@@ -594,6 +672,9 @@ def change_lifecycle_status(
         note=note.strip() or "Mudança de estado via API.",
     )
     project.lifecycle_status = new_status
+    # Certificado final: o processo fica todo concluído (pedido de Operações, 19/11/2026).
+    complete_certified_project(db, project, actor_person_id=ctx.person_id)
+    notify_billing_ready(db, project)
     db.commit()
     db.refresh(project)
     return project, status_change_warning(old_status, new_status)

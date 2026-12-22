@@ -11,6 +11,7 @@ from fastapi import APIRouter, Depends, HTTPException, Query
 from sqlalchemy.orm import Session
 
 from app.db import get_db
+from app.services.billing import notify_billing_ready
 from app.models.people import Person
 from app.schemas.project_data import (
     ProjectCommunicationDataRead,
@@ -22,11 +23,14 @@ from app.schemas.project_data import (
     ProjectLicensingDataUpdate,
 )
 from app.security.current_user import get_auth_context
+from app.security.perm import Perm
 from app.security.permissions import (
     AuthContext,
+    can_view_project,
     can_edit_project_communication_data,
     can_edit_project_installation_data,
     can_edit_project_licensing_data,
+    can_edit_list_provisional_certificate,
     can_view_project_communication_data,
     can_view_project_credentials,
     can_view_project_installation_data,
@@ -48,8 +52,10 @@ from app.services.project_data import (
     upsert_installation_data,
     upsert_licensing_data,
 )
-from app.api.deps import get_visible_project_or_404
+from app.api.deps import get_visible_project_or_404, visible_project_or_404
 from app.models.project import Project
+from app.services.projects import get_project_channel_project
+from app.schemas.projects import ProjectRead
 
 router = APIRouter(prefix="/api/projects", tags=["project-data"])
 
@@ -107,18 +113,41 @@ def get_licensing_data_endpoint(
     return _licensing_read(data)
 
 
-@router.patch("/{project_id}/licensing-data", response_model=ProjectLicensingDataRead)
+@router.patch("/{project_id}/licensing-data", response_model=ProjectLicensingDataRead | ProjectRead)
 def update_licensing_data_endpoint(
     project_id: uuid.UUID,
     body: ProjectLicensingDataUpdate,
     db: Session = Depends(get_db),
-    project: Project = Depends(get_visible_project_or_404),
     ctx: AuthContext = Depends(get_auth_context),
-) -> ProjectLicensingDataRead:
-    if not can_edit_project_licensing_data(ctx, project):
+) -> ProjectLicensingDataRead | ProjectRead:
+    if ctx.has_permission(Perm.PROJECT_LIST_PROVISIONAL_CERTIFICATE_EDIT_ALL):
+        project = get_project_channel_project(db, ctx, project_id)
+        if project is None:
+            raise HTTPException(status_code=404, detail="Projeto não encontrado ou sem permissão para o ver.")
+    else:
+        project = visible_project_or_404(db, ctx, project_id)
+
+    full_edit = can_edit_project_licensing_data(ctx, project)
+    narrow_edit = not full_edit and can_edit_list_provisional_certificate(ctx, project)
+    if not full_edit and not narrow_edit:
         raise HTTPException(status_code=403, detail="Sem permissão para editar dados de licenciamento.")
     changes = body.model_dump(exclude_unset=True)
+    if narrow_edit and (
+        not changes or set(changes) != {"provisional_certificate_date"}
+    ):
+        raise HTTPException(
+            status_code=403,
+            detail="Só pode alterar a data do certificado provisório deste projeto na lista.",
+        )
     data = upsert_licensing_data(db, project_id=project_id, changes=changes, changed_by_person_id=ctx.person_id)
+    if changes.get("provisional_certificate_date") is not None:
+        # Certificado provisório com a obra entregue: o certificado final pode ser faturado.
+        if notify_billing_ready(db, project):
+            db.commit()
+    if not can_view_project(ctx, project):
+        from app.api.routes_projects import _to_read
+
+        return _to_read(db, project, ctx)
     return _licensing_read(data)
 
 
@@ -134,7 +163,7 @@ def get_communication_data_endpoint(
     data = get_communication_data(db, project_id)
     if data is None:
         return ProjectCommunicationDataRead(project_id=project_id)
-    return ProjectCommunicationDataRead.model_validate(data)
+    return ProjectCommunicationDataRead.from_model(data)
 
 
 @router.patch("/{project_id}/communication-data", response_model=ProjectCommunicationDataRead)
@@ -151,7 +180,7 @@ def update_communication_data_endpoint(
     data = upsert_communication_data(
         db, project_id=project_id, changes=changes, changed_by_person_id=ctx.person_id
     )
-    return ProjectCommunicationDataRead.model_validate(data)
+    return ProjectCommunicationDataRead.from_model(data)
 
 
 @router.get("/{project_id}/data-history", response_model=list[ProjectDataHistoryRead])

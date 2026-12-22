@@ -10,6 +10,80 @@ import { StaticSessionProvider } from "../session/SessionContext";
 import { ToastProvider } from "../components/Toast";
 import { renderWithProviders } from "../test/render";
 import Inventory, { LEGACY_INVENTORY_CATEGORY_ALIASES } from "./Inventory";
+
+const CATEGORY_KEYS: Record<string, string> = {
+  Painéis: "paineis",
+  Inversores: "inversores",
+  Baterias: "baterias",
+  Estruturas: "estruturas",
+  "Cabos DC": "cabosdc",
+  "Cabos AC": "cabosac",
+  "Proteções/Quadros": "protecoesquadros",
+  Conectores: "conectores",
+  "Monitorização/Comunicação": "monitorizacaocomunicacao",
+  Consumíveis: "consumiveis",
+  Outros: "outros",
+  "Outros/Sem categoria": "outrossemcategoria",
+  "Cabo DC": "cabosdc",
+  "Cabo AC": "cabosac",
+  Painel: "paineis",
+  "Painéis solares": "paineis",
+  Inversor: "inversores",
+  Bateria: "baterias",
+  Estrutura: "estruturas",
+  Conector: "conectores",
+  Consumível: "consumiveis",
+  Ferramentas: "ferramentas",
+  "Ferramentas Plus": "ferramentasplus",
+  "Módulos antigos": "modulosantigos",
+  "FERRAMENTAS!!!": "ferramentas",
+  Straße: "strasse",
+  STRASSE: "strasse",
+};
+
+const CATEGORY_SLUGS: Record<string, string> = {
+  Painéis: "paineis",
+  Inversores: "inversores",
+  Baterias: "baterias",
+  Estruturas: "estruturas",
+  "Cabos DC": "cabos-dc",
+  "Cabos AC": "cabos-ac",
+  "Proteções/Quadros": "protecoes-quadros",
+  Conectores: "conectores",
+  "Monitorização/Comunicação": "monitorizacao-comunicacao",
+  Consumíveis: "consumiveis",
+  Outros: "outros-sem-categoria",
+  "Outros/Sem categoria": "outros-sem-categoria--legado",
+  Ferramentas: "ferramentas",
+  "Ferramentas Plus": "ferramentas-plus",
+  "Módulos antigos": "modulos-antigos",
+};
+
+function categoryInfo(
+  name: string,
+  overrides: Partial<{
+    has_custom_image: boolean;
+    image_version: string | null;
+    category_key: string;
+    slug: string;
+    parent_name: string | null;
+    path: string[];
+    is_catalog: boolean;
+  }> = {},
+) {
+  const category_key = CATEGORY_KEYS[name] ?? name;
+  return {
+    name,
+    category_key,
+    slug: CATEGORY_SLUGS[name] ?? category_key,
+    has_custom_image: false,
+    image_version: null,
+    parent_name: null,
+    path: [name],
+    is_catalog: true,
+    ...overrides,
+  };
+}
 import type { Perm } from "../generated/permissions";
 
 const api = vi.hoisted(() => ({
@@ -18,6 +92,7 @@ const api = vi.hoisted(() => ({
   listInventoryMovements: vi.fn(),
   listInventoryCategories: vi.fn(),
   listInventoryCategoryDetails: vi.fn(),
+  createInventoryCategory: vi.fn(),
   getInventoryCategoryImageBlob: vi.fn(),
   getInventoryItemPhotoBlob: vi.fn(),
   listInventoryItemDocuments: vi.fn(),
@@ -32,6 +107,7 @@ const api = vi.hoisted(() => ({
   createCentralMovement: vi.fn(),
   createInventoryItem: vi.fn(),
   updateInventoryItem: vi.fn(),
+  deleteInventoryItem: vi.fn(),
   deactivateInventoryItem: vi.fn(),
   createInventoryLocation: vi.fn(),
   updateInventoryLocation: vi.fn(),
@@ -105,7 +181,7 @@ function renderWithHistory(initialEntry = "/inventory", permissions: Perm[] = ["
 
 async function openCategory(label: string) {
   const card = await screen.findByRole("button", {
-    name: (accessibleName) => accessibleName.includes(label) && accessibleName.includes("Ver artigos"),
+    name: `Ver artigos em ${label}`,
   });
   fireEvent.click(card);
 }
@@ -131,20 +207,21 @@ beforeEach(() => {
   ]);
   api.listInventoryCategoryDetails.mockResolvedValue([
     "Painéis", "Inversores", "Baterias", "Estruturas", "Cabos DC", "Cabos AC",
-    "Proteções/Quadros", "Conectores", "Monitorização/Comunicação", "Consumíveis", "Outros/Sem categoria",
-  ].map((name) => ({ name, has_custom_image: false, image_version: null })));
+    "Proteções/Quadros", "Conectores", "Monitorização/Comunicação", "Consumíveis", "Outros",
+  ].map((name) => categoryInfo(name)));
   api.getInventoryCategoryImageBlob.mockResolvedValue(new Blob(["category"], { type: "image/png" }));
   api.getInventoryItemPhotoBlob.mockResolvedValue(new Blob(["item"], { type: "image/jpeg" }));
   api.listInventoryItemDocuments.mockResolvedValue([]);
   api.getInventoryItemDocumentBlob.mockResolvedValue(new Blob(["pdf"], { type: "application/pdf" }));
   api.uploadInventoryItemDocument.mockResolvedValue({});
   api.deleteInventoryItemDocument.mockResolvedValue(undefined);
-  api.uploadInventoryCategoryImage.mockResolvedValue({ name: "Inversores", has_custom_image: true, image_version: "v2", content_type: "image/png" });
+  api.uploadInventoryCategoryImage.mockResolvedValue({ ...categoryInfo("Inversores", { has_custom_image: true, image_version: "v2" }), content_type: "image/png" });
   api.deleteInventoryCategoryImage.mockResolvedValue(undefined);
   api.uploadInventoryItemPhoto.mockResolvedValue({ has_photo: true, content_type: "image/jpeg" });
   api.deleteInventoryItemPhoto.mockResolvedValue(undefined);
   api.createInventoryItem.mockResolvedValue(item());
   api.updateInventoryItem.mockResolvedValue(item());
+  api.deleteInventoryItem.mockResolvedValue(undefined);
   api.reactivateInventoryItem.mockResolvedValue(item());
   api.deactivateInventoryItem.mockResolvedValue(item({ is_active: false }));
   api.createInventoryLocation.mockResolvedValue({
@@ -200,13 +277,14 @@ describe("Inventário", () => {
       me: makeMe({ permissions: ["inventory.view", "inventory.manage_central"] }),
     });
     await openCategory("Outros/Sem categoria");
-    fireEvent.click(await screen.findByRole("button", { name: /stock inicial/i }));
-    fireEvent.change(screen.getByLabelText("Quantidade"), { target: { value: "12.5" } });
-    fireEvent.change(screen.getByLabelText("Referência"), { target: { value: "Contagem Verde" } });
-    fireEvent.click(screen.getByRole("button", { name: /registar entrada/i }));
+    fireEvent.click(await screen.findByRole("button", { name: /dar entrada de/i }));
+    fireEvent.change(screen.getByLabelText(/^Quantidade/), { target: { value: "12.5" } });
+    fireEvent.change(screen.getByLabelText("Motivo"), { target: { value: "Contagem inicial" } });
+    fireEvent.change(screen.getByLabelText("Nota (opcional)"), { target: { value: "Contagem Verde" } });
+    fireEvent.click(within(screen.getByRole("dialog")).getByRole("button", { name: "Dar entrada" }));
     await waitFor(() =>
       expect(api.createOpeningStock).toHaveBeenCalledWith(
-        expect.objectContaining({ item_id: "item-1", quantity: "12.5", reference: "Contagem Verde" }),
+        expect.objectContaining({ item_id: "item-1", quantity: "12.5", reference: "Contagem inicial — Contagem Verde" }),
         "verde_milenar",
       ),
     );
@@ -279,88 +357,54 @@ describe("Inventário", () => {
     );
   });
 
-  it("só oferece localizações ativas do inventário escolhido num movimento", async () => {
+  it("regista uma saída ou perda com quantidade positiva, no armazém central da empresa", async () => {
     api.listInventoryLocations.mockResolvedValue([
       { id: "sc-central", code: "SC", name: "Central Solcor", location_type: "central", project_id: null, owner: "solcor", is_active: true },
       { id: "vm-central", code: "VM", name: "Central Verde", location_type: "central", project_id: null, owner: "verde_milenar", is_active: true },
-      { id: "sc-inactive", code: "SC-OLD", name: "Local inativo", location_type: "vehicle", project_id: null, owner: "solcor", is_active: false },
     ]);
+    api.createCentralMovement.mockResolvedValue({});
     renderWithProviders(<Inventory />, {
       me: makeMe({ permissions: ["inventory.view", "inventory.manage_central"] }),
     });
-    fireEvent.click(await screen.findByRole("button", { name: /registar movimento/i }));
-    const location = screen.getByLabelText("Localização");
-    expect(within(location).getByRole("option", { name: "Central Solcor" })).toBeInTheDocument();
-    expect(within(location).queryByRole("option", { name: "Central Verde" })).not.toBeInTheDocument();
-    expect(within(location).queryByRole("option", { name: "Local inativo" })).not.toBeInTheDocument();
-  });
-
-  it("mostra o detalhe do 400 ao transferir entre inventários", async () => {
-    api.listInventoryLocations.mockResolvedValue([
-      { id: "sc-central", code: "SC", name: "Central Solcor", location_type: "central", project_id: null, owner: "solcor", is_active: true },
-    ]);
-    api.createCentralMovement.mockRejectedValue(
-      new ApiError(400, "Não são permitidas transferências entre inventários diferentes."),
-    );
-    renderWithProviders(<Inventory />, {
-      me: makeMe({ permissions: ["inventory.view", "inventory.manage_central"] }),
-    });
-    fireEvent.click(await screen.findByRole("button", { name: /registar movimento/i }));
-    fireEvent.change(screen.getByLabelText("Tipo"), { target: { value: "transito_saida" } });
-    fireEvent.change(screen.getByLabelText("Origem"), { target: { value: "sc-central" } });
-    fireEvent.change(screen.getByLabelText("Destino"), { target: { value: "sc-central" } });
-    fireEvent.change(screen.getByLabelText("Quantidade"), { target: { value: "1" } });
-    fireEvent.click(screen.getByRole("button", { name: "Registar" }));
-    expect(await screen.findByText("Não são permitidas transferências entre inventários diferentes.")).toBeInTheDocument();
-  });
-
-  it("mostra o stock central com físico/reservado/disponível", async () => {
-    renderWithProviders(<Inventory />, { me: makeMe({ permissions: ["inventory.view"] }) });
-    await openCategory("Outros/Sem categoria");
-    expect((await screen.findAllByText("Cabo solar DC 6mm²")).length).toBeGreaterThan(0);
-    expect(screen.getByText("95.000 km")).toBeInTheDocument();
-    expect(screen.getByText("80.000 km")).toBeInTheDocument();
-  });
-
-  it("remove zeros decimais de artigos contados à unidade sem arredondar frações", async () => {
-    api.listInventoryItems.mockResolvedValue([
-      item({
-        unit: "un",
-        physical_stock: "1.000",
-        available_stock: "1.000",
-        total_reserved: "0.000",
-        min_stock: "0.000",
-      }),
-    ]);
-    api.listInventoryMovements.mockResolvedValue([movement({ quantity: "1.500" })]);
-    renderWithProviders(<Inventory />, { me: makeMe({ permissions: ["inventory.view"] }) });
-    await openCategory("Outros/Sem categoria");
-    await screen.findAllByText("Cabo solar DC 6mm²");
-    expect(screen.getAllByText("1 un").length).toBeGreaterThan(0);
-    expect(screen.getByText("1.500 un")).toBeInTheDocument();
-  });
-
-  it("assinala um item abaixo do stock mínimo", async () => {
-    api.listInventoryItems.mockResolvedValue([item({ below_min_stock: true })]);
-    renderWithProviders(<Inventory />, { me: makeMe({ permissions: ["inventory.view"] }) });
-    await openCategory("Outros/Sem categoria");
-    expect(await screen.findByText("Abaixo do mínimo")).toBeInTheDocument();
-  });
-
-  it("esconde 'Registar movimento' sem inventory.manage_central", async () => {
-    renderWithProviders(<Inventory />, { me: makeMe({ permissions: ["inventory.view"] }) });
-    await openCategory("Outros/Sem categoria");
-    await screen.findAllByText("Cabo solar DC 6mm²");
-    expect(screen.queryByRole("button", { name: /registar movimento/i })).not.toBeInTheDocument();
-  });
-
-  it("mostra 'Registar movimento' com inventory.manage_central", async () => {
-    renderWithProviders(<Inventory />, {
-      me: makeMe({ permissions: ["inventory.view", "inventory.manage_central"] }),
-    });
+    fireEvent.click(await screen.findByRole("button", { name: "Saída ou perda" }));
+    const dialog = screen.getByRole("dialog", { name: "Registar saída ou perda" });
+    expect(within(dialog).getByText(/Central Solcor/)).toBeInTheDocument();
+    fireEvent.click(within(dialog).getByRole("button", { name: /Cabo solar DC 6mm²/ }));
+    fireEvent.change(within(dialog).getByLabelText(/^Quantidade/), { target: { value: "200" } });
+    fireEvent.click(within(dialog).getByRole("button", { name: "Registar saída" }));
+    expect(await within(dialog).findByText(/Só há 95/)).toBeInTheDocument();
+    fireEvent.change(within(dialog).getByLabelText(/^Quantidade/), { target: { value: "2" } });
+    fireEvent.change(within(dialog).getByLabelText("Motivo"), { target: { value: "Partido ou danificado" } });
+    fireEvent.click(within(dialog).getByRole("button", { name: "Registar saída" }));
     await waitFor(() =>
-      expect(screen.getByRole("button", { name: /registar movimento/i })).toBeInTheDocument()
+      expect(api.createCentralMovement).toHaveBeenCalledWith(
+        expect.objectContaining({ item_id: "item-1", movement_type: "ajuste", quantity: "-2", location_id: "sc-central", reference: "Partido ou danificado" })
+      )
     );
+  });
+
+  it("mostra o erro do servidor na entrada", async () => {
+    api.createOpeningStock.mockRejectedValue(new ApiError(409, "A localização não pertence ao inventário selecionado."));
+    renderWithProviders(<Inventory />, {
+      me: makeMe({ permissions: ["inventory.view", "inventory.manage_central"] }),
+    });
+    fireEvent.click(await screen.findByRole("button", { name: /^Dar entrada$/ }));
+    const dialog = screen.getByRole("dialog", { name: "Dar entrada no armazém" });
+    fireEvent.change(within(dialog).getByLabelText("Artigo"), { target: { value: "cabo-dc" } });
+    fireEvent.click(within(dialog).getByRole("button", { name: /Cabo solar DC 6mm²/ }));
+    fireEvent.change(within(dialog).getByLabelText(/^Quantidade/), { target: { value: "1" } });
+    fireEvent.click(within(dialog).getByRole("button", { name: "Dar entrada" }));
+    expect(await within(dialog).findByText("A localização não pertence ao inventário selecionado.")).toBeInTheDocument();
+  });
+
+  it("mostra 'Dar entrada' e 'Saída ou perda' com inventory.manage_central, sem transferências", async () => {
+    renderWithProviders(<Inventory />, {
+      me: makeMe({ permissions: ["inventory.view", "inventory.manage_central"] }),
+    });
+    expect(await screen.findByRole("button", { name: /^Dar entrada$/ })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Saída ou perda" })).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: /registar movimento/i })).not.toBeInTheDocument();
+    expect(screen.queryByText(/Transferência/)).not.toBeInTheDocument();
   });
 
   it("lista os movimentos recentes", async () => {
@@ -431,18 +475,36 @@ describe("Inventário", () => {
     })));
   });
 
+  it("confirma a eliminação do artigo editado e mostra o conflito 409", async () => {
+    const message = "Este artigo já tem histórico; desativa-o em vez de o apagar.";
+    api.deleteInventoryItem.mockRejectedValue(new ApiError(409, message));
+    const confirm = vi.spyOn(window, "confirm").mockReturnValue(true);
+    renderWithProviders(<Inventory />, {
+      me: makeMe({ permissions: ["inventory.view", "inventory.manage_catalog"] }),
+    });
+    await openCategory("Outros/Sem categoria");
+    fireEvent.click(await screen.findByRole("button", { name: "Editar Cabo solar DC 6mm²" }));
+    fireEvent.click(await screen.findByRole("button", { name: "Apagar" }));
+
+    expect(confirm).toHaveBeenCalledWith("Tens a certeza?");
+    expect(api.deleteInventoryItem).toHaveBeenCalledWith("item-1");
+    expect(await within(screen.getByRole("dialog", { name: "Editar artigo" })).findByRole("alert")).toHaveTextContent(message);
+    confirm.mockRestore();
+  });
+
   it("regista stock inicial pela ação do artigo", async () => {
     renderWithProviders(<Inventory />, {
       me: makeMe({ permissions: ["inventory.view", "inventory.manage_central"] }),
     });
     await openCategory("Outros/Sem categoria");
-    fireEvent.click(await screen.findByRole("button", { name: /stock inicial/i }));
-    fireEvent.change(screen.getByLabelText("Quantidade"), { target: { value: "12.5" } });
-    fireEvent.change(screen.getByLabelText("Referência"), { target: { value: "Inventário físico" } });
-    fireEvent.click(screen.getByRole("button", { name: /registar entrada/i }));
+    fireEvent.click(await screen.findByRole("button", { name: /dar entrada de cabo/i }));
+    const dialog = screen.getByRole("dialog", { name: "Dar entrada no armazém" });
+    expect(within(dialog).getByText("Cabo solar DC 6mm²")).toBeInTheDocument();
+    fireEvent.change(within(dialog).getByLabelText(/^Quantidade/), { target: { value: "12.5" } });
+    fireEvent.click(within(dialog).getByRole("button", { name: "Dar entrada" }));
     await waitFor(() =>
       expect(api.createOpeningStock).toHaveBeenCalledWith(
-        expect.objectContaining({ item_id: "item-1", quantity: "12.5", reference: "Inventário físico" }),
+        expect.objectContaining({ item_id: "item-1", quantity: "12.5", reference: "Material recebido", idempotency_key: expect.any(String) }),
         "solcor",
       ),
     );
@@ -473,6 +535,351 @@ describe("Inventário", () => {
     expect(screen.getByText((_, element) => element?.tagName === "SPAN" && element.textContent?.trim() === "Categoria: Sem categoria")).toBeInTheDocument();
   });
 
+  it("cria uma categoria vazia para quem gere o catálogo e apresenta o cartão", async () => {
+    api.createInventoryCategory.mockResolvedValue(categoryInfo("Ferramentas"));
+    renderWithProviders(<Inventory />, {
+      me: makeMe({ permissions: ["inventory.view", "inventory.manage_catalog"] }),
+    });
+    await screen.findByRole("button", { name: /Criar categoria/ });
+    fireEvent.click(screen.getByRole("button", { name: /Criar categoria/ }));
+    const dialog = screen.getByRole("dialog", { name: "Criar categoria" });
+    fireEvent.change(within(dialog).getByLabelText("Nome da categoria"), { target: { value: "Ferramentas" } });
+    fireEvent.click(within(dialog).getByRole("button", { name: /^Criar categoria$/ }));
+
+    await waitFor(() => expect(api.createInventoryCategory).toHaveBeenCalledWith("Ferramentas"));
+    const card = await screen.findByRole("button", { name: "Ver artigos em Ferramentas" });
+    expect(within(card).getByText("0 artigos")).toBeInTheDocument();
+    expect(within(card).getByText(/— em stock/)).toBeInTheDocument();
+    fireEvent.click(card);
+    expect(await screen.findByRole("navigation", { name: "Trilho de navegação" })).toHaveTextContent("Ferramentas");
+    expect(await screen.findByText("Ainda não há artigos em Ferramentas.")).toBeInTheDocument();
+  });
+
+  it("cria uma subcategoria escolhendo a categoria-mãe pelo caminho", async () => {
+    api.listInventoryCategoryDetails.mockResolvedValue([
+      ...["Painéis", "Inversores", "Baterias", "Estruturas", "Cabos DC", "Cabos AC", "Proteções/Quadros", "Conectores", "Monitorização/Comunicação", "Consumíveis", "Outros"].map((name) => categoryInfo(name)),
+      categoryInfo("Cobre", { parent_name: "Cabos AC", path: ["Cabos AC", "Cobre"] }),
+    ]);
+    api.createInventoryCategory.mockResolvedValue(categoryInfo("Verde", {
+      parent_name: "Cobre",
+      path: ["Cabos AC", "Cobre", "Verde"],
+    }));
+    renderWithProviders(<Inventory />, {
+      me: makeMe({ permissions: ["inventory.view", "inventory.manage_catalog"] }),
+    });
+
+    fireEvent.click(await screen.findByRole("button", { name: /Criar categoria/ }));
+    const dialog = screen.getByRole("dialog", { name: "Criar categoria" });
+    fireEvent.change(within(dialog).getByLabelText("Categoria-mãe"), { target: { value: "Cobre" } });
+    fireEvent.change(within(dialog).getByLabelText("Nome da categoria"), { target: { value: "Verde" } });
+    fireEvent.click(within(dialog).getByRole("button", { name: "Criar subcategoria" }));
+
+    await waitFor(() => expect(api.createInventoryCategory).toHaveBeenCalledWith("Verde", "Cobre"));
+    expect(await screen.findByRole("button", { name: /Cabos AC › Cobre › Verde/ })).toBeInTheDocument();
+  });
+
+  it("esconde criar subcategoria para uma categoria legada que só existe nos artigos", async () => {
+    api.listInventoryCategoryDetails.mockResolvedValue([
+      ...["Painéis", "Inversores", "Baterias", "Estruturas", "Cabos DC", "Cabos AC", "Proteções/Quadros", "Conectores", "Monitorização/Comunicação", "Consumíveis", "Outros"].map((name) => categoryInfo(name)),
+      categoryInfo("Módulos antigos", { is_catalog: false }),
+    ]);
+    api.listInventoryItems.mockResolvedValue([item({ category: "Módulos antigos" })]);
+    renderWithProviders(<Inventory />, {
+      me: makeMe({ permissions: ["inventory.view", "inventory.manage_catalog"] }),
+      route: "/inventory?categoria=modulos-antigos",
+    });
+
+    await screen.findByRole("heading", { name: "Módulos antigos" });
+    expect(screen.queryByRole("button", { name: "Criar subcategoria" })).not.toBeInTheDocument();
+
+  });
+
+  it("mostra criar subcategoria para uma categoria do catálogo", async () => {
+    api.listInventoryCategoryDetails.mockResolvedValue([
+      ...["Painéis", "Inversores", "Baterias", "Estruturas", "Cabos DC", "Cabos AC", "Proteções/Quadros", "Conectores", "Monitorização/Comunicação", "Consumíveis", "Outros"].map((name) => categoryInfo(name)),
+      categoryInfo("Ferramentas"),
+    ]);
+    api.listInventoryItems.mockResolvedValue([item({ category: "Ferramentas" })]);
+    renderWithProviders(<Inventory />, {
+      me: makeMe({ permissions: ["inventory.view", "inventory.manage_catalog"] }),
+      route: "/inventory?categoria=ferramentas",
+    });
+    await screen.findByRole("heading", { name: "Ferramentas" });
+    expect(screen.getByRole("button", { name: "Criar subcategoria" })).toBeInTheDocument();
+  });
+
+  it("filtra a categoria-mãe pelos artigos das subcategorias", async () => {
+    api.listInventoryCategoryDetails.mockResolvedValue([
+      ...["Painéis", "Inversores", "Baterias", "Estruturas", "Cabos DC", "Cabos AC", "Proteções/Quadros", "Conectores", "Monitorização/Comunicação", "Consumíveis", "Outros"].map((name) => categoryInfo(name)),
+      categoryInfo("Cobre", { parent_name: "Cabos AC", path: ["Cabos AC", "Cobre"] }),
+      categoryInfo("Verde", { parent_name: "Cobre", path: ["Cabos AC", "Cobre", "Verde"] }),
+    ]);
+    api.listInventoryItems.mockResolvedValue([
+      item({ id: "leaf-item", name: "Artigo de folha", category: "Verde", category_key: "verde" }),
+      item({ id: "other-item", name: "Artigo fora da árvore", category: "Painéis", category_key: "paineis" }),
+    ]);
+    renderWithProviders(<Inventory />, { me: makeMe({ permissions: ["inventory.view"] }) });
+
+    await openCategory("Cabos AC");
+    expect(await screen.findByText("Artigo de folha")).toBeInTheDocument();
+    expect(screen.queryByText("Artigo fora da árvore")).not.toBeInTheDocument();
+    expect(screen.getByRole("heading", { name: "Cabos AC" })).toBeInTheDocument();
+  });
+
+  it("mostra o caminho hierárquico no seletor de categoria do artigo", async () => {
+    api.listInventoryCategoryDetails.mockResolvedValue([
+      ...["Painéis", "Inversores", "Baterias", "Estruturas", "Cabos DC", "Cabos AC", "Proteções/Quadros", "Conectores", "Monitorização/Comunicação", "Consumíveis", "Outros"].map((name) => categoryInfo(name)),
+      categoryInfo("Cobre", { parent_name: "Cabos AC", path: ["Cabos AC", "Cobre"] }),
+      categoryInfo("Verde", { parent_name: "Cobre", path: ["Cabos AC", "Cobre", "Verde"] }),
+    ]);
+    api.listInventoryItems.mockResolvedValue([
+      item({ id: "leaf-item", name: "Artigo de folha", category: "Verde", category_key: "verde" }),
+    ]);
+    renderWithProviders(<Inventory />, {
+      me: makeMe({ permissions: ["inventory.view", "inventory.manage_catalog"] }),
+    });
+
+    await openCategory("Cabos AC");
+    fireEvent.click(await screen.findByRole("button", { name: "Editar Artigo de folha" }));
+    const selector = screen.getByLabelText("Categoria");
+    expect(selector).toHaveValue("Verde");
+    expect(within(selector).getByRole("option", { name: /Cabos AC › Cobre › Verde/ })).toBeInTheDocument();
+  });
+
+  it("mostra e permite gerir a imagem de categorias quando ainda não há artigos", async () => {
+    api.listInventoryItems.mockResolvedValue([]);
+    api.createInventoryCategory.mockResolvedValue(categoryInfo("Ferramentas"));
+    api.uploadInventoryCategoryImage.mockResolvedValue({ ...categoryInfo("Ferramentas", { has_custom_image: true, image_version: "tools-v1" }), content_type: "image/png" });
+    vi.spyOn(URL, "createObjectURL").mockReturnValue("blob:empty-category-image");
+    vi.spyOn(URL, "revokeObjectURL").mockImplementation(() => undefined);
+    renderWithProviders(<Inventory />, {
+      me: makeMe({ permissions: ["inventory.view", "inventory.manage_catalog"] }),
+    });
+
+    await screen.findByText("Sem artigos de inventário ainda.");
+    fireEvent.click(screen.getByRole("button", { name: /Criar categoria/ }));
+    const dialog = screen.getByRole("dialog", { name: "Criar categoria" });
+    fireEvent.change(within(dialog).getByLabelText("Nome da categoria"), { target: { value: "Ferramentas" } });
+    fireEvent.click(within(dialog).getByRole("button", { name: /^Criar categoria$/ }));
+
+    const card = await screen.findByRole("button", { name: "Ver artigos em Ferramentas" });
+    expect(within(card).getByText("0 artigos")).toBeInTheDocument();
+    fireEvent.click(card);
+    expect(await screen.findByText("Ainda não há artigos em Ferramentas.")).toBeInTheDocument();
+    fireEvent.change(screen.getByLabelText("Selecionar imagem de categoria"), {
+      target: { files: [new File(["category image"], "ferramentas.png", { type: "image/png" })] },
+    });
+    fireEvent.click(screen.getByRole("button", { name: "Guardar imagem de categoria" }));
+    await waitFor(() => expect(api.uploadInventoryCategoryImage).toHaveBeenCalledWith("Ferramentas", expect.any(File)));
+  });
+
+  it("preserva categorias Unicode no cartão e na lista de artigos", async () => {
+    api.listInventoryCategoryDetails.mockResolvedValue([
+      categoryInfo("工具"),
+    ]);
+    api.listInventoryItems.mockResolvedValue([
+      item({ id: "unicode-item", name: "Alicate 工具", category: "工具" }),
+    ]);
+    renderWithProviders(<Inventory />, { me: makeMe({ permissions: ["inventory.view"] }) });
+
+    const card = await screen.findByRole("button", { name: "Ver artigos em 工具" });
+    expect(within(card).getByText("1 artigo")).toBeInTheDocument();
+    fireEvent.click(card);
+    expect(screen.getByRole("heading", { name: "工具" })).toBeInTheDocument();
+    expect(await screen.findByText("Alicate 工具")).toBeInTheDocument();
+  });
+
+  it("mantém a categoria legada reservada separada de Outros nos cartões e filtros", async () => {
+    api.listInventoryCategoryDetails.mockResolvedValue([
+      categoryInfo("Outros"),
+      categoryInfo("Outros/Sem categoria", {
+        category_key: "outrossemcategoria",
+        slug: "outros-sem-categoria--legado",
+        has_custom_image: true,
+        image_version: "legacy-image-v1",
+      }),
+    ]);
+    api.listInventoryItems.mockResolvedValue([
+      item({ id: "other-item", sku: "OTHER-ITEM", name: "Artigo Outros", category: "Outros", category_key: "outros" }),
+      item({
+        id: "legacy-other-item",
+        sku: "LEGACY-OTHER-ITEM",
+        name: "Artigo literal legado",
+        category: "Outros/Sem categoria",
+        category_key: "outrossemcategoria",
+      }),
+    ]);
+    renderWithHistory("/inventory");
+
+    const legacyCard = await screen.findByRole("button", { name: "Ver artigos em Outros/Sem categoria (legado)" });
+    expect(within(legacyCard).getByText("1 artigo")).toBeInTheDocument();
+    fireEvent.click(legacyCard);
+    await waitFor(() => expect(screen.getByTestId("router-search")).toHaveTextContent("?categoria=outros-sem-categoria--legado"));
+    expect(await screen.findByText("Artigo literal legado")).toBeInTheDocument();
+    expect(screen.queryByText("Artigo Outros")).not.toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole("button", { name: "Inventário" }));
+    const otherCard = await screen.findByRole("button", { name: "Ver artigos em Outros/Sem categoria" });
+    expect(within(otherCard).getByText("1 artigo")).toBeInTheDocument();
+    fireEvent.click(otherCard);
+    await waitFor(() => expect(screen.getByTestId("router-search")).toHaveTextContent("?categoria=outros-sem-categoria"));
+    expect(await screen.findByText("Artigo Outros")).toBeInTheDocument();
+    expect(screen.queryByText("Artigo literal legado")).not.toBeInTheDocument();
+  });
+
+  it("usa a chave e imagem do backend para juntar Straße/STRASSE num único cartão", async () => {
+    api.listInventoryCategoryDetails.mockResolvedValue([
+      categoryInfo("Straße", { category_key: "strasse", slug: "strasse", has_custom_image: true, image_version: "unicode-v1" }),
+      categoryInfo("工具"),
+      categoryInfo("材料"),
+    ]);
+    api.listInventoryItems.mockResolvedValue([
+      item({ id: "street-1", name: "Artigo Straße", category: "Straße", category_key: "strasse" }),
+      item({ id: "street-2", name: "Artigo STRASSE", category: "STRASSE", category_key: "strasse" }),
+      item({ id: "tools", name: "Artigo ferramentas", category: "工具", category_key: "工具" }),
+      item({ id: "materials", name: "Artigo materiais", category: "材料", category_key: "材料" }),
+    ]);
+    vi.spyOn(URL, "createObjectURL").mockReturnValue("blob:shared-strasse-image");
+    vi.spyOn(URL, "revokeObjectURL").mockImplementation(() => undefined);
+    renderWithProviders(<Inventory />, { me: makeMe({ permissions: ["inventory.view"] }) });
+    await screen.findByRole("combobox", { name: "Pesquisar inventário" });
+
+    const streetCards = await screen.findAllByRole("button", { name: "Ver artigos em Straße" });
+    expect(streetCards).toHaveLength(1);
+    expect(within(streetCards[0]).getByText("2 artigos")).toBeInTheDocument();
+    expect(streetCards[0].querySelector("img.inventory-illustration--photo")).toHaveAttribute("src", "blob:shared-strasse-image");
+    expect(screen.getAllByRole("button", { name: "Ver artigos em 工具" })).toHaveLength(1);
+    expect(screen.getAllByRole("button", { name: "Ver artigos em 材料" })).toHaveLength(1);
+    await waitFor(() => expect(api.getInventoryCategoryImageBlob).toHaveBeenCalledWith("Straße", "unicode-v1"));
+    expect(api.getInventoryCategoryImageBlob.mock.calls.filter(([name]) => name === "STRASSE")).toHaveLength(0);
+  });
+
+  it("filtra Straße e STRASSE pelo slug canónico e mantém categorias chinesas distintas", async () => {
+    api.listInventoryCategoryDetails.mockResolvedValue([
+      categoryInfo("Straße", { category_key: "strasse", slug: "strasse" }),
+      categoryInfo("工具"),
+      categoryInfo("材料"),
+    ]);
+    api.listInventoryItems.mockResolvedValue([
+      item({ id: "street-1", name: "Artigo Straße", category: "Straße", category_key: "strasse" }),
+      item({ id: "street-2", name: "Artigo STRASSE", category: "STRASSE", category_key: "strasse" }),
+      item({ id: "tools", name: "Artigo ferramentas", category: "工具", category_key: "工具" }),
+      item({ id: "materials", name: "Artigo materiais", category: "材料", category_key: "材料" }),
+    ]);
+    renderWithHistory("/inventory?categoria=strasse");
+
+    expect(await screen.findByRole("heading", { name: "Straße" })).toBeInTheDocument();
+    expect(screen.getByText("Artigo Straße")).toBeInTheDocument();
+    expect(screen.getByText("Artigo STRASSE")).toBeInTheDocument();
+    expect(screen.queryByText("Artigo ferramentas")).not.toBeInTheDocument();
+    expect(screen.queryByText("Artigo materiais")).not.toBeInTheDocument();
+  });
+
+  it("abre categorias chinesas por slug do backend e não mistura os seus filtros", async () => {
+    api.listInventoryCategoryDetails.mockResolvedValue([
+      categoryInfo("Straße", { category_key: "strasse", slug: "strasse" }),
+      categoryInfo("工具"),
+      categoryInfo("材料"),
+    ]);
+    api.listInventoryItems.mockResolvedValue([
+      item({ id: "street", name: "Artigo de rua", category: "Straße", category_key: "strasse" }),
+      item({ id: "tools", name: "Artigo ferramentas", category: "工具", category_key: "工具" }),
+      item({ id: "materials", name: "Artigo materiais", category: "材料", category_key: "材料" }),
+    ]);
+    renderWithHistory("/inventory");
+    await openCategory("材料");
+
+    expect(await screen.findByTestId("router-search")).toHaveTextContent("?categoria=%E6%9D%90%E6%96%99");
+    expect(screen.getByRole("heading", { name: "材料" })).toBeInTheDocument();
+    expect(screen.getByText("Artigo materiais")).toBeInTheDocument();
+    expect(screen.queryByText("Artigo ferramentas")).not.toBeInTheDocument();
+    expect(screen.queryByText("Artigo de rua")).not.toBeInTheDocument();
+  });
+
+  it("associa e gere imagens por nome canónico persistido sem misturar categorias", async () => {
+    api.listInventoryCategoryDetails.mockResolvedValue([
+      categoryInfo("Ferramentas", { has_custom_image: true, image_version: "tools-v1" }),
+      categoryInfo("Ferramentas Plus", { has_custom_image: true, image_version: "plus-v1" }),
+    ]);
+    api.listInventoryItems.mockResolvedValue([
+      item({ id: "tools-item", name: "Alicate", category: "FERRAMENTAS!!!" }),
+      item({ id: "plus-item", name: "Chave", category: "Ferramentas Plus" }),
+    ]);
+    api.uploadInventoryCategoryImage.mockResolvedValue({ ...categoryInfo("Ferramentas", { has_custom_image: true, image_version: "tools-v2" }), content_type: "image/png" });
+    vi.spyOn(URL, "createObjectURL").mockReturnValue("blob:canonical-category-image");
+    vi.spyOn(URL, "revokeObjectURL").mockImplementation(() => undefined);
+    renderWithProviders(<Inventory />, {
+      me: makeMe({ permissions: ["inventory.view", "inventory.manage_catalog"] }),
+    });
+
+    await waitFor(() => {
+      expect(api.getInventoryCategoryImageBlob).toHaveBeenCalledWith("Ferramentas", "tools-v1");
+      expect(api.getInventoryCategoryImageBlob).toHaveBeenCalledWith("Ferramentas Plus", "plus-v1");
+    });
+    expect(api.getInventoryCategoryImageBlob.mock.calls.some(([name]) => name === "FERRAMENTAS!!!")).toBe(false);
+    const card = await screen.findByRole("button", { name: "Ver artigos em Ferramentas" });
+    fireEvent.click(card);
+    fireEvent.change(await screen.findByLabelText("Selecionar imagem de categoria"), {
+      target: { files: [new File(["tools image"], "tools.png", { type: "image/png" })] },
+    });
+    fireEvent.click(screen.getByRole("button", { name: "Guardar imagem de categoria" }));
+    await waitFor(() => expect(api.uploadInventoryCategoryImage).toHaveBeenCalledWith("Ferramentas", expect.any(File)));
+    fireEvent.click(screen.getByRole("button", { name: "Remover imagem de categoria" }));
+    await waitFor(() => expect(api.deleteInventoryCategoryImage).toHaveBeenCalledWith("Ferramentas"));
+    expect(api.deleteInventoryCategoryImage).not.toHaveBeenCalledWith("Ferramentas Plus");
+  });
+
+  it("não oferece criação de categorias a leitores", async () => {
+    renderWithProviders(<Inventory />, { me: makeMe({ permissions: ["inventory.view"] }) });
+    await screen.findByRole("combobox", { name: "Pesquisar inventário" });
+    expect(screen.queryByRole("button", { name: /Criar categoria/ })).not.toBeInTheDocument();
+  });
+
+  it("mostra categorias legadas só com pontuação com rótulos acessíveis e grupos separados", async () => {
+    const exclamationKey = "!legacy:synthetic-exclamation";
+    const questionKey = "!legacy:synthetic-question";
+    api.listInventoryItems.mockResolvedValue([
+      item({
+        id: "legacy-punctuation-one",
+        sku: "LEGACY-PUNCTUATION-ONE",
+        name: "Artigo legado de exclamação",
+        category: "!!!",
+        category_key: exclamationKey,
+      }),
+      item({
+        id: "legacy-punctuation-two",
+        sku: "LEGACY-PUNCTUATION-TWO",
+        name: "Artigo legado de interrogação",
+        category: "???",
+        category_key: questionKey,
+      }),
+    ]);
+    api.listInventoryCategoryDetails.mockResolvedValue([
+      categoryInfo("!!!", {
+        category_key: exclamationKey,
+        slug: "!legacy-slug:synthetic-exclamation",
+        has_custom_image: true,
+        image_version: "legacy-image-v1",
+      }),
+      categoryInfo("???", {
+        category_key: questionKey,
+        slug: "!legacy-slug:synthetic-question",
+      }),
+    ]);
+
+    renderWithProviders(<Inventory />, { me: makeMe({ permissions: ["inventory.view"] }) });
+
+    expect(await screen.findByRole("button", { name: "Ver artigos em !!! (legado)" })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Ver artigos em ??? (legado)" })).toBeInTheDocument();
+    await openCategory("!!! (legado)");
+
+    expect(await screen.findByText("Artigo legado de exclamação")).toBeInTheDocument();
+    expect(screen.queryByText("Artigo legado de interrogação")).not.toBeInTheDocument();
+    await waitFor(() =>
+      expect(api.getInventoryCategoryImageBlob).toHaveBeenCalledWith("!!!", "legacy-image-v1"),
+    );
+  });
+
   it("mantém a tabela de aliases sincronizada com o backend", () => {
     expect(LEGACY_INVENTORY_CATEGORY_ALIASES).toEqual({
       "Cabo AC": "Cabos AC",
@@ -500,14 +907,14 @@ describe("Inventário", () => {
 
   it("gere a imagem da categoria aberta e atualiza os metadados sem botões dentro do cartão", async () => {
     api.listInventoryCategoryDetails.mockResolvedValue([
-      { name: "Cabos DC", has_custom_image: false, image_version: null },
+      categoryInfo("Cabos DC"),
     ]);
-    api.uploadInventoryCategoryImage.mockResolvedValue({ name: "Cabos DC", has_custom_image: true, image_version: "v2", content_type: "image/png" });
+    api.uploadInventoryCategoryImage.mockResolvedValue({ ...categoryInfo("Cabos DC", { has_custom_image: true, image_version: "v2" }), content_type: "image/png" });
     vi.spyOn(URL, "createObjectURL").mockReturnValue("blob:category-image");
     vi.spyOn(URL, "revokeObjectURL").mockImplementation(() => undefined);
     renderWithHistory("/inventory", ["inventory.view", "inventory.manage_catalog"]);
 
-    const card = await screen.findByRole("button", { name: /Cabos DC.*Ver artigos/ });
+    const card = await screen.findByRole("button", { name: "Ver artigos em Cabos DC" });
     expect(card.querySelector("button")).toBeNull();
     expect(card.querySelector('input[type="file"]')).toBeNull();
     await openCategory("Cabos DC");
@@ -530,13 +937,13 @@ describe("Inventário", () => {
     expect(document.querySelector(".inventory-category-detail [data-testid=category-illustration]")).toBeInTheDocument();
 
     fireEvent.click(screen.getByRole("button", { name: "Inventário" }));
-    await screen.findByRole("button", { name: /Cabos DC.*Ver artigos/ });
+    await screen.findByRole("button", { name: "Ver artigos em Cabos DC" });
     expect(api.getInventoryCategoryImageBlob).toHaveBeenCalledTimes(3);
   });
 
   it("mantém a imagem da categoria aberta só para leitura sem inventory.manage_catalog", async () => {
     api.listInventoryCategoryDetails.mockResolvedValue([
-      { name: "Cabos DC", has_custom_image: true, image_version: "version-1" },
+      categoryInfo("Cabos DC", { has_custom_image: true, image_version: "version-1" }),
     ]);
     vi.spyOn(URL, "createObjectURL").mockReturnValue("blob:category-readonly");
     vi.spyOn(URL, "revokeObjectURL").mockImplementation(() => undefined);
@@ -551,7 +958,7 @@ describe("Inventário", () => {
 
   it("não oferece gestão na categoria agregada sem correspondência canónica da API", async () => {
     api.listInventoryCategoryDetails.mockResolvedValue([
-      { name: "Outros", has_custom_image: false, image_version: null },
+      categoryInfo("Outros"),
     ]);
     renderWithProviders(<Inventory />, {
       me: makeMe({ permissions: ["inventory.view", "inventory.manage_catalog"] }),
@@ -564,8 +971,8 @@ describe("Inventário", () => {
 
   it("usa has_custom_image e os metadados devolvidos pelo backend na ficha do artigo", async () => {
     api.listInventoryCategoryDetails.mockResolvedValue([
-      { name: "Inversores", has_custom_image: true, image_version: "2026-10-22T12:00:00Z" },
-      { name: "Painéis", has_custom_image: false, image_version: null },
+      categoryInfo("Inversores", { has_custom_image: true, image_version: "2026-10-22T12:00:00Z" }),
+      categoryInfo("Painéis"),
     ]);
     api.listInventoryItems.mockResolvedValue([item({
       id: "visual-item",
@@ -669,17 +1076,17 @@ describe("Inventário", () => {
     expect(screen.queryByText("Cabo de ligação")).not.toBeInTheDocument();
 
     fireEvent.keyDown(search, { key: "Escape" });
-    expect(await screen.findByRole("button", { name: /Cabos DC.*Ver artigos/ })).toBeInTheDocument();
+    expect(await screen.findByRole("button", { name: "Ver artigos em Cabos DC" })).toBeInTheDocument();
     expect(search).toHaveValue("");
   });
 
   it("esconde categorias vazias quando a opção está ativa", async () => {
     api.listInventoryItems.mockResolvedValue([item({ category: "Painéis" })]);
     renderWithProviders(<Inventory />, { me: makeMe({ permissions: ["inventory.view"] }) });
-    const panelCard = await screen.findByRole("button", { name: /Painéis.*Ver artigos/ });
-    expect(screen.getByRole("button", { name: /Inversores.*Ver artigos/ })).toBeInTheDocument();
+    const panelCard = await screen.findByRole("button", { name: "Ver artigos em Painéis" });
+    expect(screen.getByRole("button", { name: "Ver artigos em Inversores" })).toBeInTheDocument();
     fireEvent.click(screen.getByRole("checkbox", { name: "Esconder categorias vazias" }));
-    expect(screen.queryByRole("button", { name: /Inversores.*Ver artigos/ })).not.toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Ver artigos em Inversores" })).not.toBeInTheDocument();
     expect(panelCard).toBeInTheDocument();
   });
 
@@ -780,7 +1187,7 @@ describe("Inventário", () => {
 
     fireEvent.click(screen.getByRole("button", { name: "Voltar no histórico" }));
     await waitFor(() => expect(screen.getByTestId("router-search")).toHaveTextContent(""));
-    expect(screen.getByRole("button", { name: /Cabos DC.*Ver artigos/ })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Ver artigos em Cabos DC" })).toBeInTheDocument();
     fireEvent.click(screen.getByRole("button", { name: "Avançar no histórico" }));
     expect(await screen.findByRole("heading", { name: /Resultados para.*cabo 6/i })).toBeInTheDocument();
     expect(screen.getAllByText("Cabo solar DC 6mm²").length).toBeGreaterThan(0);
@@ -845,7 +1252,7 @@ describe("Inventário", () => {
 
   it("expõe o proprietário como controlo segmentado e envia o selecionado nos pedidos", async () => {
     renderWithProviders(<Inventory />, { me: makeMe({ permissions: ["inventory.view"] }) });
-    const group = await screen.findByRole("group", { name: "Inventário por proprietário" });
+    const group = await screen.findByRole("group", { name: "Empresa do inventário" });
     const solcor = within(group).getByRole("button", { name: "Solcor" });
     const verde = within(group).getByRole("button", { name: "Verde Milenar" });
     expect(solcor).toHaveAttribute("aria-pressed", "true");

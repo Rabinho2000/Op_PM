@@ -92,7 +92,7 @@
 
 .planning-combobox__clear:hover,
 .planning-combobox__clear:focus-visible {
-  background: var(--surface-2);
+  background: var(--hover-bg);
   color: var(--text);
 }
 
@@ -123,11 +123,11 @@
 
 .planning-combobox__option:hover,
 .planning-combobox__option--active {
-  background: var(--surface-2);
+  background: var(--hover-bg);
 }
 
 .planning-combobox__option[aria-selected="true"] {
-  color: var(--brand-strong);
+  color: var(--active-on-surface);
   font-weight: 700;
 }
 
@@ -165,11 +165,20 @@
   border-radius: 999px;
 }
 
+/* Linhas da grelha desenhadas em cada célula (e não pelo intervalo de 1px
+   entre colunas, que em larguras fracionárias pode desaparecer). */
 .planning-calendar-grid {
   display: grid;
-  gap: 1px;
+  gap: 0;
   overflow: hidden;
-  background: var(--border);
+  border-top: 1px solid var(--border);
+  /* A última coluna e a última linha encostam ao contorno do cartão. */
+  margin: 0 -1px -1px 0;
+}
+
+.planning-calendar-grid > .planning-calendar-day {
+  border-right: 1px solid var(--border);
+  border-bottom: 1px solid var(--border);
 }
 
 .planning-calendar-grid--week {
@@ -227,7 +236,7 @@
 
 .planning-day-add:hover,
 .planning-day-add:focus-visible {
-  background: var(--surface-2);
+  background: var(--hover-bg);
   color: var(--brand);
 }
 
@@ -237,11 +246,6 @@
   flex-direction: column;
   gap: 5px;
   min-width: 0;
-}
-
-.planning-calendar-day__more {
-  color: var(--text-muted);
-  font-size: 0.72rem;
 }
 
 .planning-event-chip {
@@ -276,11 +280,68 @@
   white-space: nowrap;
 }
 
+.planning-event-chip__recurrence {
+  flex: 0 0 auto;
+  color: var(--text-subtle);
+  font-weight: 800;
+}
+
 .planning-event-chip__title {
   min-width: 0;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
+}
+
+.planning-event-chip__people {
+  display: inline-flex;
+  align-items: center;
+  flex: 0 0 auto;
+  margin-left: auto;
+  padding-left: 4px;
+}
+
+.planning-event-chip__avatar {
+  --avatar-hue: 210;
+  display: inline-grid;
+  place-items: center;
+  flex: 0 0 auto;
+  width: 22px;
+  height: 22px;
+  margin-left: -6px;
+  /* O anel imita o fundo do chip para os avatares sobrepostos se separarem. */
+  border: 2px solid color-mix(in srgb, var(--planning-event-color, var(--surface)) 10%, var(--surface));
+  border-radius: 50%;
+  background: hsl(var(--avatar-hue) 55% 84%);
+  color: hsl(var(--avatar-hue) 60% 20%);
+  font-size: 0.58rem;
+  font-weight: 750;
+  line-height: 1;
+  box-sizing: border-box;
+}
+
+.planning-event-chip__avatar:first-child {
+  margin-left: 0;
+}
+
+.planning-event-chip__avatar--more {
+  --avatar-hue: 215;
+  width: auto;
+  min-width: 22px;
+  padding: 0 4px;
+  border-radius: 999px;
+  background: var(--surface-3);
+  color: var(--text-muted);
+}
+
+:root[data-theme="dark"] .planning-event-chip__avatar {
+  background: hsl(var(--avatar-hue) 38% 30%);
+  color: hsl(var(--avatar-hue) 70% 90%);
+}
+
+:root[data-theme="dark"] .planning-event-chip__avatar--more {
+  background: var(--surface-3);
+  color: var(--text-muted);
 }
 
 .planning-event-chip__source {
@@ -362,7 +423,7 @@
 }
 
 .planning-person-option:hover {
-  background: var(--surface-2);
+  background: var(--hover-bg);
 }
 
 .planning-person-option span:last-child {
@@ -540,4 +601,142 @@
   .planning-combobox {
     min-width: 0;
   }
+}
+
+/* Feriados (vindos da lista de feriados ativos) */
+.planning-calendar-day--holiday {
+  background: color-mix(in srgb, var(--info) 7%, var(--surface));
+}
+.planning-holiday {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  min-width: 0;
+  padding: 2px 6px;
+  border-left: 3px solid var(--info);
+  border-radius: 4px;
+  background: var(--info-soft);
+  color: var(--info);
+  font-size: 0.74rem;
+  font-weight: 600;
+}
+.planning-holiday__icon {
+  flex-shrink: 0;
+}
+.planning-holiday__name {
+  min-width: 0;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+/* Data + hora (24h) no formulário de evento. */
+.planning-datetime {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 96px;
+  gap: 6px;
+}
+
+/* Arrastar eventos entre dias. */
+.planning-event-chip--draggable {
+  cursor: grab;
+}
+.planning-event-chip--draggable:active {
+  cursor: grabbing;
+}
+.planning-calendar-day--drop {
+  background: color-mix(in srgb, var(--brand) 12%, var(--surface));
+  box-shadow: inset 0 0 0 2px var(--brand);
+}
+
+.planning-outlook-status {
+  display: inline-flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+
+/* ---------- Resumo semanal (contagem por tipo) ---------- */
+
+.planning-summary {
+  overflow-x: auto;
+}
+
+.planning-summary__table {
+  min-width: 560px;
+}
+
+.planning-summary__table th[scope="row"] {
+  font-weight: 500;
+  text-align: left;
+  white-space: nowrap;
+}
+
+.planning-summary__type {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.planning-summary__week {
+  text-align: center;
+}
+
+.planning-summary__week-number {
+  display: block;
+}
+
+.planning-summary__week-dates {
+  display: block;
+  font-size: 0.75rem;
+  font-weight: 400;
+  opacity: 0.8;
+}
+
+.planning-summary__cell,
+.planning-summary__total {
+  text-align: center;
+  font-variant-numeric: tabular-nums;
+}
+
+.planning-summary__cell.is-current {
+  background: var(--brand-soft);
+}
+
+.planning-summary__total {
+  font-weight: 700;
+}
+
+.planning-summary__table tfoot th,
+.planning-summary__table tfoot td {
+  font-weight: 700;
+  border-top: 2px solid var(--border-strong);
+}
+
+.planning-summary__count {
+  min-width: 32px;
+  padding: 2px 8px;
+  border: 1px solid transparent;
+  border-radius: var(--radius-sm);
+  background: none;
+  color: var(--brand-text);
+  font: inherit;
+  font-weight: 700;
+  cursor: pointer;
+}
+
+.planning-summary__count:hover,
+.planning-summary__count:focus-visible {
+  border-color: var(--brand-fill);
+  background: var(--surface);
+}
+
+.planning-summary__zero {
+  color: var(--text-muted);
+}
+
+.planning-summary__table th[scope="row"] {
+  text-transform: none;
+  letter-spacing: normal;
+  font-size: 0.9rem;
 }

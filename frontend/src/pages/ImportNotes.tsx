@@ -17,6 +17,8 @@ import Icon from "../components/Icon";
 import { useToast } from "../components/Toast";
 import { Alert, Badge, Card, PageHeader } from "../components/ui";
 
+const MAX_NOTES_IMPORT_BYTES = 20 * 1024 * 1024;
+
 const FIELD_LABELS: Record<string, string> = {
   client_name: "Cliente",
   client_contact: "Contacto",
@@ -54,6 +56,7 @@ function MappedFieldsPreview({ mapped }: { mapped: FieldImportBatch["records"][n
     ["Projeto", mapped.project],
     ["Instalação", mapped.installation],
     ["Licenciamento", mapped.licensing],
+    ["Importação", mapped.import],
   ];
   return (
     <div className="grid">
@@ -132,6 +135,10 @@ export default function ImportNotes() {
 
   const handleFile = useCallback(async (file: File) => {
     setError(null);
+    if (file.size > MAX_NOTES_IMPORT_BYTES) {
+      setError("Ficheiro demasiado grande (máximo 20 MB).");
+      return;
+    }
     setUploading(true);
     try {
       const result = await previewNotesImport(file);
@@ -174,6 +181,7 @@ export default function ImportNotes() {
         result.created_new_project ? "Projeto criado a partir das notas iniciais." : "Projeto atualizado a partir das notas iniciais.",
         "success"
       );
+      for (const warning of result.warnings ?? []) notify(warning, "info");
       navigate(`/projects/${result.project_id}`);
     } catch (err) {
       notify(errorMessage(err, "Não foi possível aplicar a importação."), "error");
@@ -215,7 +223,7 @@ export default function ImportNotes() {
               {uploading ? "A processar…" : "Arraste aqui o ficheiro .html ou .json, ou clique para escolher"}
             </p>
             <p className="small muted" style={{ margin: 0 }}>
-              Aceita o HTML exportado pelo formulário (com dados estruturados embutidos) ou o JSON gerado por ele.
+              Aceita o HTML ou JSON exportado pelo formulário, até 20 MB.
             </p>
             <input
               ref={fileInputRef}

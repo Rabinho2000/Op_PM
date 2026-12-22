@@ -46,6 +46,9 @@ Não é urgente agora, mas convém já pedir ou combinar:
 - Caixa de correio a usar para os envios, e que calendários partilhados
   contam (pergunta 4).
 - Se a política do tenant permite envio "em nome de" outro utilizador.
+- Planeamento → Outlook dos responsáveis: permissão de **aplicação**
+  `Calendars.ReadWrite` restrita à caixa do planeamento. Passos em
+  [OUTLOOK_CALENDAR_SYNC.md](OUTLOOK_CALENDAR_SYNC.md).
 
 ## 5. O que nos devolvem
 

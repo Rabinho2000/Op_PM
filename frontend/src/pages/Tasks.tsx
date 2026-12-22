@@ -315,7 +315,7 @@ function TaskCard({
           <Icon name="clock" size={12} /> {task.due_date ? relativeDayLabel(task.due_date, today) : "sem prazo"}
         </span>
         {task.assigned_to_display_name ? (
-          <Avatar name={task.assigned_to_display_name} small />
+          <Avatar name={task.assigned_to_display_name} personId={task.assigned_to_person_id} small />
         ) : (
           <span className="small muted">sem responsável</span>
         )}
@@ -352,7 +352,7 @@ function renderTaskCell(
     case "assignee":
       return task.assigned_to_display_name ? (
         <span style={{ display: "inline-flex", alignItems: "center", gap: 8 }}>
-          <Avatar name={task.assigned_to_display_name} small />
+          <Avatar name={task.assigned_to_display_name} personId={task.assigned_to_person_id} small />
           {task.assigned_to_display_name}
         </span>
       ) : (

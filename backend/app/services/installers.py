@@ -235,6 +235,69 @@ def update_work_plan(db: Session, *, project: Project, changes: dict, ctx: AuthC
         project.work_dates_estimated = False
     elif dates_changed:
         project.work_dates_estimated = False
+    if dates_changed and start is not None and end is not None:
+        _follow_work_window(db, project=project, start=start, end=end, ctx=ctx)
     db.commit()
     db.refresh(project)
     return project
+
+
+def update_project_installer_from_list(
+    db: Session, *, project: Project, installer_id: uuid.UUID | None, ctx: AuthContext
+) -> Project:
+    """Change only the main installer and clear its legacy team from the list.
+
+    This path intentionally does not touch work dates or team assignments. It
+    is reserved for the list-specific PM permission and is separate from the
+    full work-plan editor above.
+    """
+    if project.deleted_at is not None or not ctx.has_permission(Perm.PROJECT_INSTALLER_EDIT_ALL_PM):
+        raise PermissionDenied(Perm.PROJECT_INSTALLER_EDIT_ALL_PM)
+    installer = None
+    if installer_id is not None:
+        installer = db.get(Installer, installer_id)
+        if installer is None:
+            raise PlanError("Instalador não encontrado.")
+        if installer_id != project.installer_id and not installer.is_active:
+            raise PlanError("Este instalador está inativo.")
+
+    for field_name, new_value in (("installer_id", installer_id), ("installer_team_id", None)):
+        old_value = getattr(project, field_name)
+        if old_value == new_value:
+            continue
+        record_project_change(
+            db,
+            project_id=project.id,
+            field_name=field_name,
+            old_value=str(old_value) if old_value is not None else None,
+            new_value=str(new_value) if new_value is not None else None,
+            source="ui",
+            changed_by_person_id=ctx.person_id,
+            note="Instalador atualizado na lista.",
+        )
+        setattr(project, field_name, new_value)
+    db.commit()
+    db.refresh(project)
+    return project
+
+
+def _follow_work_window(db: Session, *, project: Project, start, end, ctx: AuthContext) -> None:
+    """As datas do plano de obra mandam: as equipas afectadas acompanham-nas
+    (e, com elas, as barras no Calendário de obras)."""
+    assignments = db.query(ProjectTeamAssignment).filter(ProjectTeamAssignment.project_id == project.id).all()
+    for assignment in assignments:
+        for field_name, value in (("start_date", start), ("end_date", end)):
+            old_value = getattr(assignment, field_name)
+            if old_value == value:
+                continue
+            record_project_change(
+                db,
+                project_id=project.id,
+                field_name=f"team_assignment.{field_name}",
+                old_value=str(old_value) if old_value is not None else None,
+                new_value=str(value),
+                source="ui",
+                changed_by_person_id=ctx.person_id,
+                note="Datas da equipa ajustadas às datas da obra.",
+            )
+            setattr(assignment, field_name, value)

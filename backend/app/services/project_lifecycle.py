@@ -16,7 +16,7 @@ from app.utils.text import lower_strip_accents
 
 # (código estável, rótulo). A ordem é a de apresentação.
 LIFECYCLE_STATUSES: tuple[tuple[str, str], ...] = (
-    ("on_hold_cliente", "On hold pelo cliente"),
+    ("on_hold_cliente", "On hold"),
     ("preparacao", "Preparação"),
     ("construcao", "Construção"),
     ("construido", "Construído"),

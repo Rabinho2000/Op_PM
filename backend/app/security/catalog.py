@@ -39,15 +39,19 @@ PERMISSIONS: dict[str, str] = {
     "inventory.view_assigned_installer": "Ver inventário por projeto dos meus instaladores associados",
     "project.edit_all": "Editar identidade/atribuição de qualquer projeto",
     "project.edit_own_progress": "Editar progresso/checklist dos projetos próprios",
+    "project.list_checkpoints_edit_all": "Editar as caixas de etapas-chave da lista em qualquer projeto (Project Manager)",
+    "project.list_provisional_certificate_edit_all": "Editar a data do certificado provisório na lista em qualquer projeto (Project Manager)",
+    "project.installer_edit_all_pm": "Definir o instalador na lista em qualquer projeto (Project Manager)",
     "workflow.update_progress": "Marcar subtarefas e pontos de contacto do processo dos projetos visíveis (todos, ou só os próprios como PM)",
     "project.plan_work": "Definir instalador, equipa e datas da obra dos projetos visíveis (todos, ou só os próprios como PM)",
     "installer.manage": "Criar/editar instaladores e as suas equipas",
     "project.change_status": "Alterar o estado do ciclo de vida dos projetos visíveis (todos, ou só os próprios como PM)",
     "cost.view": "Ver custos e margens",
     "cost.edit_estimate": "Editar custo estimado/orçamentado",
-    "cost.edit_real": "Editar/importar custo real (normalmente espelhado do Financial)",
+    "cost.edit_real": "Registar custos reais (compras/faturas) das obras visíveis",
     "payment.view": "Ver marcos de pagamento dos projetos visíveis",
     "payment.edit": "Marcar marcos de pagamento recebidos nos projetos visíveis",
+    "payment.edit_all_pm": "Ver e alterar marcos de pagamento em qualquer projeto (Project Manager)",
     "inventory.view": "Ver stock e movimentos",
     "inventory.edit": "Registar movimentos de stock",
     "material_request.create": "Criar pedido de material",
@@ -99,6 +103,11 @@ PERMISSIONS: dict[str, str] = {
     "project.safety_sheet.edit": "Editar a ficha de segurança do projeto",
     "project.credentials.edit": "Criar, editar e remover credenciais de portais do projeto",
     "project.credentials.reveal": "Revelar a password de uma credencial de portal (regista quem e quando)",
+    "reports.view_all": "Ver o relatório semanal/mensal de todos os PMs",
+    "reports.view_own": "Ver o próprio relatório semanal/mensal",
+    "app_credentials.view": "Ver a lista de credenciais das aplicações da empresa (sem passwords)",
+    "app_credentials.edit": "Criar, editar e remover credenciais das aplicações da empresa",
+    "app_credentials.reveal": "Revelar a password de uma aplicação da empresa (regista quem e quando)",
     "map.view": "Ver o mapa operacional (projetos, fornecedores, recolhas, pendências)",
     "supplier.view": "Ver a lista de fornecedores (contactos, tipos de material, localização)",
     "supplier.manage": "Criar/editar fornecedores",
@@ -118,6 +127,7 @@ PERMISSIONS: dict[str, str] = {
     "cable_design.view": "Consultar estudos de dimensionamento de cabos no âmbito do projeto",
     "cable_design.edit": "Criar, editar, aprovar e desativar estudos de dimensionamento de cabos",
     "cable_design.view_costs": "Abrir a ferramenta de dimensionamento (inclui preços e catálogos comerciais)",
+    # Banco de Horas: só Chefe de Operações, Administrador e PMs (migração c2e4a6b8d0f1).
     "time_bank.view_own": "Consultar os próprios lançamentos e saldo do Banco de Horas",
     "time_bank.view_all": "Consultar os lançamentos e saldos de todas as pessoas",
     "time_bank.manage_all": "Registar, ajustar, anular e importar Banco de Horas de qualquer pessoa",
@@ -125,11 +135,23 @@ PERMISSIONS: dict[str, str] = {
     "requests.create": "Enviar pedidos à equipa de operações",
     "requests.manage": "Ver e responder a todos os pedidos",
     "process_alert.use": "Subscrever alarmes de etapas do processo e ver as próprias notificações (in-app)",
+    "entity_color.manage": "Definir as cores globais dos PMs e dos instaladores (iguais para toda a gente)",
+    "vehicle.use": "Ver as viaturas partilhadas e gerir as próprias reservas e viagens",
 }
 
 # Matriz papel -> permissões concedidas por omissão.
+_PM_LIST_GLOBAL_PERMISSIONS = {
+    "project.list_checkpoints_edit_all",
+    "project.list_provisional_certificate_edit_all",
+    "project.installer_edit_all_pm",
+    "payment.edit_all_pm",
+}
 ROLE_PERMISSIONS: dict[str, list[str]] = {
-    ROLE_ADMIN: [code for code in PERMISSIONS if code != "calendar.view_all_pm"],
+    ROLE_ADMIN: [
+        code
+        for code in PERMISSIONS
+        if code != "calendar.view_all_pm" and code not in _PM_LIST_GLOBAL_PERMISSIONS
+    ],
     ROLE_CHEFE_OPERACOES: [
         "client_report.manage",
         "cable_design.view",
@@ -146,6 +168,7 @@ ROLE_PERMISSIONS: dict[str, list[str]] = {
         "payment.view",
         "cost.view",
         "cost.edit_estimate",
+        "cost.edit_real",
         "inventory.view",
         "inventory.edit",
         "material_request.create",
@@ -184,6 +207,10 @@ ROLE_PERMISSIONS: dict[str, list[str]] = {
         "project.safety_sheet.edit",
         "project.credentials.edit",
         "project.credentials.reveal",
+        "app_credentials.view",
+        "app_credentials.edit",
+        "reports.view_all",
+        "app_credentials.reveal",
         "map.view",
         "supplier.manage",
         "pickup_point.manage",
@@ -199,7 +226,9 @@ ROLE_PERMISSIONS: dict[str, list[str]] = {
         "time_bank.manage_all",
         "requests.create",
         "process_alert.use",
+        "vehicle.use",
         "requests.manage",
+        "entity_color.manage",
     ],
     ROLE_PM: [
         "client_report.manage",
@@ -212,11 +241,21 @@ ROLE_PERMISSIONS: dict[str, list[str]] = {
         "project.view_own",
         "project.view_all_pm_status",
         "payment.view",
+        "payment.edit_all_pm",
+        "project.list_checkpoints_edit_all",
+        "project.list_provisional_certificate_edit_all",
+        "project.installer_edit_all_pm",
         "project.edit_own_progress",
         "project.change_status",
         "cost.view",
+        # Custos reais das suas obras (compras/faturas), sem mexer no esperado.
+        "cost.edit_real",
         "inventory.view",
         "material_request.create",
+        # Decisão de negócio (28/11/2026): os PMs tratam o pedido de material do
+        # princípio ao fim — enviar, registar orçamento, aprovar e adjudicar.
+        "material_request.approve",
+        "material_request.adjudicate",
         "document.view",
         "document.edit",
         "calendar.propose",
@@ -254,6 +293,9 @@ ROLE_PERMISSIONS: dict[str, list[str]] = {
         "project.safety_sheet.edit",
         "project.credentials.edit",
         "project.credentials.reveal",
+        "app_credentials.view",
+        "app_credentials.reveal",
+        "reports.view_own",
         "map.view",
         "project_issue.view",
         "project_issue.manage",
@@ -265,11 +307,13 @@ ROLE_PERMISSIONS: dict[str, list[str]] = {
         "time_bank.log_own",
         "requests.create",
         "process_alert.use",
+        "vehicle.use",
     ],
     ROLE_COMERCIAL: [
         "client_report.view",
         "project.view_all",
-        "cost.view",
+        # Custos e preço de venda das obras: só Administrador, Chefe de
+        # Operações, PM e Financeiro (decisão de 30/11/2026).
         "document.view",
         "task.view_all",
         "absence.view_own",
@@ -283,10 +327,9 @@ ROLE_PERMISSIONS: dict[str, list[str]] = {
         # O formulário de notas iniciais é usado pelo Comercial/Sales
         # Support (papel não modelado à parte — reaproveita Comercial).
         "import.notes",
-        "time_bank.view_own",
-        "time_bank.log_own",
         "requests.create",
         "process_alert.use",
+        "vehicle.use",
     ],
     ROLE_FINANCEIRO: [
         "client_report.view",
@@ -294,9 +337,12 @@ ROLE_PERMISSIONS: dict[str, list[str]] = {
         "payment.view",
         "payment.edit",
         "cost.view",
+        "cost.edit_estimate",
         "cost.edit_real",
         "document.view",
         "task.view_all",
+        # Decisão de negócio (21/12/2026): financeiro vê o mapa de férias de todos.
+        "absence.view_all",
         "absence.view_own",
         "absence.manage_own",
         "project.view_installation_data",
@@ -305,10 +351,9 @@ ROLE_PERMISSIONS: dict[str, list[str]] = {
         "project_issue.view",
         "calendar.view",
         "performance.view_all",
-        "time_bank.view_own",
-        "time_bank.log_own",
         "requests.create",
         "process_alert.use",
+        "vehicle.use",
     ],
     ROLE_SUPORTE_OPERACOES: [
         "project.view_delegated",
@@ -327,10 +372,9 @@ ROLE_PERMISSIONS: dict[str, list[str]] = {
         "calendar.view",
         "absence.view_own",
         "absence.manage_own",
-        "time_bank.view_own",
-        "time_bank.log_own",
         "requests.create",
         "process_alert.use",
+        "vehicle.use",
     ],
     ROLE_INSTALLER_COLLABORATOR: [
         "project.view_assigned_installer",
@@ -338,8 +382,6 @@ ROLE_PERMISSIONS: dict[str, list[str]] = {
         "works_calendar.view_assigned_installer",
         "installer_team.view_assigned_installer",
         "inventory.view_assigned_installer",
-        "time_bank.view_own",
-        "time_bank.log_own",
         "requests.create",
     ],
 }

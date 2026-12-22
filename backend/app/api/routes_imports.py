@@ -5,14 +5,18 @@ satélite fora do `apply`. Ver docs/DATA_IMPORTS.md.
 from __future__ import annotations
 
 import json
+import logging
 import uuid
+from pathlib import Path
 from typing import cast
 
 from fastapi import APIRouter, Depends, File, HTTPException, UploadFile
 from sqlalchemy.orm import Session
 
+from app.api.routes_project_photos import attach_imported_project_photo
+from app.config import Settings, get_settings
 from app.db import get_db
-from app.models.imports import FieldImportBatch, FieldImportConflict, FieldImportRecord
+from app.models.imports import BATCH_STATUS_REJECTED, FieldImportBatch, FieldImportConflict, FieldImportRecord
 from app.schemas.imports import (
     ApplyImportRequest,
     ApplyImportResult,
@@ -49,6 +53,7 @@ from app.security.guards import require_permission
 from app.security.perm import Perm
 
 router = APIRouter(prefix="/api/imports", tags=["imports"])
+logger = logging.getLogger(__name__)
 
 
 require_import_notes = require_permission(Perm.IMPORT_NOTES, detail="Sem permissão para importar notas iniciais.")
@@ -196,9 +201,11 @@ async def preview_notes_endpoint(
 ) -> FieldImportBatchRead:
     content = await file.read(MAX_UPLOAD_BYTES + 1)
     if len(content) > MAX_UPLOAD_BYTES:
+        reason = f"Ficheiro demasiado grande (máximo {MAX_UPLOAD_BYTES // (1024 * 1024)} MB)."
+        logger.info("Preview de notas iniciais recusado: %s", reason)
         raise HTTPException(
             status_code=400,
-            detail=f"Ficheiro demasiado grande (máximo {MAX_UPLOAD_BYTES // (1024 * 1024)} MB).",
+            detail=reason,
         )
     try:
         batch = preview_notes_import(
@@ -207,12 +214,14 @@ async def preview_notes_endpoint(
     except DuplicateImportError as exc:
         raise HTTPException(status_code=409, detail=str(exc))
     except NotesImportError as exc:
+        logger.info("Preview de notas iniciais recusado por dados inválidos.")
         raise HTTPException(status_code=400, detail=str(exc))
     try:
         response = _batch_to_read(batch)
         db.commit()
         return response
     except NotesImportError as exc:
+        logger.info("Preview de notas iniciais recusado por dados inválidos.")
         raise HTTPException(status_code=400, detail=str(exc))
 
 
@@ -302,7 +311,10 @@ def resolve_conflict_endpoint(
 
 @router.post("/notes/apply", response_model=ApplyImportResult)
 def apply_notes_endpoint(
-    body: ApplyImportRequest, db: Session = Depends(get_db), ctx: AuthContext = Depends(require_import_notes)
+    body: ApplyImportRequest,
+    db: Session = Depends(get_db),
+    ctx: AuthContext = Depends(require_import_notes),
+    settings: Settings = Depends(get_settings),
 ) -> ApplyImportResult:
     try:
         _ensure_clean_import_session(db)
@@ -313,6 +325,13 @@ def apply_notes_endpoint(
     batch = db.get(FieldImportBatch, body.batch_id)
     if batch is None:
         raise HTTPException(status_code=404, detail="Lote de importação não encontrado.")
+    if batch.status == BATCH_STATUS_REJECTED:
+        batch.photo_candidate_bytes = None
+        db.commit()
+        raise HTTPException(status_code=400, detail="O lote de importação foi rejeitado.")
+    photo_candidate = batch.photo_candidate_bytes
+    stored_photo_path: Path | None = None
+    warnings: list[str] = []
     try:
         project = apply_notes_import(
             db,
@@ -321,23 +340,39 @@ def apply_notes_endpoint(
             applied_by_person_id=ctx.person_id,
             ctx=ctx,
         )
-        db.commit()
+        if photo_candidate is not None:
+            stored_photo_path, warning = attach_imported_project_photo(
+                db, project, ctx, photo_candidate, settings
+            )
+            if warning:
+                warnings.append(warning)
         current_record = (
             db.query(FieldImportRecord)
             .populate_existing()
             .filter(FieldImportRecord.batch_id == body.batch_id)
             .one_or_none()
         )
+        db.commit()
     except ImportPendingStateError as exc:
         db.commit()
         raise HTTPException(status_code=400, detail=str(exc))
     except NotesImportPermissionError as exc:
         db.rollback()
+        if stored_photo_path is not None:
+            stored_photo_path.unlink(missing_ok=True)
         raise HTTPException(status_code=403, detail=str(exc))
     except NotesImportError as exc:
+        if stored_photo_path is not None:
+            stored_photo_path.unlink(missing_ok=True)
         raise HTTPException(status_code=400, detail=str(exc))
+    except Exception:
+        db.rollback()
+        if stored_photo_path is not None:
+            stored_photo_path.unlink(missing_ok=True)
+        raise
     return ApplyImportResult(
         project_id=project.id,
         project_name=project.name,
         created_new_project=bool(current_record and current_record.is_new_project and body.target_project_id is None),
+        warnings=warnings,
     )

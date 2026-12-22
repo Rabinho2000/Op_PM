@@ -7,7 +7,16 @@ from app.models.people import Person
 from app.models.project import Project
 
 from app.security.catalog import PERMISSIONS, ROLE_PERMISSIONS
-from app.security.permissions import can_change_project_status, can_edit_project, can_view_project, can_view_project_payments, can_update_process, load_auth_context
+from app.security.permissions import (
+    can_change_project_status,
+    can_edit_project,
+    can_edit_project_payments,
+    can_edit_list_project_payments,
+    can_view_project,
+    can_view_project_payments,
+    can_update_process,
+    load_auth_context,
+)
 from app.services.projects import project_channel_visible_query, visible_projects_query
 
 
@@ -24,7 +33,7 @@ def test_pm_can_edit_only_own_project(db_session):
     assert can_edit_project(ctx, unrelated_project) is False
 
 
-def test_pm_cross_project_read_and_status_do_not_grant_other_writes_or_finance(db_session):
+def test_pm_cross_project_list_capabilities_do_not_grant_general_project_scope(db_session):
     pm_user = db_session.query(User).filter(User.email == "pm.um.sintetico@example.invalid").one()
     ctx = load_auth_context(db_session, pm_user)
     own_project = db_session.query(Project).filter(Project.pm_person_id == ctx.person_id).first()
@@ -40,7 +49,9 @@ def test_pm_cross_project_read_and_status_do_not_grant_other_writes_or_finance(d
     assert can_change_project_status(ctx, other_project) is True
     assert can_edit_project(ctx, other_project) is False
     assert can_update_process(ctx, other_project) is False
-    assert can_view_project_payments(ctx, other_project) is False
+    assert can_view_project_payments(ctx, other_project) is True
+    assert can_edit_project_payments(ctx, other_project) is False
+    assert can_edit_list_project_payments(ctx, other_project) is True
     assert can_view_project(ctx, other_project) is False
 
 
@@ -50,6 +61,16 @@ def test_pm_cross_project_capability_is_catalogued_but_not_general_or_financial(
     assert "project.view_all_pm_status" not in ROLE_PERMISSIONS["financeiro"]
     assert "project.view_all" not in ROLE_PERMISSIONS["project_manager"]
     assert "project.edit_all" not in ROLE_PERMISSIONS["project_manager"]
+    assert "payment.edit" not in ROLE_PERMISSIONS["project_manager"]
+    for code in (
+        "project.list_checkpoints_edit_all",
+        "project.list_provisional_certificate_edit_all",
+        "project.installer_edit_all_pm",
+        "payment.edit_all_pm",
+    ):
+        assert code in PERMISSIONS
+        assert code in ROLE_PERMISSIONS["project_manager"]
+        assert all(code not in ROLE_PERMISSIONS[role] for role in ROLE_PERMISSIONS if role != "project_manager")
 
 
 def test_pm_cannot_view_projects_outside_scope_without_view_all(db_session):

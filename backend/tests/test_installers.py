@@ -293,12 +293,14 @@ def test_no_history_when_nothing_changes(db_session, api_client):
     assert db_session.query(ProjectHistory).filter(ProjectHistory.project_id == project.id).count() == before
 
 
-def test_pm_plans_only_own_projects_and_others_are_404(db_session, api_client):
+def test_pm_cannot_edit_foreign_work_dates_with_installer_capability(db_session, api_client):
     own, other = _project(db_session, OWN), _project(db_session, OTHER)
     ok = _plan(api_client, own, email=PM_UM, work_end_date="2027-03-05")
     assert ok.status_code == 200 and ok.json()["can_plan_work"] is True
     out = _plan(api_client, other, email=PM_UM, work_end_date="2027-03-05")
-    assert out.status_code == 404  # nunca revela que existe
+    assert out.status_code == 403  # a permissão global da lista não autoriza datas da obra
+    db_session.refresh(other)
+    assert other.work_end_date != dt.date(2027, 3, 5)
 
 
 def test_read_only_role_cannot_plan(db_session, api_client):

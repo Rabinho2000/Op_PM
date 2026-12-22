@@ -259,10 +259,10 @@ def test_deleted_projects_do_not_contribute_to_goal_realization(db_session, api_
     db_session.add(task)
     db_session.flush()
 
-    def completed_task_ids() -> set[uuid.UUID]:
+    def completed_project_ids() -> set[uuid.UUID]:
         return {
-            completed.id
-            for completed, _project in _completed_projects_query(
+            completed_project.id
+            for _day, completed_project in _completed_projects_query(
                 db_session,
                 start=dt.date(2026, 1, 1),
                 end=dt.date(2026, 12, 31),
@@ -270,17 +270,17 @@ def test_deleted_projects_do_not_contribute_to_goal_realization(db_session, api_
             )
         }
 
-    assert task.id in completed_task_ids()
+    assert project.id in completed_project_ids()
     assert compute_goal_progress(db_session, goal, today=today).realized == baseline + 1
 
     assert _delete(api_client, project).status_code == 204
 
-    assert task.id not in completed_task_ids()
+    assert project.id not in completed_project_ids()
     assert compute_goal_progress(db_session, goal, today=today).realized == baseline
 
     restored = api_client.post(f"/api/projects/{project.id}/restore", headers=_headers())
     assert restored.status_code == 200, restored.text
-    assert task.id in completed_task_ids()
+    assert project.id in completed_project_ids()
     assert compute_goal_progress(db_session, goal, today=today).realized == baseline + 1
 
 

@@ -1,4 +1,5 @@
 import { normalizeSearchText } from "../utils/text";
+import { compareNatural } from "../utils/naturalSort";
 
 export interface InventorySearchableItem {
   id: string;
@@ -115,6 +116,6 @@ export function searchInventoryItems<T extends InventorySearchableItem>(
       rank: rankInventoryItem(item, query, getCategoryLabel?.(item)),
     }))
     .filter((entry): entry is { item: T; index: number; rank: number } => entry.rank !== null)
-    .sort((left, right) => left.rank - right.rank || left.item.name.localeCompare(right.item.name, "pt-PT") || left.index - right.index)
+    .sort((left, right) => left.rank - right.rank || compareNatural(left.item.name, right.item.name) || left.index - right.index)
     .map(({ item }) => item);
 }

@@ -357,11 +357,12 @@ export function buildPlanChange(
   target: Pick<TimelineRow, "installerId" | "teamId">
 ): WorkPlanInput | null {
   const changes: WorkPlanInput = {};
-  if (dates.start !== work.work_start_date || dates.end !== work.work_end_date) {
+  if (dates.start !== workStartDate(work) || dates.end !== workEndDate(work)) {
     changes.work_start_date = dates.start;
     changes.work_end_date = dates.end;
   }
-  if (target.installerId !== work.installer_id || target.teamId !== work.installer_team_id) {
+  const currentTeam = work.assignment_id ? work.team_id ?? null : work.installer_team_id;
+  if (target.installerId !== work.installer_id || target.teamId !== currentTeam) {
     changes.installer_id = target.installerId;
     changes.installer_team_id = target.teamId;
   }

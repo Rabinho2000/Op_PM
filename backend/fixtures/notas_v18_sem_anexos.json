@@ -1,0 +1,238 @@
+{
+ "versao": "18",
+ "gerado_em": "2026-12-15T16:55:54.606Z",
+ "pendencias": {
+  "conf": [],
+  "falta": [],
+  "erros": []
+ },
+ "calculado": {
+  "potencia_pico_kwp": 40.3,
+  "capacidade_total_kwh": null
+ },
+ "campos": {
+  "cliente": {
+   "rotulo": "Nome do cliente",
+   "tipo": "texto",
+   "valor": "Condominio Exemplo Ficticio",
+   "seccao": "comercial",
+   "estado": "respondido",
+   "obrigatorio": true
+  },
+  "nif": {
+   "rotulo": "NIF do cliente",
+   "tipo": "texto",
+   "valor": "999999990",
+   "seccao": "comercial",
+   "estado": "respondido",
+   "obrigatorio": true
+  },
+  "tipo_empresa": {
+   "rotulo": "Tipo de empresa",
+   "tipo": "select",
+   "valor": "Outra",
+   "seccao": "comercial",
+   "estado": "respondido",
+   "obrigatorio": true
+  },
+  "tipo_empresa_outra": {
+   "rotulo": "Qual o tipo de empresa",
+   "tipo": "texto",
+   "valor": "",
+   "seccao": "comercial",
+   "estado": "respondido",
+   "obrigatorio": true
+  },
+  "contacto_nome": {
+   "rotulo": "Pessoa de contacto no local",
+   "tipo": "texto",
+   "valor": "Ana Exemplo",
+   "seccao": "comercial",
+   "estado": "respondido",
+   "obrigatorio": true
+  },
+  "contacto_funcao": {
+   "rotulo": "Função dessa pessoa",
+   "tipo": "select",
+   "valor": "Gerente / administrador",
+   "seccao": "comercial",
+   "estado": "respondido",
+   "obrigatorio": true
+  },
+  "contacto_tel": {
+   "rotulo": "Telefone do contacto",
+   "tipo": "texto",
+   "valor": "910000000",
+   "seccao": "comercial",
+   "estado": "respondido",
+   "obrigatorio": true
+  },
+  "contacto_email": {
+   "rotulo": "Email do contacto",
+   "tipo": "texto",
+   "valor": "ana@example.com",
+   "seccao": "comercial",
+   "estado": "respondido",
+   "obrigatorio": true
+  },
+  "morada": {
+   "rotulo": "Morada da instalação",
+   "tipo": "area",
+   "valor": "Rua Ficticia 1, 1000-000 Lisboa",
+   "seccao": "comercial",
+   "estado": "respondido",
+   "obrigatorio": true
+  },
+  "coordenadas": {
+   "rotulo": "Coordenadas da instalação",
+   "tipo": "coord",
+   "valor": "38.71234567890123, -9.123456789012345",
+   "seccao": "comercial",
+   "estado": "respondido",
+   "obrigatorio": true
+  },
+  "cpe": {
+   "rotulo": "CPE (código do ponto de entrega)",
+   "tipo": "texto",
+   "valor": "PT0002000000000000XX",
+   "seccao": "comercial",
+   "estado": "respondido",
+   "obrigatorio": true
+  },
+  "paineis": {
+   "rotulo": "Painéis",
+   "tipo": "par",
+   "valor": {
+    "qtd": "62",
+    "wp": "650"
+   },
+   "seccao": "comercial",
+   "estado": "respondido",
+   "obrigatorio": true
+  },
+  "inversores": {
+   "rotulo": "Inversores",
+   "tipo": "tabela",
+   "valor": [
+    {
+     "cat": "",
+     "modelo": "Inversor Fotovoltaico Exemplo 30.0 TP",
+     "qtd": "1"
+    }
+   ],
+   "seccao": "comercial",
+   "estado": "respondido",
+   "obrigatorio": true
+  },
+  "bateria": {
+   "rotulo": "Baterias",
+   "tipo": "bateria",
+   "valor": {
+    "modelo": "Sem baterias",
+    "qtd": ""
+   },
+   "seccao": "comercial",
+   "estado": "respondido",
+   "obrigatorio": true
+  },
+  "backup": {
+   "rotulo": "Backup box",
+   "tipo": "backup",
+   "valor": {
+    "modelo": "Nenhuma",
+    "qtd": ""
+   },
+   "seccao": "comercial",
+   "estado": "respondido",
+   "obrigatorio": true
+  },
+  "extras": {
+   "rotulo": "Outros equipamentos",
+   "tipo": "tabela",
+   "valor": [],
+   "seccao": "comercial",
+   "estado": "em_falta",
+   "obrigatorio": false
+  },
+  "injecao": {
+   "rotulo": "Instalação com ou sem injeção",
+   "tipo": "escolha",
+   "valor": "Com injeção",
+   "seccao": "comercial",
+   "estado": "respondido",
+   "obrigatorio": true
+  },
+  "om": {
+   "rotulo": "A venda inclui O&M?",
+   "tipo": "escolha",
+   "valor": "Não",
+   "seccao": "comercial",
+   "estado": "respondido",
+   "obrigatorio": true
+  },
+  "rgpd": {
+   "rotulo": "Declaração de Consentimento (RGPD) recolhida?",
+   "tipo": "escolha",
+   "valor": "Sim",
+   "seccao": "comercial",
+   "estado": "respondido",
+   "obrigatorio": true
+  },
+  "upac": {
+   "rotulo": "Já existe UPAC no local?",
+   "tipo": "escolha",
+   "valor": "Não",
+   "seccao": "comercial",
+   "estado": "respondido",
+   "obrigatorio": true
+  },
+  "urgencia": {
+   "rotulo": "Há algum fator de urgência?",
+   "tipo": "area",
+   "valor": "Sem urgencia (exemplo).",
+   "seccao": "comercial",
+   "estado": "respondido",
+   "obrigatorio": true
+  },
+  "observacoes": {
+   "rotulo": "Observações",
+   "tipo": "area",
+   "valor": "Observacoes de exemplo.",
+   "seccao": "comercial",
+   "estado": "respondido",
+   "obrigatorio": false
+  },
+  "anexos": {
+   "rotulo": "Anexos",
+   "tipo": "anexos",
+   "valor": [],
+   "seccao": "comercial",
+   "estado": "em_falta",
+   "obrigatorio": false
+  },
+  "pasta_projeto": {
+   "rotulo": "Nome da pasta do projeto em Projects",
+   "tipo": "texto",
+   "valor": "999_Exemplo_EPC_Ficticio_PV",
+   "seccao": "sales_support",
+   "estado": "respondido",
+   "obrigatorio": true
+  },
+  "divergencia": {
+   "rotulo": "O dimensionamento tem alguma coisa que não corresponde ao vendido?",
+   "tipo": "escolha",
+   "valor": "Não",
+   "seccao": "sales_support",
+   "estado": "respondido",
+   "obrigatorio": true
+  },
+  "pressupostos": {
+   "rotulo": "Pressupostos da proposta",
+   "tipo": "area",
+   "valor": "Pressupostos de exemplo.",
+   "seccao": "sales_support",
+   "estado": "respondido",
+   "obrigatorio": false
+  }
+ }
+}

@@ -24,6 +24,10 @@ _MAX_ERROR_DETAIL = 300
 class GraphDeliveryError(RuntimeError):
     """O Entra ou o Graph recusaram o pedido; a mensagem traz o código devolvido."""
 
+    def __init__(self, message: str, *, status: int | None = None):
+        super().__init__(message)
+        self.status = status
+
 
 def _error_detail(exc: error.HTTPError) -> str:
     """Código/descrição do erro devolvido pelo Entra/Graph — nunca o pedido."""
@@ -39,8 +43,11 @@ def _error_detail(exc: error.HTTPError) -> str:
     return detail.strip(": ")[:_MAX_ERROR_DETAIL]
 
 
-class GraphMailSender:
-    """Sender Graph client-credentials, com transporte injetável para testes."""
+class GraphApplicationClient:
+    """Cliente Graph client-credentials, com transporte injetável para testes.
+
+    Base comum ao envio de email e à sincronização de calendário.
+    """
 
     def __init__(self, settings: Settings, *, transport: Any | None = None):
         if not settings.graph_enabled:
@@ -65,7 +72,7 @@ class GraphMailSender:
             with self._transport(req, timeout=_TIMEOUT_SECONDS) as response:
                 return response.read()
         except error.HTTPError as exc:
-            raise GraphDeliveryError(f"{what}: HTTP {exc.code} {_error_detail(exc)}".strip()) from exc
+            raise GraphDeliveryError(f"{what}: HTTP {exc.code} {_error_detail(exc)}".strip(), status=exc.code) from exc
         except error.URLError as exc:
             raise GraphDeliveryError(f"{what}: falha de rede ({exc.reason})") from exc
 
@@ -88,6 +95,10 @@ class GraphMailSender:
         if not token:
             raise GraphSenderUnavailable("Microsoft Graph não devolveu access_token.")
         return token
+
+
+class GraphMailSender(GraphApplicationClient):
+    """Envio de email (relatório semanal) por /users/{from}/sendMail."""
 
     def __call__(self, *, from_email: str, to_emails: list[str], cc_emails: list[str], subject: str, body_html: str) -> str:
         recipients = [{"emailAddress": {"address": address}} for address in to_emails]

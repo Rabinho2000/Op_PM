@@ -1,11 +1,20 @@
 """Modelos SQLAlchemy. Importar este pacote garante que todas as tabelas
 estão registadas em `Base.metadata` antes de `create_all`/Alembic correrem.
 """
+from app.models.project_material_group import ProjectMaterialGroupStatus  # noqa: F401
+from app.models.appearance import UserAppearancePreference  # noqa: F401
+from app.models.entity_color import EntityColor  # noqa: F401
+from app.models.profile_photo import UserProfilePhoto  # noqa: F401
+from app.models.pv_layout import ProjectPvLayout, ProjectPvLayoutRecord  # noqa: F401
+from app.models.app_credential import AppCredential, AppCredentialHistory  # noqa: F401
 from app.models.client_report import ClientReportConfig, ClientReportSend  # noqa: F401
 from app.models.absence import Absence  # noqa: F401
 from app.models.holiday import Holiday  # noqa: F401
+from app.models.vacation_balance import VacationYearBalance  # noqa: F401
+from app.models.installer_worker import InstallerWorker, InstallerWorkerTraining  # noqa: F401
+from app.models.goal_chart import GoalChart, PerformanceDashboard  # noqa: F401
 from app.models.ai import AiAuditLog  # noqa: F401
-from app.models.calendar import CalendarEvent, Visit  # noqa: F401
+from app.models.calendar import CalendarEvent, CalendarEventAudit, CalendarEventSeries, Visit  # noqa: F401
 from app.models.cable_designs import (  # noqa: F401
     CableDesign,
     CableDesignHistory,
@@ -35,6 +44,7 @@ from app.models.installer_access import (  # noqa: F401
 )
 from app.models.inventory import (  # noqa: F401
     InventoryCatalogHistory,
+    InventoryCategory,
     InventoryItem,
     InventoryLocation,
     InventoryMovement,
@@ -66,6 +76,7 @@ from app.models.project import (  # noqa: F401
     ProjectTeamAssignment,
 )
 from app.models.project_payments import ProjectPaymentMilestone  # noqa: F401
+from app.models.project_costs import ProjectActualCost, ProjectCostEstimate, ProjectPaymentTerms, ProjectSalePrice  # noqa: F401
 from app.models.safety_sheet import (
     ProjectSafetySheet,
     ProjectSafetySheetHistory,

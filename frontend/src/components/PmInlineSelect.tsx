@@ -2,6 +2,9 @@ import { useState } from "react";
 import { ApiError, Person, Project, updateProject } from "../api/client";
 import { useToast } from "./Toast";
 import { Avatar, Badge } from "./ui";
+import { useSession } from "../session/SessionContext";
+import { useEntityColor } from "../theme/entityColors";
+import { EntityColorButton } from "./EntityColors";
 
 /**
  * Seletor inline de PM: mostrado em qualquer lista/detalhe de projeto a quem
@@ -20,13 +23,15 @@ export default function PmInlineSelect({
   onChanged: (updated: Project) => void;
 }) {
   const { notify } = useToast();
+  const { can } = useSession();
+  const color = useEntityColor("person", project.pm_person_id);
   const [saving, setSaving] = useState(false);
   const canEditPm = project.editable_fields.includes("pm_person_id");
 
   if (!canEditPm) {
     return project.pm_display_name ? (
       <span style={{ display: "inline-flex", alignItems: "center", gap: 8 }}>
-        <Avatar name={project.pm_display_name} small /> {project.pm_display_name}
+        <Avatar name={project.pm_display_name} personId={project.pm_person_id} small /> {project.pm_display_name}
       </span>
     ) : (
       <Badge tone="warning">Sem PM</Badge>
@@ -49,7 +54,7 @@ export default function PmInlineSelect({
 
   const activePeople = people.filter((p) => p.is_active || p.id === project.pm_person_id);
 
-  return (
+  const select = (
     <select
       aria-label={`PM do projeto ${project.name}`}
       className="select"
@@ -65,5 +70,13 @@ export default function PmInlineSelect({
         </option>
       ))}
     </select>
+  );
+  if (!color && !can("entity_color.manage")) return select;
+  return (
+    <span className="pm-inline">
+      {color && <Avatar name={project.pm_display_name} personId={project.pm_person_id} small />}
+      {select}
+      <EntityColorButton compact kind="person" id={project.pm_person_id} name={project.pm_display_name} />
+    </span>
   );
 }

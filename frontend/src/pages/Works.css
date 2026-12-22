@@ -378,3 +378,50 @@
     font-size: var(--works-weekday-font-size, 0.62rem);
   }
 }
+
+/* Botões do topo: período, filtros e vista (painéis escondidos por omissão). */
+.works__header-period {
+  display: inline-flex;
+}
+.works__header-period button {
+  min-height: 44px;
+}
+.works__panel-toggles {
+  display: inline-flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+.works__panel-toggle {
+  gap: 6px;
+}
+.works-page .works__panel-toggle {
+  min-height: 44px;
+}
+.works__panel-toggle.is-open {
+  border-color: var(--brand);
+  color: var(--brand);
+  background: color-mix(in srgb, var(--brand) 10%, transparent);
+}
+.works__panel-count {
+  min-width: 18px;
+  padding: 0 5px;
+  border-radius: 999px;
+  background: var(--brand-fill);
+  color: var(--on-brand);
+  font-size: 0.75rem;
+  line-height: 18px;
+  text-align: center;
+}
+.works__panel:not([hidden]) {
+  display: grid;
+  gap: 14px;
+  min-width: 0;
+}
+.works__filters-actions {
+  display: flex;
+  justify-content: flex-end;
+}
+.works__controls[hidden],
+.works-page [hidden] {
+  display: none !important;
+}

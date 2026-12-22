@@ -107,7 +107,7 @@
 }
 
 .cable-editor__more-menu button:hover:not(:disabled) {
-  background: var(--neutral-soft);
+  background: var(--hover-bg);
 }
 
 .cable-editor__more-menu button:disabled {

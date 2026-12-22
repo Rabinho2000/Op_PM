@@ -83,7 +83,6 @@ SEED_ONLY_PERMISSIONS = frozenset(
         "migration.link_arbitrary_project",
         "task.view_all",
         "task.edit_all",
-        "absence.view_all",
         "absence.manage_all",
         "inventory.manage_central",
         "inventory.allocate_project",

@@ -14,6 +14,12 @@ const api = vi.hoisted(() => ({
   createGoal: vi.fn(),
   updateGoal: vi.fn(),
   listPeople: vi.fn(),
+  listGoalCharts: vi.fn(),
+  getPerformanceDashboard: vi.fn(),
+  savePerformanceDashboard: vi.fn(),
+  resetPerformanceDashboard: vi.fn(),
+  getCumulativeBuilt: vi.fn(),
+  listInstallers: vi.fn(),
 }));
 
 vi.mock("../api/client", async () => {
@@ -59,6 +65,8 @@ function summary(overrides: Partial<PerformanceSummary> = {}): PerformanceSummar
       pending_certification_count: 1,
     },
     yearly: [{ year: 2026, installations: "2", kwp: "20.000" }],
+    completed_without_date: 0,
+    completed_without_date_kwp: "0",
     ...overrides,
   };
 }
@@ -90,6 +98,10 @@ function weekly(overrides: Partial<CompletedTasksWeekly> = {}): CompletedTasksWe
 
 beforeEach(() => {
   Object.values(api).forEach((fn) => fn.mockReset());
+  api.listGoalCharts.mockResolvedValue([]);
+  api.getPerformanceDashboard.mockResolvedValue({ widgets: null });
+  api.getCumulativeBuilt.mockResolvedValue({ year: 2026, points: [], target_kwp: null, target_installations: null });
+  api.listInstallers.mockResolvedValue([]);
   api.getPerformanceSummary.mockResolvedValue(summary());
   api.getCompletedTasksWeekly.mockResolvedValue(weekly());
   api.listPeople.mockResolvedValue([]);
@@ -104,6 +116,33 @@ describe("Metas e indicadores", () => {
     expect(screen.getByRole("img", { name: /donut.*10.*40\.000.*25%/i })).toBeInTheDocument();
     expect(screen.getByRole("img", { name: /barras.*10.*40\.000.*20\.000/i })).toBeInTheDocument();
     expect(screen.getByRole("list", { name: "Legenda do ritmo das metas" })).toBeInTheDocument();
+  });
+
+  it("mostra a nota para preencher a data de ligação em instalações concluídas sem data", async () => {
+    api.getPerformanceSummary.mockResolvedValueOnce(summary({ completed_without_date: 3, completed_without_date_kwp: "24.500" }));
+    renderWithProviders(<Performance />, { me: makeMe({ permissions: ["performance.view_all"] }) });
+    expect(await screen.findByRole("note")).toHaveTextContent(
+      "3 concluídos sem data de ligação (24,5 kWp) não atribuídos a nenhum ano — preencha a data de ligação na ficha do projeto.",
+    );
+  });
+
+  it("mostra a tabela e o seletor de anos com a lista recebida da API", async () => {
+    const yearly = Array.from({ length: 8 }, (_, index) => ({
+      year: 2019 + index,
+      installations: String(index),
+      kwp: `${index}.000`,
+    }));
+    api.getPerformanceSummary.mockResolvedValueOnce(summary({ yearly }));
+    renderWithProviders(<Performance />, { me: makeMe({ permissions: ["performance.view_all"] }) });
+
+    const yearSelect = await screen.findByLabelText("Ano");
+    await screen.findByRole("cell", { name: "2019" });
+    expect(Array.from((yearSelect as HTMLSelectElement).options).map((option) => Number(option.value))).toEqual(
+      yearly.map((item) => item.year),
+    );
+    for (const item of yearly) {
+      expect(screen.getByRole("cell", { name: String(item.year) })).toBeInTheDocument();
+    }
   });
 
   it("não gera valores inválidos quando o objetivo é zero", async () => {
@@ -199,7 +238,7 @@ describe("Metas e indicadores", () => {
     });
     await screen.findAllByText(/Instalações concluídas/);
 
-    fireEvent.click(screen.getByRole("button", { name: /editar/i }));
+    fireEvent.click(screen.getByRole("button", { name: /^editar$/i }));
     const targetInput = await screen.findByLabelText("Valor do objetivo");
     fireEvent.change(targetInput, { target: { value: "60" } });
 

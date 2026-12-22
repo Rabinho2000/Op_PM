@@ -81,7 +81,7 @@ def test_lifecycle_statuses_endpoint_lists_the_six_in_order(api_client):
         "entregue_cliente",
         "certificado_final",
     ]
-    assert body[0]["label"] == "On hold pelo cliente"
+    assert body[0]["label"] == "On hold"
     assert body[0]["flow_position"] is None
     assert [s["flow_position"] for s in body[1:]] == [1, 2, 3, 4, 5]
 

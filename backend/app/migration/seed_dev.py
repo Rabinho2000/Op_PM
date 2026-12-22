@@ -574,14 +574,16 @@ def seed_map_and_inventory(db: Session) -> None:
     db.add(central)
 
     cable = InventoryItem(
-        sku="CABO-DC-6MM", name="Cabo solar DC 6mm²", unit="km", min_stock="10.000", preferred_supplier_id=supplier_a.id
+        sku="CABO-DC-6MM", name="Cabo solar DC 6mm²", unit="km", min_stock="10.000", preferred_supplier_id=supplier_a.id,
+        category="Cabos DC",
     )
     connectors = InventoryItem(sku="MC4-PAR", name="Par de conectores MC4", unit="un", min_stock="50.000")
     breaker = InventoryItem(sku="DISJ-DC-16A", name="Disjuntor DC 16A", unit="un", min_stock="5.000")
     rail = InventoryItem(
-        sku="TRILHO-AL-4M", name="Trilho de alumínio 4m", unit="un", min_stock="20.000", preferred_supplier_id=supplier_b.id
+        sku="TRILHO-AL-4M", name="Trilho de alumínio 4m", unit="un", min_stock="20.000", preferred_supplier_id=supplier_b.id,
+        category="Estruturas",
     )
-    clamp = InventoryItem(sku="GRAMPO-MEIO", name="Grampo intermédio", unit="un", min_stock="100.000")
+    clamp = InventoryItem(sku="GRAMPO-MEIO", name="Grampo intermédio", unit="un", min_stock="100.000", category="Estruturas")
     db.add_all([cable, connectors, breaker, rail, clamp])
     db.flush()
 
@@ -746,6 +748,9 @@ def seed_map_and_inventory(db: Session) -> None:
         ProjectCommunicationData(
             project_id=demo.id,
             communication_status="ativo",
+            connection_type="4g",
+            mobile_phone_number="912000000",
+            mobile_operator="Operador Sintético",
             notes="Dados de comunicação/M2M sintéticos — nunca contêm credenciais.",
         )
     )

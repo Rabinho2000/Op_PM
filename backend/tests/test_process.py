@@ -480,12 +480,12 @@ def test_bulk_stage_refuses_without_permission_without_writing_any_progress_or_h
     assert db_session.query(ProjectHistory).filter(ProjectHistory.project_id == project.id, ProjectHistory.field_name.like("processo:etapa-02.%")).count() == 0
 
 
-def test_bulk_stage_returns_404_for_another_project_scope_and_unknown_stage(db_session, api_client):
+def test_pm_cannot_bulk_edit_foreign_noncheckpoint_stage_or_unknown_stage(db_session, api_client):
     own, other = _project(db_session, OWN), _project(db_session, LEGACY_PM)
     stage_id = _stage_id(db_session, "etapa-02")
     missing = "00000000-0000-0000-0000-000000000000"
 
-    assert _mark_stage_subtasks(api_client, other, stage_id, email=PM_UM).status_code == 404
+    assert _mark_stage_subtasks(api_client, other, stage_id, email=PM_UM).status_code == 403
     assert _mark_stage_subtasks(api_client, own, missing).status_code == 404
 
 

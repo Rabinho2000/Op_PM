@@ -4,6 +4,7 @@ import { ClientReportListItem, errorMessage, listClientReports } from "../api/cl
 import { Alert, Badge, Card, EmptyState, ErrorState, LoadingState, PageHeader } from "../components/ui";
 import { formatLisbonDateTime } from "../utils/dates";
 import "./ClientReports.css";
+import EntityTag from "../components/EntityTag";
 
 function formatLisbonDate(value: string | null | undefined): string {
   return value ? formatLisbonDateTime(value) : "—";
@@ -185,7 +186,7 @@ export default function ClientReports() {
                         ) : null}
                       </td>
                       <td>{item.client_name ?? "—"}</td>
-                      <td>{item.pm ?? "—"}</td>
+                      <td>{item.pm ? <EntityTag kind="person" name={item.pm} /> : "—"}</td>
                       <td>
                         <div className="button-row">
                           <Badge tone={statusTone}>{configStatus}</Badge>

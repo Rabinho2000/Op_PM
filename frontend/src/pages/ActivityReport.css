@@ -1,0 +1,163 @@
+.activity-report {
+  display: grid;
+  gap: 16px;
+}
+
+.activity-report__controls {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: end;
+  gap: 12px 16px;
+}
+
+.activity-report__pm {
+  min-width: 220px;
+}
+
+.activity-report__note {
+  margin: 0;
+}
+
+.activity-report__warn,
+.activity-person__stats .is-warn strong {
+  color: var(--danger-text);
+  font-weight: 700;
+}
+
+.activity-person {
+  display: grid;
+  gap: 16px;
+  padding-top: 8px;
+  scroll-margin-top: 80px;
+}
+
+.activity-person__name {
+  margin: 8px 0 0;
+  font-size: 1.25rem;
+}
+
+.activity-person__stats {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(150px, 1fr));
+  gap: 12px;
+}
+
+.activity-person__stats > div {
+  display: grid;
+  gap: 2px;
+  padding: 12px 14px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-sm);
+  background: var(--surface);
+}
+
+.activity-person__stats strong {
+  font-size: 1.4rem;
+}
+
+.activity-person__stats span {
+  font-size: 0.8rem;
+  color: var(--text-muted);
+}
+
+.activity-person__grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(300px, 1fr));
+  gap: 16px;
+  align-items: start;
+}
+
+.activity-person__grid h3 {
+  margin: 14px 0 6px;
+  font-size: 0.9rem;
+}
+
+.activity-chips {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.activity-chips li {
+  padding: 4px 10px;
+  border-radius: 999px;
+  background: var(--neutral-soft);
+  font-size: 0.85rem;
+}
+
+.activity-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: grid;
+  gap: 6px;
+}
+
+.activity-list li {
+  display: flex;
+  justify-content: space-between;
+  gap: 12px;
+  font-size: 0.9rem;
+}
+
+.activity-bars {
+  list-style: none;
+  margin: 0 0 8px;
+  padding: 0;
+  display: grid;
+  gap: 8px;
+}
+
+.activity-bars li {
+  display: grid;
+  grid-template-columns: 130px 1fr 40px;
+  align-items: center;
+  gap: 8px;
+  font-size: 0.9rem;
+}
+
+.activity-bars strong {
+  text-align: right;
+}
+
+.activity-bars__track {
+  height: 8px;
+  border-radius: 999px;
+  background: var(--neutral-soft);
+  overflow: hidden;
+}
+
+.activity-bars__track span {
+  display: block;
+  height: 100%;
+  background: var(--brand);
+  border-radius: inherit;
+}
+
+@media print {
+  .no-print {
+    display: none !important;
+  }
+
+  .activity-person {
+    break-before: page;
+  }
+
+  .activity-person:first-of-type {
+    break-before: auto;
+  }
+}
+
+@media (max-width: 600px) {
+  .activity-report__pm {
+    min-width: 0;
+    width: 100%;
+  }
+
+  .activity-bars li {
+    grid-template-columns: 100px 1fr 32px;
+  }
+}

@@ -1,8 +1,12 @@
 import { Fragment, useEffect, useMemo, useRef, useState } from "react";
 import { Link, useLocation, useNavigate, useSearchParams } from "react-router-dom";
 import {
+  Installer,
+  listInstallers,
   listPeople,
+  listProcessCheckpoints,
   listProjects,
+  ProcessCheckpoint,
   Person,
   Project,
   PROJECT_STATUS_LABELS,
@@ -32,7 +36,7 @@ import { Badge, EmptyState, ErrorState, LoadingState, PageHeader, ProgressBar } 
 import { useToast } from "../components/Toast";
 import { useSession } from "../session/SessionContext";
 import { formatDatePt, relativeDayLabel, todayIsoLisbon } from "../utils/dates";
-import { PAYMENT_MILESTONE_LABELS, PAYMENT_MILESTONE_ORDER, PROJECT_STATUS_TONES } from "../utils/labels";
+import { PROJECT_STATUS_TONES } from "../utils/labels";
 import { lifecycleFromParams, lifecycleToParams, lifecycleView, IN_PROGRESS_LIFECYCLE } from "../utils/projectFilters";
 import { groupProjectsByLifecycle } from "../utils/projectGrouping";
 import {
@@ -47,10 +51,44 @@ import {
   sortProjects,
 } from "../utils/projectListConfig";
 import "./ProjectsList.css";
+import ProjectsClickupView from "./ProjectsClickupView";
+import { CheckpointBox, InstallerPicker, PaymentDots, ProvisionalCertificateBox } from "./ProjectsClickupControls";
 import { errorDetail } from "../utils/errors";
+import EntityTag from "../components/EntityTag";
 
 type ActiveFilter = ProjectListFilters["active"];
 type Filters = ProjectListFilters;
+
+// Ordem dos grupos de estado: normal (On hold → Certificado final) ou inversa.
+const STATUS_ORDER_STORAGE_KEY = "op_pm.projects.status_order";
+
+function readStatusOrderReversed(): boolean {
+  try {
+    return window.localStorage.getItem(STATUS_ORDER_STORAGE_KEY) === "desc";
+  } catch {
+    return false;
+  }
+}
+
+// Painéis do topo (pesquisa, filtros, personalização) ficam escondidos por
+// omissão para dar espaço à lista; cada pessoa abre os que quiser e a escolha
+// fica guardada neste browser.
+type TopPanel = "search" | "filters" | "settings";
+type TopPanels = Record<TopPanel, boolean>;
+const PANELS_STORAGE_KEY = "op_pm.projects.panels";
+const CLOSED_PANELS: TopPanels = { search: false, filters: false, settings: false };
+
+function readStoredPanels(): TopPanels {
+  try {
+    const raw = JSON.parse(window.localStorage.getItem(PANELS_STORAGE_KEY) ?? "null");
+    if (raw && typeof raw === "object") {
+      return { search: raw.search === true, filters: raw.filters === true, settings: raw.settings === true };
+    }
+  } catch {
+    // Sem armazenamento local ou valor inválido: tudo fechado.
+  }
+  return CLOSED_PANELS;
+}
 
 const EMPTY_FILTERS: Filters = defaultProjectListFilters();
 const PROJECT_LIST_QUERY_KEYS = ["search", "status", "estado", "pm", "active", "startFrom", "startTo", "sort_by", "sort_direction"] as const;
@@ -191,11 +229,13 @@ function ColumnConfigurator({
       <button
         ref={triggerRef}
         type="button"
-        className="btn btn--sm btn--ghost"
+        className="btn btn--sm"
+        title="Escolher colunas visíveis"
         aria-expanded={open}
         aria-controls="project-list-column-dialog"
         onClick={() => setOpen((current) => !current)}
       >
+        <Icon name="columns" size={16} />
         Personalizar lista
       </button>
       {open && (
@@ -307,6 +347,7 @@ function renderProjectCell(
   onDelete: (project: Project) => void,
   origin: { pathname: string; search: string; hash: string },
   rowOptions: ProjectListRowOptions,
+  extras: { checkpoints: ProcessCheckpoint[]; installers: Installer[] } = { checkpoints: [], installers: [] },
 ) {
   const missing = missingLabels(project);
   const dueOverdue = project.next_task_due_date !== null && project.next_task_due_date < today;
@@ -324,7 +365,14 @@ function renderProjectCell(
           <span className="cell-sub">
             {project.client_name ?? "Cliente por identificar"}
             {project.start_date && ` · início ${formatDatePt(project.start_date)}`}
-            {project.installer_name && ` · ${project.installer_name}${project.installer_team_name ? ` / ${project.installer_team_name}` : ""}`}
+            {project.installer_name && (
+              <>
+                {" · "}
+                <EntityTag kind="installer" id={project.installer_id} name={project.installer_name}>
+                  {`${project.installer_name}${project.installer_team_name ? ` / ${project.installer_team_name}` : ""}`}
+                </EntityTag>
+              </>
+            )}
           </span>
           {rowOptions.show_row_actions && project.can_delete === true && (
             <div style={{ marginTop: 6 }}>
@@ -338,7 +386,7 @@ function renderProjectCell(
     case "pm":
       return rowOptions.inline_controls ? (
         <PmInlineSelect project={project} people={people} onChanged={onChanged} />
-      ) : <span>{project.pm_display_name ?? "Sem PM"}</span>;
+      ) : <span>{project.pm_display_name ? <EntityTag kind="person" id={project.pm_person_id} name={project.pm_display_name} /> : "Sem PM"}</span>;
     case "lifecycle":
       return rowOptions.inline_controls ? (
         <>
@@ -399,30 +447,23 @@ function renderProjectCell(
         </div>
       );
     case "payments":
-      return (
-        <span className="payment-indicators">
-          {PAYMENT_MILESTONE_ORDER.map((milestone) => {
-            const received = project.payments?.[milestone] ?? false;
-            const label = PAYMENT_MILESTONE_LABELS[milestone];
-            const state = received ? "recebido" : "não recebido";
-            return (
-              <span
-                key={milestone}
-                className={`payment-indicators__item${received ? " payment-indicators__item--received" : ""}`}
-                role="img"
-                title={`${label}: ${state}`}
-                aria-label={`${label}: ${state}`}
-              >
-                {received ? "✓" : "○"}
-              </span>
-            );
-          })}
-        </span>
-      );
+      return <PaymentDots project={project} onChanged={onChanged} />;
+    case "visita_tecnica":
+    case "projeto_eletrotecnico":
+    case "fps":
+    case "dgeg": {
+      const checkpoint = extras.checkpoints.find((item) => item.key === column);
+      return checkpoint ? <CheckpointBox project={project} checkpoint={checkpoint} onChanged={onChanged} /> : <span className="muted">—</span>;
+    }
+    case "dgeg_provisorio":
+      return (project.can_view_list_provisional_certificate ?? project.can_view_licensing_data) ? <ProvisionalCertificateBox project={project} onChanged={onChanged} /> : <span className="muted">—</span>;
     case "installer":
+      if (rowOptions.inline_controls && (project.can_set_installer ?? project.can_plan_work)) {
+        return <InstallerPicker project={project} installers={extras.installers} onChanged={onChanged} />;
+      }
       return project.installer_name ? (
         <>
-          <span>{project.installer_name}</span>
+          <span><EntityTag kind="installer" id={project.installer_id} name={project.installer_name} /></span>
           {project.installer_team_name && <span className="cell-sub">{project.installer_team_name}</span>}
         </>
       ) : (
@@ -458,7 +499,7 @@ function renderProjectCell(
 
 export default function ProjectsList() {
   const { can, me } = useSession();
-  const canViewPayments = can("payment.view");
+  const canViewPayments = can("payment.view") || can("payment.edit_all_pm");
   const location = useLocation();
   const navigate = useNavigate();
   const [params, setParams] = useSearchParams();
@@ -477,10 +518,34 @@ export default function ProjectsList() {
   const [deletingProject, setDeletingProject] = useState<Project | null>(null);
   const [creatingProject, setCreatingProject] = useState(false);
   const [people, setPeople] = useState<Person[]>([]);
+  const [installers, setInstallers] = useState<Installer[]>([]);
+  const [checkpoints, setCheckpoints] = useState<ProcessCheckpoint[]>([]);
   const lifecycleStatuses = useLifecycleStatuses();
   const [error, setError] = useState<string | null>(null);
   const [reloadKey, setReloadKey] = useState(0);
   const [collapsedGroups, setCollapsedGroups] = useState<Set<string>>(() => new Set());
+  const [statusOrderReversed, setStatusOrderReversedState] = useState(readStatusOrderReversed);
+  const setStatusOrderReversed = (reversed: boolean) => {
+    setStatusOrderReversedState(reversed);
+    try {
+      window.localStorage.setItem(STATUS_ORDER_STORAGE_KEY, reversed ? "desc" : "asc");
+    } catch {
+      // Sem armazenamento local: a escolha dura só esta visita.
+    }
+  };
+
+  const [panels, setPanels] = useState<TopPanels>(readStoredPanels);
+  const togglePanel = (panel: TopPanel) => {
+    setPanels((current) => {
+      const next = { ...current, [panel]: !current[panel] };
+      try {
+        window.localStorage.setItem(PANELS_STORAGE_KEY, JSON.stringify(next));
+      } catch {
+        // Sem armazenamento local: a escolha dura só esta visita.
+      }
+      return next;
+    });
+  };
   const { notify } = useToast();
   const [preferenceStatus, setPreferenceStatus] = useState<"loading" | "ready" | "error">(initialUrlView ? "ready" : "loading");
   const [preferenceError, setPreferenceError] = useState<string | null>(null);
@@ -510,6 +575,13 @@ export default function ProjectsList() {
         notify("Não foi possível carregar a lista de pessoas.", "error");
       });
   }, [notify]);
+
+  useEffect(() => {
+    // Catálogos auxiliares das colunas de etapas e do seletor de instalador; sem eles as
+    // colunas ficam só de leitura (não bloqueiam a lista).
+    listProcessCheckpoints().then(setCheckpoints).catch(() => setCheckpoints([]));
+    listInstallers().then(setInstallers).catch(() => setInstallers([]));
+  }, []);
 
   useEffect(() => {
     const handle = window.setTimeout(() => setDebouncedSearch(config.filters.search), 250);
@@ -628,12 +700,21 @@ export default function ProjectsList() {
   const defaultFilters = defaultProjectListFilters();
   const hasFilters =
     JSON.stringify({ ...filters, lifecycle: [] }) !== JSON.stringify({ ...defaultFilters, lifecycle: [] }) || lifecycleViewState !== "in_progress";
+  const activeFilterCount =
+    (["status", "pm", "active", "startFrom", "startTo"] as const).filter((key) => filters[key] !== defaultFilters[key]).length +
+    (lifecycleViewState !== "in_progress" ? 1 : 0);
   const resetFilters = () => updateFilters(defaultFilters);
   const today = todayIsoLisbon();
-  const groups = useMemo(
-    () => groupProjectsByLifecycle(projects ?? [], lifecycleStatuses).map((group) => ({ ...group, projects: sortProjects(group.projects, config.sort_by, config.sort_direction) })),
-    [projects, lifecycleStatuses, config.sort_by, config.sort_direction]
-  );
+  const groups = useMemo(() => {
+    const ordered = groupProjectsByLifecycle(projects ?? [], lifecycleStatuses).map((group) => ({
+      ...group,
+      projects: sortProjects(group.projects, config.sort_by, config.sort_direction),
+    }));
+    if (!statusOrderReversed) return ordered;
+    // Inversa: de Certificado final para On hold; «Sem estado» fica no fim.
+    const withStatus = ordered.filter((group) => group.status !== null).reverse();
+    return [...withStatus, ...ordered.filter((group) => group.status === null)];
+  }, [projects, lifecycleStatuses, config.sort_by, config.sort_direction, statusOrderReversed]);
   const allGroupsExpanded = groups.length > 0 && groups.every((group) => !collapsedGroups.has(group.key));
   const toggleGroup = (key: string) =>
     setCollapsedGroups((current) => {
@@ -758,6 +839,41 @@ export default function ProjectsList() {
         subtitle="Estado, progresso e próximos passos de cada instalação."
         actions={
           <>
+            <div className="projects-page__panel-toggles" role="group" aria-label="Mostrar ou esconder opções da lista">
+              <button
+                type="button"
+                className={`btn btn--sm projects-page__panel-toggle${panels.search ? " is-open" : ""}`}
+                aria-pressed={panels.search}
+                aria-controls="projects-search-panel"
+                onClick={() => togglePanel("search")}
+              >
+                <Icon name="search" size={16} /> Pesquisar
+                {filters.search && <span className="projects-page__panel-dot" aria-label="(pesquisa ativa)" />}
+              </button>
+              <button
+                type="button"
+                className={`btn btn--sm projects-page__panel-toggle${panels.filters ? " is-open" : ""}`}
+                aria-pressed={panels.filters}
+                aria-controls="projects-filters-panel"
+                onClick={() => togglePanel("filters")}
+              >
+                <Icon name="list" size={16} /> Filtros
+                {activeFilterCount > 0 && (
+                  <span className="projects-page__panel-count" aria-label={`(${activeFilterCount} ativos)`}>
+                    {activeFilterCount}
+                  </span>
+                )}
+              </button>
+              <button
+                type="button"
+                className={`btn btn--sm projects-page__panel-toggle${panels.settings ? " is-open" : ""}`}
+                aria-pressed={panels.settings}
+                aria-controls="projects-settings-panel"
+                onClick={() => togglePanel("settings")}
+              >
+                <Icon name="columns" size={16} /> Personalizar
+              </button>
+            </div>
             {can("project.edit_all") && (
               <button type="button" className="btn" onClick={() => setCreatingProject(true)}>
                 Novo projeto
@@ -790,8 +906,14 @@ export default function ProjectsList() {
         </div>
       )}
 
-      <form className="toolbar" role="search" aria-label="Filtros de projetos" onSubmit={(event) => event.preventDefault()}>
-        <div className="field field--wide">
+      <form
+        className="toolbar"
+        role="search"
+        aria-label="Filtros de projetos"
+        hidden={!panels.search && !panels.filters}
+        onSubmit={(event) => event.preventDefault()}
+      >
+        <div className="field field--wide" id="projects-search-panel" hidden={!panels.search}>
           <label htmlFor="f-search">Pesquisar</label>
           <div className="search">
             <Icon name="search" size={16} />
@@ -805,6 +927,7 @@ export default function ProjectsList() {
             />
           </div>
         </div>
+        <div className="projects-page__filters" id="projects-filters-panel" hidden={!panels.filters}>
         <div className="field">
           <label htmlFor="f-status">Tarefas</label>
           <select id="f-status" className="select" value={filters.status} onChange={(event) => updateFilters({ status: event.target.value as ProjectStatus | "" })}>
@@ -858,9 +981,16 @@ export default function ProjectsList() {
             </button>
           </div>
         )}
+        </div>
       </form>
 
-      <div className="projects-list__settings" role="toolbar" aria-label="Configuração da lista de projetos">
+      <div
+        className="projects-list__settings"
+        id="projects-settings-panel"
+        role="toolbar"
+        aria-label="Configuração da lista de projetos"
+        hidden={!panels.settings}
+      >
         <ColumnConfigurator
           columns={config.columns}
           availableColumns={availableColumns}
@@ -894,6 +1024,18 @@ export default function ProjectsList() {
           >
             <option value="asc">Ascendente</option>
             <option value="desc">Descendente</option>
+          </select>
+        </div>
+        <div className="field">
+          <label htmlFor="project-list-status-order">Ordem dos estados</label>
+          <select
+            id="project-list-status-order"
+            className="select"
+            value={statusOrderReversed ? "desc" : "asc"}
+            onChange={(event) => setStatusOrderReversed(event.target.value === "desc")}
+          >
+            <option value="asc">On hold → Certificado final</option>
+            <option value="desc">Certificado final → On hold</option>
           </select>
         </div>
         <div className="field projects-list__saved-view-field">
@@ -937,13 +1079,13 @@ export default function ProjectsList() {
             </>
           )}
         </div>
-        {savedViewsError && (
-          <span className="small text-danger" role="alert">
-            {savedViewsError} <button type="button" className="btn btn--sm btn--ghost" onClick={() => setSavedViewsReloadKey((key) => key + 1)}>Tentar carregar vistas</button>
-          </span>
-        )}
-        {savedViewsActionError && <span className="small text-danger" role="alert">{savedViewsActionError}</span>}
       </div>
+      {panels.settings && savedViewsError && (
+        <span className="small text-danger" role="alert">
+          {savedViewsError} <button type="button" className="btn btn--sm btn--ghost" onClick={() => setSavedViewsReloadKey((key) => key + 1)}>Tentar carregar vistas</button>
+        </span>
+      )}
+      {savedViewsActionError && <span className="small text-danger" role="alert">{savedViewsActionError}</span>}
       {preferenceSaved && <p className="small text-success" role="status">Preferência de abertura guardada.</p>}
 
       <div className="card projects-page__results">
@@ -985,88 +1127,42 @@ export default function ProjectsList() {
                 type="button"
                 className="btn btn--sm btn--ghost"
                 aria-expanded={allGroupsExpanded}
-                aria-controls={groups.map((_, index) => `projects-group-${index}`).join(" ")}
+                aria-controls={groups.map((_, index) => `cu-group-${index}`).join(" ")}
                 onClick={toggleAllGroups}
               >
                 {allGroupsExpanded ? "Recolher todos" : "Expandir todos"}
               </button>
             </div>
-            <div
-              className="table-wrap projects-list__table-wrap"
-              role="region"
-              aria-label="Lista de projetos"
-              tabIndex={0}
-            >
-              <p className="projects-list__scroll-hint">Deslize horizontalmente para consultar todas as colunas.</p>
-              <table className="table">
-                <caption className="sr-only">Lista de projetos</caption>
-                <thead>
-                  <tr>
-                    {visibleColumns.map((column) => (
-                      <th
-                        key={column}
-                        scope="col"
-                        className={column === "project" ? "col-main" : undefined}
-                        title={column === "payments" ? "FT Adj | EO | FO | Ct" : undefined}
-                      >
-                        {PROJECT_LIST_COLUMN_LABELS[column]}
-                      </th>
-                    ))}
-                  </tr>
-                </thead>
-                {groups.map((group, groupIndex) => {
-                  const expanded = !collapsedGroups.has(group.key);
-                  const groupId = `projects-group-${groupIndex}`;
-                  const groupCount = projectCountLabel(group.projects.length);
-                  return (
-                    <Fragment key={group.key}>
-                      <tbody className={`projects-list__group ${expanded ? "" : "projects-list__group--collapsed"}`}>
-                        <tr className="projects-list__group-row">
-                          <th scope="rowgroup" colSpan={visibleColumns.length}>
-                            <button
-                              type="button"
-                              className="projects-list__group-toggle"
-                              aria-expanded={expanded}
-                              aria-controls={groupId}
-                              aria-label={`${expanded ? "Recolher" : "Expandir"} grupo ${group.label} (${groupCount})`}
-                              onClick={() => toggleGroup(group.key)}
-                            >
-                              <span className="projects-list__group-chevron" aria-hidden="true">
-                                {expanded ? "▾" : "▸"}
-                              </span>
-                              <LifecycleBadge status={group.status} statuses={lifecycleStatuses} />
-                              <span className="projects-list__group-count">{group.projects.length}</span>
-                            </button>
-                          </th>
-                        </tr>
-                      </tbody>
-                      <tbody id={groupId} className="projects-list__group-body" hidden={!expanded}>
-                        {group.projects.map((project) => (
-                          <tr key={project.id} className={project.overdue_tasks_count > 0 ? "row--danger" : undefined}>
-                            {visibleColumns.map((column) => (
-                              <td key={column} className={column === "pm" ? "nowrap" : undefined} style={column === "progress" ? { minWidth: 150 } : undefined}>
-                                {renderProjectCell(
-                                  column,
-                                  project,
-                                  group.status,
-                                  people,
-                                  lifecycleStatuses,
-                                  today,
-                                  (updated) => setProjects((current) => current && current.map((row) => (row.id === updated.id ? updated : row))),
-                                  setDeletingProject,
-                                  location,
-                                  config.row_options,
-                                )}
-                              </td>
-                            ))}
-                          </tr>
-                        ))}
-                      </tbody>
-                    </Fragment>
-                  );
-                })}
-              </table>
-            </div>
+            <ProjectsClickupView
+                groups={groups}
+                columns={visibleColumns}
+                statuses={lifecycleStatuses}
+                collapsedGroups={collapsedGroups}
+                onToggleGroup={toggleGroup}
+                origin={{ pathname: location.pathname, search: location.search, hash: location.hash }}
+                today={today}
+                people={people}
+                installers={installers}
+                checkpoints={checkpoints}
+                rowOptions={config.row_options}
+                onDelete={setDeletingProject}
+                onProjectChanged={(updated) => setProjects((current) => current && current.map((row) => (row.id === updated.id ? updated : row)))}
+                renderFallback={(column, project) =>
+                  renderProjectCell(
+                    column,
+                    project,
+                    project.lifecycle_status,
+                    people,
+                    lifecycleStatuses,
+                    today,
+                    (updated) => setProjects((current) => current && current.map((row) => (row.id === updated.id ? updated : row))),
+                    setDeletingProject,
+                    location,
+                    config.row_options,
+                    { checkpoints, installers },
+                  )
+                }
+              />
           </>
         )}
       </div>

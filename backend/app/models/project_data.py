@@ -6,8 +6,10 @@ campos opcionais (ver docs/PLAN_OPERATIONS_MVP.md secção 2.1).
 verdade para identidade do cliente — `ProjectInstallationData` não duplica
 esses três campos, só acrescenta o que falta.
 
-`ProjectCommunicationData` não guarda PIN/PUK/password/token. O login
-whereverSIM é um identificador de utilizador (texto), não um segredo. As
+`ProjectCommunicationData` não guarda PIN/PUK/token. O login whereverSIM é
+um identificador de utilizador (texto), não um segredo. A única palavra-passe
+que guarda é a do Wi-Fi da instalação, cifrada (`wifi_password_encrypted`),
+com as mesmas regras das passwords de portais. As
 passwords de portais vivem em `ProjectPortalCredential`, com a password
 cifrada (Fernet, chave em ficheiro — ver app/security/secret_box.py), nunca
 em claro e nunca em respostas de lista/detalhe ou histórico.
@@ -96,6 +98,13 @@ class ProjectCommunicationData(UUIDPk, TimestampMixin, Base):
     # `ProjectSimCard` (lista 0..n por projeto, migração c3e5a7b9d1f2).
     communication_status: Mapped[str | None] = mapped_column(String(64), nullable=True)
     whereversim_login: Mapped[str | None] = mapped_column(String(256), nullable=True)
+    # Como o sistema comunica com a cloud: "4g" (nº e operadora do cartão) ou
+    # "wifi" (rede e palavra-passe, cifrada como as passwords de portais).
+    connection_type: Mapped[str | None] = mapped_column(String(16), nullable=True)
+    mobile_phone_number: Mapped[str | None] = mapped_column(String(64), nullable=True)
+    mobile_operator: Mapped[str | None] = mapped_column(String(128), nullable=True)
+    wifi_ssid: Mapped[str | None] = mapped_column(String(256), nullable=True)
+    wifi_password_encrypted: Mapped[str | None] = mapped_column(Text, nullable=True)
     notes: Mapped[str] = mapped_column(Text, default="")
 
 

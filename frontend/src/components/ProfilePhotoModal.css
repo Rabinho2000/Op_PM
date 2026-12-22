@@ -1,0 +1,23 @@
+.pp {
+  display: flex;
+  gap: 20px;
+  align-items: flex-start;
+  flex-wrap: wrap;
+}
+
+.pp__actions {
+  display: grid;
+  gap: 8px;
+  flex: 1 1 220px;
+  justify-items: start;
+}
+
+.pp__hint {
+  margin: 0;
+  font-size: 0.82rem;
+  color: var(--text-muted);
+}
+
+.pp__notice:not(:empty) {
+  margin-top: 14px;
+}

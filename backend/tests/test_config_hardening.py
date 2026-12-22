@@ -154,7 +154,7 @@ def test_valid_production_config_does_not_raise():
 
 
 @pytest.mark.parametrize("app_env", ["local", "test", "staging", "production"])
-@pytest.mark.parametrize("flag", ["clickup_enabled", "financial_enabled", "claude_enabled"])
+@pytest.mark.parametrize("flag", ["clickup_enabled", "financial_enabled"])
 def test_integration_flags_without_implementation_are_rejected(app_env, flag):
     kwargs = _valid_production_kwargs(app_env=app_env, **{flag: True})
     with pytest.raises(ValidationError, match=flag.upper()):

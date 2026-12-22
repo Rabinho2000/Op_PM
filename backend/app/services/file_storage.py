@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import re
+from contextlib import suppress
 from pathlib import Path
 
 
@@ -10,6 +11,7 @@ IMAGE_MIME_TYPES = {
     "png": ("image/png", ".png"),
     "webp": ("image/webp", ".webp"),
 }
+MAX_PROJECT_PHOTO_BYTES = 10 * 1024 * 1024
 STORED_IMAGE_NAME = re.compile(r"^[0-9a-f]{32}\.(?:jpg|png|webp)$")
 
 
@@ -39,6 +41,14 @@ def write_private_file(directory: Path, storage_name: str, content: bytes) -> Pa
     """Cria a pasta privada e escreve com criação exclusiva (sem sobrescrever)."""
     directory.mkdir(parents=True, exist_ok=True, mode=0o700)
     path = directory.resolve() / storage_name
-    with path.open("xb") as destination:
-        destination.write(content)
+    created = False
+    try:
+        with path.open("xb") as destination:
+            created = True
+            destination.write(content)
+    except BaseException:
+        if created:
+            with suppress(OSError):
+                path.unlink(missing_ok=True)
+        raise
     return path

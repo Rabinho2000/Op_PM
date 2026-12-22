@@ -233,7 +233,7 @@ def test_external_filter_reads_redact_foreign_ids_without_mutating_private_rows(
     ) == original_own_installer_view_ids
 
 
-def test_own_time_bank_does_not_depend_on_active_installer_membership(db_session, api_client):
+def test_installer_collaborator_has_no_time_bank_access(db_session, api_client):
     scope = _setup_external_scope(db_session, active_membership=False)
     person = scope["person"]
     user = scope["user"]
@@ -264,16 +264,7 @@ def test_own_time_bank_does_not_depend_on_active_installer_membership(db_session
     assert projects.status_code == 200, projects.text
     assert projects.json() == []
 
-    entries = api_client.get("/api/time-bank/entries", headers=_headers())
-    assert entries.status_code == 200, entries.text
-    assert entries.json()["total"] == 1
-    assert entries.json()["items"][0]["person_id"] == str(person.id)
-
-    people = api_client.get("/api/time-bank/people", headers=_headers())
-    assert people.status_code == 200, people.text
-    assert [row["id"] for row in people.json()] == [str(person.id)]
-
-    foreign_entries = api_client.get(
-        f"/api/time-bank/entries?person_id={foreign_pm.id}", headers=_headers()
-    )
-    assert foreign_entries.status_code == 403, foreign_entries.text
+    # O Banco de Horas é só para Chefe de Operações, Administrador e PMs.
+    for path in ("/api/time-bank/entries", "/api/time-bank/people", f"/api/time-bank/entries?person_id={foreign_pm.id}"):
+        response = api_client.get(path, headers=_headers())
+        assert response.status_code == 403, (path, response.text)

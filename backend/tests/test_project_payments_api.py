@@ -9,7 +9,7 @@ from app.models.installer import Installer
 from app.models.installer_access import InstallerAccessMembership
 from app.models.people import Person
 from app.models.project import Project, ProjectHistory
-from app.models.project_payments import PAYMENT_MILESTONES, ProjectPaymentMilestone
+from app.models.project_payments import BASE_PAYMENT_MILESTONES, ProjectPaymentMilestone
 
 BASE_URL = "/api/projects"
 DEMO_PROJECT = "Instalação Sintética de Demonstração"
@@ -57,8 +57,8 @@ def _make_permission_user(db_session, *, suffix: str, permission_codes: tuple[st
         ("admin.sintetico@example.invalid", 200, 200),
         ("chefe.sintetico@example.invalid", 200, 403),
         ("financeiro.sintetico@example.invalid", 200, 200),
-        ("pm.um.sintetico@example.invalid", 200, 403),
-        ("pm-other", 404, 404),
+        ("pm.um.sintetico@example.invalid", 200, 200),
+        ("pm-other", 200, 200),
         ("comercial.sintetico@example.invalid", 403, 403),
         ("consulta", 403, 404),
         ("suporte", 403, 404),
@@ -103,10 +103,15 @@ def test_payment_read_returns_four_ordered_milestones_without_identity_ids(api_c
     )
     assert response.status_code == 200
     body = response.json()
-    assert [item["milestone"] for item in body] == list(PAYMENT_MILESTONES)
+    # O 5.º marco (30 dias após entrega) só aparece nas obras com essa parcela.
+    assert [item["milestone"] for item in body] == list(BASE_PAYMENT_MILESTONES)
     assert all(item["received"] is False for item in body)
     assert all(item["marked_at"] is None and item["marked_by"] is None for item in body)
-    assert all(set(item) == {"milestone", "label", "received", "marked_at", "marked_by"} for item in body)
+    assert all(item["invoiced"] is False and item["invoiced_at"] is None and item["invoiced_by"] is None for item in body)
+    assert all(
+        set(item) == {"milestone", "label", "invoiced", "invoiced_at", "invoiced_by", "received", "marked_at", "marked_by"}
+        for item in body
+    )
 
 
 def test_payment_put_is_idempotent_and_history_is_written_only_for_real_changes(api_client, db_session):
@@ -206,6 +211,11 @@ def test_invalid_milestone_and_invisible_or_deleted_projects(api_client, db_sess
     scoped_pm = _make_user(db_session, suffix="scoped-pm", role_code="project_manager")
     role = db_session.query(Role).filter_by(code="project_manager").one()
     edit_permission = db_session.query(Permission).filter_by(code="payment.edit").one()
+    edit_all_pm = db_session.query(Permission).filter_by(code="payment.edit_all_pm").one()
+    db_session.query(RolePermission).filter(
+        RolePermission.role_id == role.id,
+        RolePermission.permission_id == edit_all_pm.id,
+    ).delete(synchronize_session=False)
     db_session.add(RolePermission(role_id=role.id, permission_id=edit_permission.id))
     db_session.flush()
     scoped_headers = _headers(scoped_pm.email)
@@ -254,6 +264,7 @@ def test_project_list_payment_summary_is_one_query_and_hidden_without_permission
         "adjudicacao": False,
         "entrada_obra": False,
         "fim_obra": True,
+        "pos_entrega": False,
         "certificado_final": False,
     }
     assert row["can_edit_payments"] is True
@@ -265,3 +276,83 @@ def test_project_list_payment_summary_is_one_query_and_hidden_without_permission
     commercial_row = next(item for item in commercial_response.json() if item["id"] == str(project.id))
     assert commercial_row["payments"] is None
     assert commercial_row["can_edit_payments"] is False
+
+
+def _put(api_client, project, body, milestone="entrada_obra"):
+    return api_client.put(
+        f"{BASE_URL}/{project.id}/payments/{milestone}",
+        headers=_headers("financeiro.sintetico@example.invalid"),
+        json=body,
+    )
+
+
+def test_invoice_issued_then_received_then_cleared(api_client, db_session):
+    project = _project(db_session)
+    history = db_session.query(ProjectHistory).filter(ProjectHistory.project_id == project.id)
+
+    issued = _put(api_client, project, {"invoiced": True})
+    assert issued.status_code == 200, issued.text
+    body = issued.json()
+    assert (body["invoiced"], body["received"]) == (True, False)
+    assert body["invoiced_by"] == "Financeiro Sintético" and body["invoiced_at"] is not None
+    assert body["marked_at"] is None
+    assert [row.field_name for row in history] == ["payment.entrada_obra.invoiced"]
+
+    received = _put(api_client, project, {"received": True})
+    assert received.status_code == 200, received.text
+    assert (received.json()["invoiced"], received.json()["received"]) == (True, True)
+    assert received.json()["invoiced_at"] == body["invoiced_at"]
+
+    # Desmarcar a fatura desmarca também o pagamento (recebido implica emitida).
+    cleared = _put(api_client, project, {"invoiced": False})
+    assert cleared.status_code == 200, cleared.text
+    assert (cleared.json()["invoiced"], cleared.json()["received"]) == (False, False)
+    assert sorted(
+        (row.field_name, row.old_value, row.new_value) for row in history
+    ) == sorted([
+        ("payment.entrada_obra.invoiced", "false", "true"),
+        ("payment.entrada_obra", "false", "true"),
+        ("payment.entrada_obra.invoiced", "true", "false"),
+        ("payment.entrada_obra", "true", "false"),
+    ])
+
+
+def test_marking_received_directly_also_marks_invoiced_and_unreceive_keeps_invoice(api_client, db_session):
+    project = _project(db_session)
+    received = _put(api_client, project, {"received": True}, milestone="fim_obra")
+    assert (received.json()["invoiced"], received.json()["received"]) == (True, True)
+
+    unreceived = _put(api_client, project, {"received": False}, milestone="fim_obra")
+    assert (unreceived.json()["invoiced"], unreceived.json()["received"]) == (True, False)
+
+
+@pytest.mark.parametrize("body", [{}, {"received": True, "invoiced": False}, {"invoiced": "sim"}])
+def test_invalid_payment_bodies_are_rejected(api_client, db_session, body):
+    project = _project(db_session)
+    assert _put(api_client, project, body).status_code == 422
+    assert db_session.query(ProjectPaymentMilestone).filter_by(project_id=project.id).count() == 0
+
+
+def test_project_list_exposes_invoice_flags_with_payment_visibility(api_client, db_session):
+    project = _project(db_session)
+    assert _put(api_client, project, {"invoiced": True}, milestone="adjudicacao").status_code == 200
+    assert _put(api_client, project, {"received": True}, milestone="fim_obra").status_code == 200
+
+    finance = api_client.get(f"{BASE_URL}?is_active=true", headers=_headers("financeiro.sintetico@example.invalid"))
+    row = next(item for item in finance.json() if item["id"] == str(project.id))
+    assert row["payment_invoices"] == {
+        "adjudicacao": True,
+        "entrada_obra": False,
+        "fim_obra": True,
+        "pos_entrega": False,
+        "certificado_final": False,
+    }
+    assert row["payment_milestones"] == list(BASE_PAYMENT_MILESTONES)
+    assert row["payments"]["adjudicacao"] is False and row["payments"]["fim_obra"] is True
+
+    detail = api_client.get(f"{BASE_URL}/{project.id}", headers=_headers("chefe.sintetico@example.invalid"))
+    assert detail.json()["payment_invoices"]["adjudicacao"] is True
+
+    commercial = api_client.get(f"{BASE_URL}?is_active=true", headers=_headers("comercial.sintetico@example.invalid"))
+    commercial_row = next(item for item in commercial.json() if item["id"] == str(project.id))
+    assert commercial_row["payment_invoices"] is None

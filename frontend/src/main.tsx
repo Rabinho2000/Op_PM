@@ -3,15 +3,15 @@ import ReactDOM from "react-dom/client";
 import { BrowserRouter } from "react-router-dom";
 import App from "./App";
 import { ThemeProvider } from "./theme/ThemeContext";
-import "@fontsource/manrope/400.css";
-import "@fontsource/manrope/500.css";
-import "@fontsource/manrope/600.css";
-import "@fontsource/manrope/700.css";
-import "@fontsource/archivo/600.css";
-import "@fontsource/archivo/700.css";
-import "@fontsource/archivo/800.css";
+import "./styles/fonts";
 import "./styles/app.css";
+import "./styles/palettes.css";
+import "./styles/elements.css";
+import "./styles/layouts.css";
 import { ensureMsalReady } from "./auth/msal";
+import { initAppearance } from "./theme/appearance";
+
+initAppearance();
 
 // ensureMsalReady() inicializa o MSAL e, se a app acabou de voltar de um
 // loginRedirect, troca o código de autorização por tokens (PKCE) e marca

@@ -37,6 +37,7 @@ import {
   timeBankDateRange,
 } from "../api/timeBank";
 import { errorMessage } from "../api/client";
+import EntityTag from "../components/EntityTag";
 
 const MAX_IMPORT_BYTES = 5 * 1024 * 1024;
 const TIME_BANK_PAGE_SIZE = 100;
@@ -637,7 +638,7 @@ function SummaryCards({ summary }: { summary: TimeBankSummary | null }) {
   return (
     <div className="time-bank-summary-grid">
       {summary.people.map((person) => (
-        <Card key={person.person_id} title={person.display_name} icon="clock" className="time-bank-summary-card">
+        <Card key={person.person_id} title={<EntityTag kind="person" id={person.person_id} name={person.display_name} />} icon="clock" className="time-bank-summary-card">
           <div className="time-bank-balance-main">
             <span className="small muted">Saldo acumulado</span>
             <strong>{formatSignedTimeBankDuration(person.balance_seconds)}</strong>

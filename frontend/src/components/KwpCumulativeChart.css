@@ -1,0 +1,77 @@
+.kwp-chart {
+  position: relative;
+  min-width: 0;
+}
+.kwp-chart svg {
+  display: block;
+  overflow: visible;
+}
+.kwp-chart__subtitle {
+  margin: -6px 0 8px;
+}
+.kwp-chart__total {
+  font-size: 0.9rem;
+  white-space: nowrap;
+}
+.kwp-chart__grid {
+  stroke: var(--border);
+  stroke-dasharray: 2 4;
+}
+.kwp-chart__grid--month {
+  stroke-dasharray: 1 5;
+}
+.kwp-chart__label {
+  fill: var(--text-muted);
+  font-size: 11px;
+}
+.kwp-chart__label--target {
+  fill: var(--warning);
+  font-weight: 600;
+}
+.kwp-chart__area {
+  fill: color-mix(in srgb, var(--brand) 55%, transparent);
+}
+.kwp-chart__line {
+  fill: none;
+  stroke: var(--brand);
+  stroke-width: 2;
+}
+.kwp-chart__target {
+  stroke: var(--warning);
+  stroke-width: 1.5;
+  stroke-dasharray: 6 5;
+}
+.kwp-chart__cursor {
+  stroke: var(--text-muted);
+  stroke-width: 1;
+}
+.kwp-chart__dot {
+  fill: var(--brand);
+  stroke: var(--surface);
+  stroke-width: 2;
+}
+.kwp-chart__tooltip {
+  position: absolute;
+  z-index: 2;
+  display: grid;
+  gap: 1px;
+  padding: 6px 10px;
+  border-radius: 8px;
+  background: var(--text);
+  color: var(--surface);
+  font-size: 0.78rem;
+  white-space: nowrap;
+  pointer-events: none;
+  transform: translate(12px, -50%);
+}
+.kwp-chart__empty {
+  position: absolute;
+  inset: 40% 0 auto;
+  text-align: center;
+}
+
+.kwp-chart__actions {
+  display: inline-flex;
+  align-items: center;
+  gap: 10px;
+}

@@ -18,7 +18,6 @@ from app.models.inventory import (
     MOVEMENT_ENTRADA,
     MOVEMENT_TRANSITO_ENTRADA,
     MOVEMENT_TRANSITO_SAIDA,
-    INVENTORY_CATEGORIES,
     InventoryCatalogHistory,
     InventoryItem,
     InventoryLocation,
@@ -27,7 +26,12 @@ from app.models.inventory import (
 )
 from app.models.people import Person
 from app.models.project import Project
+from app.models.project_material_group import ProjectMaterialGroupStatus
+from app.services.project_material_groups import GROUP_KEYS, MATERIAL_GROUPS, group_for_category
 from app.schemas.inventory import (
+    ProjectMaterialGroupRead,
+    ProjectMaterialGroupUpdate,
+    InventoryCategoryImageRead,
     InventoryItemRead,
     InventoryLocationRead,
     InventoryLocationStockRead,
@@ -42,12 +46,17 @@ from app.schemas.inventory import (
     ProjectOnSiteRead,
 )
 from app.schemas.inventory_catalog import (
+    InventoryCategoryError,
     InventoryCatalogHistoryRead,
+    InventoryCategoryCreate,
     InventoryItemCreate,
     InventoryItemUpdate,
     InventoryLocationCreate,
     InventoryLocationUpdate,
     OpeningStockCreate,
+    inventory_category_key_for_read,
+    inventory_category_slug,
+    normalize_inventory_category_for_read,
 )
 from app.security.current_user import get_auth_context
 from app.security.permissions import (
@@ -61,6 +70,8 @@ from app.security.permissions import (
     can_reverse_inventory_movement_for_project,
 )
 from app.services.inventory import (
+    delete_material_requirement,
+    install_for_project,
     IdempotencyConflictError,
     InactiveInventoryReferenceError,
     InsufficientReservationError,
@@ -97,6 +108,17 @@ from app.services.inventory_catalog import (
     update_inventory_item_atomic,
     update_inventory_location_atomic,
 )
+from app.services.inventory_categories import (
+    DuplicateInventoryCategoryError,
+    InventoryCategoryKeyTooLongError,
+    create_inventory_category,
+    list_inventory_category_names,
+    inventory_category_parent_and_path,
+    UnknownInventoryCategoryError,
+    inventory_category_path,
+    inventory_category_paths,
+    resolve_category_name,
+)
 from app.api.deps import (
     get_visible_project_or_404,
     require_inventory_catalog,
@@ -111,10 +133,22 @@ project_router = APIRouter(prefix="/api/projects/{project_id}/inventory", tags=[
 
 
 def _item_to_read(
-    db: Session, item: InventoryItem, owner: Literal["solcor", "verde_milenar"] = "solcor"
+    db: Session,
+    item: InventoryItem,
+    owner: Literal["solcor", "verde_milenar"] = "solcor",
+    category_paths: dict[str, list[str]] | None = None,
 ) -> InventoryItemRead:
     data = InventoryItemRead.model_validate(item)
-    data.section_label = inventory_item_section_label(item)
+    category = normalize_inventory_category_for_read(item.category)
+    data.category_key = inventory_category_key_for_read(category) if category else None
+    category_path = (
+        category_paths.get(inventory_category_key_for_read(category), [])
+        if category_paths is not None and category
+        else inventory_category_path(db, category)
+    )
+    data.section_label = inventory_item_section_label(
+        item, category_name=category_path[0] if category_path else None
+    )
     data.has_photo = bool(item.photo_storage_name)
     balance = item_balance(db, item, owner)
     data.physical_stock = balance.physical_stock
@@ -128,6 +162,15 @@ def _item_to_read(
     return data
 
 
+def _category_paths_for_items(db: Session, items: list[InventoryItem]) -> dict[str, list[str]]:
+    values = [
+        category
+        for item in items
+        if (category := normalize_inventory_category_for_read(item.category)) is not None
+    ]
+    return inventory_category_paths(db, values)
+
+
 def _movement_to_read(db: Session, movement: InventoryMovement) -> InventoryMovementRead:
     data = InventoryMovementRead.model_validate(movement)
     item = db.get(InventoryItem, movement.item_id)
@@ -136,6 +179,16 @@ def _movement_to_read(db: Session, movement: InventoryMovement) -> InventoryMove
         project = db.get(Project, movement.project_id)
         data.project_name = project.name if project else None
     return data
+
+
+def _group_for_inventory_category(category: str | None, category_paths: dict[str, list[str]]):
+    normalized = normalize_inventory_category_for_read(category) if category else None
+    path = category_paths.get(inventory_category_key_for_read(normalized), []) if normalized else []
+    for ancestor in reversed(path):
+        group = group_for_category(ancestor)
+        if group is not None:
+            return group
+    return None
 
 
 def _filter_movement_owner(query, owner: Literal["solcor", "verde_milenar"]):
@@ -190,9 +243,41 @@ def _filter_catalog_history_scope(query, db: Session, ctx: AuthContext):
 
 @router.get("/categories", response_model=list[str])
 def inventory_categories_endpoint(
+    db: Session = Depends(get_db),
     ctx: AuthContext = Depends(require_inventory_view),
 ) -> list[str]:
-    return list(INVENTORY_CATEGORIES)
+    return list_inventory_category_names(db)
+
+
+@router.post("/categories", response_model=InventoryCategoryImageRead, status_code=201)
+def create_inventory_category_endpoint(
+    body: InventoryCategoryCreate,
+    db: Session = Depends(get_db),
+    ctx: AuthContext = Depends(require_inventory_catalog),
+) -> InventoryCategoryImageRead:
+    try:
+        category = create_inventory_category(
+            db, name=body.name, parent_name=body.parent_name, actor_person_id=ctx.person_id
+        )
+    except DuplicateInventoryCategoryError as exc:
+        raise HTTPException(status_code=409, detail=str(exc)) from exc
+    except UnknownInventoryCategoryError as exc:
+        raise HTTPException(status_code=404, detail=str(exc)) from exc
+    except InventoryCategoryKeyTooLongError as exc:
+        raise HTTPException(status_code=422, detail=str(exc)) from exc
+    except ValueError as exc:
+        raise HTTPException(status_code=422, detail=str(exc)) from exc
+    parent_name, path = inventory_category_parent_and_path(db, category.name)
+    return InventoryCategoryImageRead(
+        name=category.name,
+        category_key=category.normalized_key,
+        slug=inventory_category_slug(category.name),
+        has_custom_image=False,
+        image_version=None,
+        parent_name=parent_name,
+        path=path,
+        is_catalog=True,
+    )
 
 
 @router.get("/summary", response_model=list[InventoryItemRead])
@@ -202,17 +287,44 @@ def inventory_summary_endpoint(
     ctx: AuthContext = Depends(require_inventory_view),
 ) -> list[InventoryItemRead]:
     items = db.query(InventoryItem).filter(InventoryItem.is_active.is_(True)).order_by(InventoryItem.name).all()
-    return [_item_to_read(db, item, owner) for item in items]
+    category_paths = _category_paths_for_items(db, items)
+    return [_item_to_read(db, item, owner, category_paths) for item in items]
 
 
 @router.get("/items", response_model=list[InventoryItemRead])
 def list_items_endpoint(
     owner: Literal["solcor", "verde_milenar"] = Query(default="solcor"),
+    category: str | None = Query(default=None),
     db: Session = Depends(get_db),
     ctx: AuthContext = Depends(require_inventory_view),
 ) -> list[InventoryItemRead]:
     items = db.query(InventoryItem).order_by(InventoryItem.name).all()
-    return [_item_to_read(db, item, owner) for item in items]
+    if category is not None:
+        try:
+            selected = resolve_category_name(db, category)
+        except InventoryCategoryError as exc:
+            raise HTTPException(status_code=422, detail=str(exc)) from exc
+        names = list_inventory_category_names(db)
+        paths = inventory_category_paths(db, names)
+        selected_key = inventory_category_key_for_read(selected)
+        included_keys = {
+            inventory_category_key_for_read(name)
+            for name in names
+            if selected_key
+            in {
+                inventory_category_key_for_read(part)
+                for part in paths.get(inventory_category_key_for_read(name), [name])
+            }
+        }
+        items = [
+            item
+            for item in items
+            if item.category
+            and inventory_category_key_for_read(normalize_inventory_category_for_read(item.category) or item.category)
+            in included_keys
+        ]
+    category_paths = _category_paths_for_items(db, items)
+    return [_item_to_read(db, item, owner, category_paths) for item in items]
 
 
 @router.get("/locations", response_model=list[InventoryLocationRead])
@@ -529,9 +641,18 @@ def project_inventory_summary_endpoint(
         .filter(ProjectMaterialRequirement.project_id == project.id)
         .all()
     )
+    requirement_items = {
+        item.id: item
+        for item in db.query(InventoryItem)
+        .filter(InventoryItem.id.in_([req.item_id for req in requirements]))
+        .all()
+    } if requirements else {}
+    category_paths = inventory_category_paths(
+        db, [item.category for item in requirement_items.values() if item.category]
+    )
     requirement_reads = []
     for req in requirements:
-        item = db.get(InventoryItem, req.item_id)
+        item = requirement_items.get(req.item_id)
         status = material_requirement_status(
             db, project_id=project.id, item=item, quantity_required=req.quantity_required, owner=owner
         )
@@ -542,6 +663,8 @@ def project_inventory_summary_endpoint(
         data.consumed = status.consumed
         data.missing = status.missing
         data.available_stock_sufficient = status.available_stock_sufficient
+        group = _group_for_inventory_category(item.category, category_paths) if item else None
+        data.group_key = group.key if group else None
         requirement_reads.append(data)
 
     reservations = (
@@ -573,7 +696,70 @@ def project_inventory_summary_endpoint(
         requirements=requirement_reads,
         reservations=[_movement_to_read(db, m) for m in reservations],
         on_site=on_site,
+        material_groups=_material_groups(db, project.id),
     )
+
+
+def _material_groups(db: Session, project_id: uuid.UUID) -> list[ProjectMaterialGroupRead]:
+    not_applicable = {
+        row[0]
+        for row in db.query(ProjectMaterialGroupStatus.group_key)
+        .filter(ProjectMaterialGroupStatus.project_id == project_id, ProjectMaterialGroupStatus.not_applicable.is_(True))
+        .all()
+    }
+    return [
+        ProjectMaterialGroupRead(
+            key=g.key, label=g.label, parent=g.parent, categories=list(g.categories), not_applicable=g.key in not_applicable
+        )
+        for g in MATERIAL_GROUPS
+    ]
+
+
+@project_router.put("/groups/{group_key}", response_model=list[ProjectMaterialGroupRead])
+def set_material_group_endpoint(
+    project_id: uuid.UUID,
+    group_key: str,
+    body: ProjectMaterialGroupUpdate,
+    db: Session = Depends(get_db),
+    project: Project = Depends(get_visible_project_or_404),
+    ctx: AuthContext = Depends(get_auth_context),
+) -> list[ProjectMaterialGroupRead]:
+    """Marca (ou desmarca) um grupo do material a enviar como "Não se aplica"."""
+    if not can_manage_material_requirements(ctx, project):
+        raise HTTPException(status_code=403, detail="Sem permissão para gerir necessidades deste projeto.")
+    if group_key not in GROUP_KEYS:
+        raise HTTPException(status_code=404, detail="Grupo de material desconhecido.")
+    if body.not_applicable:
+        requirements = db.query(ProjectMaterialRequirement).filter(ProjectMaterialRequirement.project_id == project.id).all()
+        requirement_items = {
+            item.id: item
+            for item in db.query(InventoryItem)
+            .filter(InventoryItem.id.in_([req.item_id for req in requirements]))
+            .all()
+        } if requirements else {}
+        category_paths = inventory_category_paths(
+            db, [item.category for item in requirement_items.values() if item.category]
+        )
+        for req in requirements:
+            item = requirement_items.get(req.item_id)
+            group = _group_for_inventory_category(item.category, category_paths) if item else None
+            if group is not None and group.key == group_key:
+                raise HTTPException(
+                    status_code=400,
+                    detail="Este grupo tem artigos na lista. Tire-os primeiro para marcar como não se aplica.",
+                )
+    status = (
+        db.query(ProjectMaterialGroupStatus)
+        .filter(ProjectMaterialGroupStatus.project_id == project.id, ProjectMaterialGroupStatus.group_key == group_key)
+        .one_or_none()
+    )
+    if status is None:
+        status = ProjectMaterialGroupStatus(project_id=project.id, group_key=group_key)
+        db.add(status)
+    status.not_applicable = body.not_applicable
+    status.updated_by_person_id = ctx.person_id
+    db.commit()
+    return _material_groups(db, project.id)
 
 
 @project_router.post("/movements/{movement_id}/reverse", response_model=InventoryMovementRead, status_code=201)
@@ -618,6 +804,13 @@ def create_requirement_endpoint(
     item = db.get(InventoryItem, body.item_id)
     if item is None:
         raise HTTPException(status_code=404, detail="Item de inventário não encontrado.")
+    category_paths = inventory_category_paths(db, [item.category] if item.category else [])
+    group = _group_for_inventory_category(item.category, category_paths)
+    if group is None:
+        raise HTTPException(
+            status_code=400,
+            detail="Este artigo não faz parte do material a enviar para obra (peças elétricas soltas vão no Quadro FV).",
+        )
     try:
         requirement = create_material_requirement(
             db,
@@ -632,9 +825,14 @@ def create_requirement_endpoint(
     status = material_requirement_status(
         db, project_id=project.id, item=item, quantity_required=requirement.quantity_required
     )
+    db.query(ProjectMaterialGroupStatus).filter(
+        ProjectMaterialGroupStatus.project_id == project.id, ProjectMaterialGroupStatus.group_key == group.key
+    ).update({ProjectMaterialGroupStatus.not_applicable: False})
+    db.commit()
     data = ProjectMaterialRequirementRead.model_validate(requirement)
     data.item_name = item.name
     data.item_unit = item.unit
+    data.group_key = group.key
     data.reserved = status.reserved
     data.consumed = status.consumed
     data.missing = status.missing
@@ -674,6 +872,28 @@ def update_requirement_endpoint(
     data.missing = status.missing
     data.available_stock_sufficient = status.available_stock_sufficient
     return data
+
+
+@project_router.delete("/requirements/{requirement_id}", status_code=204)
+def delete_requirement_endpoint(
+    project_id: uuid.UUID,
+    requirement_id: uuid.UUID,
+    db: Session = Depends(get_db),
+    project: Project = Depends(get_visible_project_or_404),
+    ctx: AuthContext = Depends(get_auth_context),
+) -> None:
+    if not can_manage_material_requirements(ctx, project):
+        raise HTTPException(status_code=403, detail="Sem permissão para gerir necessidades deste projeto.")
+    requirement = db.get(ProjectMaterialRequirement, requirement_id)
+    if requirement is None or requirement.project_id != project.id:
+        raise HTTPException(status_code=404, detail="Necessidade de material não encontrada.")
+    item = db.get(InventoryItem, requirement.item_id)
+    if item is None:
+        raise HTTPException(status_code=404, detail="Item de inventário não encontrado.")
+    try:
+        delete_material_requirement(db, requirement=requirement, item=item)
+    except InventoryError as exc:
+        raise HTTPException(status_code=400, detail=str(exc))
 
 
 def _project_operation(
@@ -742,6 +962,25 @@ def consume_endpoint(
         ctx=ctx,
         permission_check=can_consume_inventory_for_project,
         operation=consume_from_project,
+    )
+
+
+@project_router.post("/install", response_model=InventoryMovementRead, status_code=201)
+def install_endpoint(
+    project_id: uuid.UUID,
+    body: ProjectInventoryOperationCreate,
+    db: Session = Depends(get_db),
+    ctx: AuthContext = Depends(get_auth_context),
+) -> InventoryMovementRead:
+    """Reserva o que faltar e regista o consumo (ver `install_for_project`)."""
+    return _project_operation(
+        project_id=project_id,
+        body=body,
+        db=db,
+        ctx=ctx,
+        permission_check=lambda c, p: can_allocate_inventory_for_project(c, p)
+        and can_consume_inventory_for_project(c, p),
+        operation=install_for_project,
     )
 
 

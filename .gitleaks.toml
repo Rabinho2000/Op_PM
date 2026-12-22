@@ -23,6 +23,8 @@ paths = ['''backend/app/security/entra_auth\.py''']
 #  - Sup3r-Segredo-Teste: SECRET em frontend/src/components/ProjectLicensingPanel.test.tsx
 #  - idem-central-equivalence-1: idempotency_key em backend/tests/test_inventory_blockers.py
 #  - q=disjuntores: query string de pesquisa em backend/tests/test_suppliers.py
+#  - Senha-Aplicacao-8841-unica: SECRET em backend/tests/test_app_credentials.py
+#  - Wifi-Segredo-5521-unico: WIFI_PASSWORD em backend/tests/test_project_wifi.py
 [[allowlists]]
 description = "Valores sintéticos de testes (confirmados manualmente)"
 targetRules = ["generic-api-key"]
@@ -31,4 +33,6 @@ regexes = [
   '''Sup3r-Segredo-Teste''',
   '''idem-central-equivalence-1''',
   '''q=disjuntores''',
+  '''Senha-Aplicacao-8841-unica''',
+  '''Wifi-Segredo-5521-unico''',
 ]
