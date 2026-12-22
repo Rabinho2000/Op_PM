@@ -29,6 +29,7 @@ export const PERMISSION_CODES = [
   "cost.view",
   "document.edit",
   "document.view",
+  "entity_color.manage",
   "holiday.manage",
   "import.licensing",
   "import.notes",

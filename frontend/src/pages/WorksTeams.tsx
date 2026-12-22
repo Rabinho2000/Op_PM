@@ -16,6 +16,7 @@ import { useToast } from "../components/Toast";
 import { Card, EmptyState, ErrorState, LoadingState, PageHeader } from "../components/ui";
 import { formatDatePt, todayIsoLisbon } from "../utils/dates";
 import { useSession } from "../session/SessionContext";
+import EntityTag from "../components/EntityTag";
 
 const ISO_DATE = /^\d{4}-\d{2}-\d{2}$/;
 const PERIODS = [
@@ -66,7 +67,7 @@ function AssignmentDetails({ assignment, statuses }: { assignment: TeamLocationA
       {assignment.address && <div className="small muted"><Icon name="mapPin" size={14} /> {assignment.address}</div>}
       <div className="small muted">
         {formatDatePt(assignment.start_date)} a {formatDatePt(assignment.end_date)}
-        {assignment.pm_display_name ? ` · PM ${assignment.pm_display_name}` : " · sem PM"}
+        {assignment.pm_display_name ? <> · PM <EntityTag kind="person" id={assignment.pm_person_id} name={assignment.pm_display_name} /></> : " · sem PM"}
       </div>
       <div className="small"><LifecycleBadge status={assignment.lifecycle_status} statuses={statuses} /></div>
       {assignment.conflict && <div className="small teams-view__status--conflict"><Icon name="alert" size={14} /> Esta janela sobrepõe outra obra da equipa.</div>}
@@ -80,7 +81,7 @@ function AssignmentDetails({ assignment, statuses }: { assignment: TeamLocationA
 function InstallerTeams({ installer, statuses }: { installer: TeamLocationInstaller; statuses: ReturnType<typeof useLifecycleStatuses> }) {
   const teams = installer.teams ?? [];
   return (
-    <Card className="teams-view__group" title={installer.name} icon="wrench" tone="brand">
+    <Card className="teams-view__group" title={<EntityTag kind="installer" id={installer.id} name={installer.name} />} icon="wrench" tone="brand">
       {teams.length === 0 ? (
         <EmptyState compact title="Sem equipas registadas." />
       ) : (

@@ -74,6 +74,7 @@ import {
   TASK_TYPE_ICONS,
 } from "../utils/labels";
 import "./ProjectDetail.css";
+import EntityTag from "../components/EntityTag";
 
 type TabKey =
   | "resumo"
@@ -961,7 +962,7 @@ export default function ProjectDetail() {
                   </>
                 )}
                 <dt>PM</dt>
-                <dd>{project.pm_display_name ?? "—"}</dd>
+                <dd>{project.pm_display_name ? <EntityTag kind="person" id={project.pm_person_id} name={project.pm_display_name} /> : "—"}</dd>
                 <dt>Data de início</dt>
                 <dd>{formatDatePt(project.start_date)}</dd>
                 <dt>Potência</dt>
@@ -1136,7 +1137,11 @@ export default function ProjectDetail() {
                               ))}
                             </select>
                           ) : (
-                            t.assigned_to_display_name ?? <span className="muted">—</span>
+                            t.assigned_to_display_name ? (
+                              <EntityTag kind="person" id={t.assigned_to_person_id} name={t.assigned_to_display_name} />
+                            ) : (
+                              <span className="muted">—</span>
+                            )
                           )}
                         </td>
                         <td>

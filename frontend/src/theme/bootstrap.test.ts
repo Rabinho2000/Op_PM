@@ -74,4 +74,24 @@ describe("bootstrap síncrono do tema", () => {
     expect(() => window.eval(bootstrap)).not.toThrow();
     expect(document.documentElement.dataset.theme).toBe("dark");
   });
+
+  it("aplica letras e tons guardados e ignora valores estranhos", () => {
+    localStorage.setItem(THEME_STORAGE_KEY, "light");
+    localStorage.setItem("op_pm_appearance_v1", JSON.stringify({ font: "lato", heading_font: "source_serif" }));
+    localStorage.setItem("op_pm_appearance_vars_v1", JSON.stringify({ light: { "--bg": "#fff7ed", color: "red" }, dark: { "--bg": "#101010" } }));
+    window.eval(bootstrap);
+    const root = document.documentElement;
+    expect(root.dataset).toMatchObject({ font: "lato", headingFont: "source_serif" });
+    expect(root.style.getPropertyValue("--bg")).toBe("#fff7ed");
+    expect(root.style.color).toBe("");
+
+    delete root.dataset.font;
+    delete root.dataset.headingFont;
+    root.removeAttribute("style");
+    localStorage.setItem("op_pm_appearance_v1", JSON.stringify({ font: '"] x', heading_font: "igual" }));
+    window.eval(bootstrap);
+    expect(root.dataset.font).toBeUndefined();
+    expect(root.dataset.headingFont).toBeUndefined();
+    root.removeAttribute("style");
+  });
 });

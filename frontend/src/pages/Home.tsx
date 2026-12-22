@@ -23,6 +23,7 @@ import { Alert, Badge, Card, EmptyState, ErrorState, LoadingState, PageHeader, S
 import { useSession } from "../session/SessionContext";
 import { addDaysIso, formatDatePt, lisbonWallClockToIso, todayIsoLisbon } from "../utils/dates";
 import "./Home.css";
+import EntityTag from "../components/EntityTag";
 
 // Painel inicial — visão geral da operação:
 //  1. kWp e instalações construídas no ano, face à meta anual (Metas e indicadores);
@@ -301,8 +302,9 @@ function WorkList({
                   {project.name}
                 </Link>
                 <div className="list__meta">
-                  {project.pm_display_name ? `PM: ${project.pm_display_name}` : "Sem PM atribuído"}
-                  {` · ${crew ?? "sem instalador"}`}
+                  {project.pm_display_name ? <>PM: <EntityTag kind="person" name={project.pm_display_name} /></> : "Sem PM atribuído"}
+                  {" · "}
+                  {crew ? <EntityTag kind="installer" name={project.installer_display_name}>{crew}</EntityTag> : "sem instalador"}
                 </div>
                 <div className="list__meta home-work__timing">
                   <WorkTiming project={project} upcoming={Boolean(showStart)} late={Boolean(late)} />

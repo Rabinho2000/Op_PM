@@ -120,7 +120,7 @@
 
 .material-row__menu button:hover,
 .material-row__menu button:focus-visible {
-  background: var(--neutral-soft);
+  background: var(--hover-bg);
 }
 
 .material-history {
@@ -211,7 +211,7 @@
 
 .add-material__results button:hover,
 .add-material__results button:focus-visible {
-  background: var(--neutral-soft);
+  background: var(--hover-bg);
 }
 
 .add-material__empty {

@@ -58,7 +58,7 @@
 .secret-reveal {
   margin: 12px;
   padding: 12px;
-  border: 1px dashed var(--border, #c9c9c9);
+  border: 1px dashed var(--border);
   border-radius: 8px;
   display: flex;
   flex-direction: column;

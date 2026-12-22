@@ -9,6 +9,7 @@ import { Card, EmptyState, ErrorState, LoadingState, PageHeader } from "../compo
 import { errorDetail } from "../utils/errors";
 import { formatEur } from "../utils/money";
 import "./Costs.css";
+import EntityTag, { MetaLine } from "../components/EntityTag";
 
 const MONTHS = ["Jan", "Fev", "Mar", "Abr", "Mai", "Jun", "Jul", "Ago", "Set", "Out", "Nov", "Dez"];
 const MONTH_NAMES = [
@@ -330,7 +331,7 @@ export default function CostsPage() {
                           <th scope="row">
                             <Link to={`/projects/${p.id}?tab=custos`}>{p.name}</Link>
                             <span className="costs-table__sub">
-                              {[p.client_name, p.pm_name, p.lifecycle_label].filter(Boolean).join(" · ")}
+                              <MetaLine parts={[p.client_name, p.pm_name && <EntityTag kind="person" name={p.pm_name} />, p.lifecycle_label]} />
                             </span>
                           </th>
                           <td className="num">{formatEur(p.sale_price)}</td>

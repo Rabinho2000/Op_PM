@@ -267,7 +267,7 @@
 }
 
 .home-week__event:hover {
-  background: var(--surface-2);
+  background: var(--hover-bg);
 }
 
 .home-week__time {

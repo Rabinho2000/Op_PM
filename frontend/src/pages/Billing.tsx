@@ -10,6 +10,7 @@ import { errorDetail } from "../utils/errors";
 import { formatDatePt } from "../utils/dates";
 import { formatEur } from "../utils/money";
 import "./Costs.css";
+import EntityTag, { MetaLine } from "../components/EntityTag";
 
 const MONTH_NAMES = [
   "janeiro", "fevereiro", "março", "abril", "maio", "junho",
@@ -51,7 +52,7 @@ function ProjectCell({ item }: { item: BillingForecastItem }) {
   return (
     <th scope="row">
       <Link to={`/projects/${item.project_id}`}>{item.project_name}</Link>
-      <span className="costs-table__sub">{[item.client_name, item.pm_name, item.lifecycle_label].filter(Boolean).join(" · ")}</span>
+      <span className="costs-table__sub"><MetaLine parts={[item.client_name, item.pm_name && <EntityTag kind="person" name={item.pm_name} />, item.lifecycle_label]} /></span>
     </th>
   );
 }

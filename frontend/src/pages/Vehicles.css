@@ -154,7 +154,7 @@
 
 .vehicle-week__cell:not(:disabled):hover,
 .vehicle-week__cell:focus-visible {
-  background: var(--brand-soft);
+  background: var(--hover-accent-bg);
   color: var(--brand-text);
 }
 
@@ -371,12 +371,12 @@
   }
 
   .vehicle-day__picker button[aria-pressed="true"] {
-    background: var(--brand-fill);
+    background: var(--active-solid-bg);
   }
 
   .vehicle-day__picker button[aria-pressed="true"],
   .vehicle-day__picker button[aria-pressed="true"] b {
-    color: var(--on-brand);
+    color: var(--active-solid-text);
   }
 
   .vehicle-day__vehicle {

@@ -6,8 +6,8 @@
 }
 
 .suppliers-company-tabs [aria-pressed="true"] {
-  background: var(--surface-selected, var(--surface-2));
-  border-color: var(--brand-fill, currentColor);
+  background: var(--active-soft-bg);
+  border-color: var(--active-accent);
 }
 
 .supplier-company-field {

@@ -1,19 +1,28 @@
 // Personalização avançada da aparência (por pessoa, guardada no servidor).
 //
-// A pessoa escolhe modo, paleta base, formatação, tipo de letra, tamanho do
-// texto, uma cor principal (ações, links, seleção) e uma cor de estrutura
-// (menu lateral, barra do topo, cabeçalhos de tabelas). A partir das duas
-// cores calculamos os tons que a app usa, sempre com contraste WCAG AA:
-// se uma cor não dá leitura suficiente, é escurecida/clareada o mínimo
-// necessário. Os tons ficam em cache local para o primeiro paint
-// (public/theme-bootstrap.js) e são aplicados como variáveis CSS no <html>.
+// A pessoa escolhe modo, paleta base, formatação, tipos de letra, tamanho do
+// texto, uma cor principal, uma cor de estrutura e, se quiser, a cor de cada
+// elemento (theme/elements.ts), à parte para o modo claro e o escuro. A partir
+// daí calculamos os tons que a app usa, sempre com contraste WCAG AA. Os tons
+// ficam em cache local para o primeiro paint (public/theme-bootstrap.js) e são
+// aplicados como variáveis CSS no <html>.
+//
+// A janela «Personalizar aparência» trabalha num rascunho: `previewAppearance`
+// aplica sem guardar, `saveAppearance` grava na conta e `endPreview` desfaz.
 import { apiDelete, apiGet, apiPut } from "../api/client";
+import { adjustUntil, contrast, hexToRgb, INK, luminance, mix, readableOn, rgba, rgbToHex, WHITE } from "./color";
+import { deriveElementTokens, ElementKey, emptyModeColors, ModeColors } from "./elements";
 import {
+  applyLayout,
+  applyPalette,
   getThemeState,
   LayoutId,
   PaletteId,
+  previewLayout,
+  previewPreference,
   readLayout,
   readPalette,
+  readPreference,
   setLayout,
   setPalette,
   setPreference,
@@ -21,25 +30,57 @@ import {
   ThemePreference,
 } from "./theme";
 
-export type FontId = "sistema" | "public_sans" | "ibm_plex" | "manrope";
+export { contrast, hexToRgb, luminance, mix, rgbToHex };
+
+const SANS_FALLBACK = "-apple-system, BlinkMacSystemFont, 'Segoe UI', system-ui, sans-serif";
+
+export const FONTS = [
+  { id: "sistema", label: "Do sistema", kind: "sans", family: SANS_FALLBACK },
+  { id: "public_sans", label: "Public Sans", kind: "sans", family: `'Public Sans', ${SANS_FALLBACK}` },
+  { id: "ibm_plex", label: "IBM Plex Sans", kind: "sans", family: `'IBM Plex Sans', ${SANS_FALLBACK}` },
+  { id: "manrope", label: "Manrope", kind: "sans", family: `Manrope, ${SANS_FALLBACK}` },
+  { id: "inter", label: "Inter", kind: "sans", family: `Inter, ${SANS_FALLBACK}` },
+  { id: "roboto", label: "Roboto", kind: "sans", family: `Roboto, ${SANS_FALLBACK}` },
+  { id: "open_sans", label: "Open Sans", kind: "sans", family: `'Open Sans', ${SANS_FALLBACK}` },
+  { id: "lato", label: "Lato", kind: "sans", family: `Lato, ${SANS_FALLBACK}` },
+  { id: "source_sans", label: "Source Sans 3", kind: "sans", family: `'Source Sans 3', ${SANS_FALLBACK}` },
+  { id: "nunito_sans", label: "Nunito Sans", kind: "sans", family: `'Nunito Sans', ${SANS_FALLBACK}` },
+  { id: "work_sans", label: "Work Sans", kind: "sans", family: `'Work Sans', ${SANS_FALLBACK}` },
+  { id: "dm_sans", label: "DM Sans", kind: "sans", family: `'DM Sans', ${SANS_FALLBACK}` },
+  { id: "montserrat", label: "Montserrat", kind: "sans", family: `Montserrat, ${SANS_FALLBACK}` },
+  { id: "poppins", label: "Poppins", kind: "sans", family: `Poppins, ${SANS_FALLBACK}` },
+  { id: "archivo", label: "Archivo", kind: "sans", family: `Archivo, ${SANS_FALLBACK}` },
+  { id: "merriweather", label: "Merriweather", kind: "serif", family: "Merriweather, Georgia, 'Times New Roman', serif" },
+  { id: "source_serif", label: "Source Serif 4", kind: "serif", family: "'Source Serif 4', Georgia, 'Times New Roman', serif" },
+] as const;
+
+export type FontId = (typeof FONTS)[number]["id"];
+export type HeadingFontId = FontId | "igual";
 export type TextSize = "normal" | "grande";
 
-export interface AppearanceSettings {
-  mode: ThemePreference;
+/** O que um tema guarda: paleta base, cores e tipos de letra. */
+export interface ThemeStyle {
   palette: PaletteId;
-  layout: LayoutId;
   font: FontId;
-  text_size: TextSize;
+  heading_font: HeadingFontId;
   primary_color: string | null;
   structure_color: string | null;
+  colors: ModeColors;
 }
 
-export const FONTS: { id: FontId; label: string; family: string }[] = [
-  { id: "sistema", label: "Do sistema", family: "-apple-system, BlinkMacSystemFont, 'Segoe UI', system-ui, sans-serif" },
-  { id: "public_sans", label: "Public Sans", family: "'Public Sans', sans-serif" },
-  { id: "ibm_plex", label: "IBM Plex Sans", family: "'IBM Plex Sans', sans-serif" },
-  { id: "manrope", label: "Manrope", family: "Manrope, sans-serif" },
-];
+export interface CustomTheme extends ThemeStyle {
+  id: string;
+  name: string;
+}
+
+export interface AppearanceSettings extends ThemeStyle {
+  mode: ThemePreference;
+  layout: LayoutId;
+  text_size: TextSize;
+  custom_themes: CustomTheme[];
+}
+
+export const MAX_CUSTOM_THEMES = 12;
 
 export const PRIMARY_PRESETS: { label: string; color: string }[] = [
   { label: "Verde Solcor", color: "#1e7a4b" },
@@ -63,55 +104,6 @@ export const STRUCTURE_PRESETS: { label: string; color: string }[] = [
 
 const SETTINGS_KEY = "op_pm_appearance_v1";
 const VARS_KEY = "op_pm_appearance_vars_v1";
-
-// --- Cores -------------------------------------------------------------------
-
-type Rgb = [number, number, number];
-
-export function hexToRgb(hex: string): Rgb {
-  const value = hex.replace("#", "");
-  return [0, 2, 4].map((i) => parseInt(value.slice(i, i + 2), 16)) as Rgb;
-}
-
-export function rgbToHex([r, g, b]: Rgb): string {
-  return `#${[r, g, b].map((c) => Math.round(Math.min(255, Math.max(0, c))).toString(16).padStart(2, "0")).join("")}`;
-}
-
-export function mix(a: string, b: string, amountOfB: number): string {
-  const ca = hexToRgb(a);
-  const cb = hexToRgb(b);
-  return rgbToHex(ca.map((c, i) => c + (cb[i] - c) * amountOfB) as Rgb);
-}
-
-export function luminance(hex: string): number {
-  const [r, g, b] = hexToRgb(hex).map((c) => {
-    const s = c / 255;
-    return s <= 0.03928 ? s / 12.92 : ((s + 0.055) / 1.055) ** 2.4;
-  });
-  return 0.2126 * r + 0.7152 * g + 0.0722 * b;
-}
-
-export function contrast(a: string, b: string): number {
-  const [hi, lo] = [luminance(a), luminance(b)].sort((x, y) => y - x);
-  return (hi + 0.05) / (lo + 0.05);
-}
-
-/** Aproxima `color` de `toward` (preto/branco) até ter `ratio` contra todos os fundos. */
-function adjustUntil(color: string, backgrounds: string[], ratio: number, toward: string): string {
-  let current = color;
-  for (let step = 0; step <= 25; step += 1) {
-    if (backgrounds.every((bg) => contrast(current, bg) >= ratio)) return current;
-    current = mix(color, toward, Math.min(1, (step + 1) * 0.04));
-  }
-  return current;
-}
-
-const WHITE = "#ffffff";
-const INK = "#111614";
-const rgba = (hex: string, alpha: number) => {
-  const [r, g, b] = hexToRgb(hex);
-  return `rgba(${r}, ${g}, ${b}, ${alpha})`;
-};
 
 /** Tons derivados da cor principal e da cor de estrutura para um modo. */
 export function deriveColorTokens(
@@ -172,8 +164,8 @@ export function deriveColorTokens(
 
   if (structure) {
     const bg = mode === "light" ? structure : luminance(structure) > 0.2 ? mix(structure, "#000000", 0.82) : mix(structure, "#000000", 0.45);
-    const darkStructure = luminance(bg) < 0.18;
-    const strong = darkStructure ? WHITE : INK;
+    const strong = readableOn(bg);
+    const darkStructure = strong === WHITE;
     const soft = adjustUntil(mix(strong, bg, 0.25), [bg], 4.5, strong);
     const accentBase = primary ?? (darkStructure ? "#8fdcb0" : "#1e7a4b");
     const accent = adjustUntil(accentBase, [bg], 3, darkStructure ? WHITE : "#000000");
@@ -204,29 +196,76 @@ export function deriveColorTokens(
   return { vars, adjusted };
 }
 
+/** Todas as variáveis de um estilo, para um modo. */
+export function deriveThemeTokens(
+  style: ThemeStyle,
+  mode: "light" | "dark",
+  layout: LayoutId = "atual",
+): { vars: Record<string, string>; sharedAdjusted: boolean; adjusted: ElementKey[] } {
+  const shared = deriveColorTokens(style.primary_color, style.structure_color, mode);
+  const elements = deriveElementTokens(style.colors[mode], { palette: style.palette, layout, mode, shared: shared.vars });
+  return { vars: { ...shared.vars, ...elements.vars }, sharedAdjusted: shared.adjusted, adjusted: elements.adjusted };
+}
+
 // --- Estado e aplicação ---------------------------------------------------------
 
-const DEFAULTS: Omit<AppearanceSettings, "mode" | "palette" | "layout"> = {
-  font: "sistema",
-  text_size: "normal",
-  primary_color: null,
-  structure_color: null,
-};
+/** Predefinição da app. Função para ninguém partilhar (e alterar) o mesmo objeto. */
+export function defaultAppearance(): AppearanceSettings {
+  return {
+    mode: "system",
+    palette: "floresta",
+    layout: "atual",
+    font: "sistema",
+    heading_font: "igual",
+    text_size: "normal",
+    primary_color: null,
+    structure_color: null,
+    colors: emptyModeColors(),
+    custom_themes: [],
+  };
+}
 
-function readExtras(): typeof DEFAULTS {
+/** Completa valores antigos ou parciais (cache local, servidor anterior). */
+export function normalizeAppearance(value: Partial<AppearanceSettings>): AppearanceSettings {
+  const defaults = defaultAppearance();
+  const colors = (source?: Partial<ModeColors>): ModeColors => ({
+    light: { ...defaults.colors.light, ...source?.light },
+    dark: { ...defaults.colors.dark, ...source?.dark },
+  });
+  return {
+    ...defaults,
+    ...value,
+    colors: colors(value.colors),
+    custom_themes: (value.custom_themes ?? []).map((theme) => ({ ...theme, colors: colors(theme.colors) })),
+  };
+}
+
+export function themeStyleOf(source: ThemeStyle): ThemeStyle {
+  const { palette, font, heading_font, primary_color, structure_color, colors } = source;
+  return { palette, font, heading_font, primary_color, structure_color, colors };
+}
+
+export function sameAppearance<T extends ThemeStyle>(a: T, b: T): boolean {
+  return JSON.stringify(a) === JSON.stringify(b);
+}
+
+function readExtras(): Partial<AppearanceSettings> {
   try {
     const raw = window.localStorage.getItem(SETTINGS_KEY);
-    return raw ? { ...DEFAULTS, ...JSON.parse(raw) } : { ...DEFAULTS };
+    return raw ? (JSON.parse(raw) as Partial<AppearanceSettings>) : {};
   } catch {
-    return { ...DEFAULTS };
+    return {};
   }
 }
 
+/** A aparência guardada (nunca o rascunho em pré-visualização). */
 export function currentAppearance(): AppearanceSettings {
-  return { mode: getThemeState().preference, palette: readPalette(), layout: readLayout(), ...readExtras() };
+  return normalizeAppearance({ ...readExtras(), mode: readPreference(), palette: readPalette(), layout: readLayout() });
 }
 
 let appliedVarNames: string[] = [];
+// Rascunho aberto na janela de personalização; `null` fora dela.
+let draft: AppearanceSettings | null = null;
 
 function applyVars(vars: Record<string, string>) {
   const root = document.documentElement;
@@ -235,46 +274,107 @@ function applyVars(vars: Record<string, string>) {
   appliedVarNames = Object.keys(vars);
 }
 
-function applyColors(settings: AppearanceSettings) {
-  const light = deriveColorTokens(settings.primary_color, settings.structure_color, "light").vars;
-  const dark = deriveColorTokens(settings.primary_color, settings.structure_color, "dark").vars;
-  try {
-    if (Object.keys(light).length || Object.keys(dark).length) window.localStorage.setItem(VARS_KEY, JSON.stringify({ light, dark }));
-    else window.localStorage.removeItem(VARS_KEY);
-  } catch {
-    // Sem armazenamento local: as cores aplicam-se só nesta visita.
+function applyColors(settings: AppearanceSettings, persist: boolean) {
+  const light = deriveThemeTokens(settings, "light", settings.layout).vars;
+  const dark = deriveThemeTokens(settings, "dark", settings.layout).vars;
+  if (persist) {
+    try {
+      if (Object.keys(light).length || Object.keys(dark).length) window.localStorage.setItem(VARS_KEY, JSON.stringify({ light, dark }));
+      else window.localStorage.removeItem(VARS_KEY);
+    } catch {
+      // Sem armazenamento local: as cores aplicam-se só nesta visita.
+    }
   }
   applyVars(getThemeState().effective === "dark" ? dark : light);
 }
 
+function applyTypography(settings: AppearanceSettings) {
+  const root = document.documentElement;
+  if (settings.font === "sistema") delete root.dataset.font;
+  else root.dataset.font = settings.font;
+  if (settings.heading_font === "igual") delete root.dataset.headingFont;
+  else root.dataset.headingFont = settings.heading_font;
+  if (settings.text_size === "grande") root.dataset.textSize = "grande";
+  else delete root.dataset.textSize;
+}
+
 let themeSubscribed = false;
+
+function followThemeChanges() {
+  if (themeSubscribed) return;
+  themeSubscribed = true;
+  // Ao mudar de claro para escuro, os tons derivados mudam também.
+  subscribeTheme(() => applyColors(draft ?? currentAppearance(), draft === null));
+}
 
 /** Aplica tudo de uma vez (e guarda em cache local para o próximo arranque). */
 export function applyAppearance(settings: AppearanceSettings): void {
   if (typeof document === "undefined") return;
-  if (settings.mode !== getThemeState().preference) setPreference(settings.mode);
-  if (settings.palette !== readPalette()) setPalette(settings.palette);
-  if (settings.layout !== readLayout()) setLayout(settings.layout);
-  const root = document.documentElement;
-  if (settings.font === "sistema") delete root.dataset.font;
-  else root.dataset.font = settings.font;
-  if (settings.text_size === "grande") root.dataset.textSize = "grande";
-  else delete root.dataset.textSize;
+  draft = null;
+  previewLayout(null);
+  // Primeiro a cache: quem ouve a mudança de modo já lê os valores novos.
   try {
-    const { font, text_size, primary_color, structure_color } = settings;
-    window.localStorage.setItem(SETTINGS_KEY, JSON.stringify({ font, text_size, primary_color, structure_color }));
+    const { mode: _mode, palette: _palette, layout: _layout, ...extras } = settings;
+    void [_mode, _palette, _layout];
+    window.localStorage.setItem(SETTINGS_KEY, JSON.stringify(extras));
   } catch {
     // ignorado
   }
-  applyColors(settings);
-  if (!themeSubscribed) {
-    themeSubscribed = true;
-    // Ao mudar de claro para escuro, os tons derivados mudam também.
-    subscribeTheme(() => applyColors(currentAppearance()));
+  if (settings.mode !== readPreference() || settings.mode !== getThemeState().preference) setPreference(settings.mode);
+  if (settings.palette !== readPalette()) setPalette(settings.palette);
+  else applyPalette(settings.palette);
+  if (settings.layout !== readLayout()) setLayout(settings.layout);
+  else applyLayout(settings.layout);
+  applyTypography(settings);
+  applyColors(settings, true);
+  followThemeChanges();
+}
+
+/** Mostra um rascunho em toda a app sem o guardar (nem no browser). */
+export function previewAppearance(settings: AppearanceSettings): void {
+  draft = settings;
+  previewPreference(settings.mode);
+  applyPalette(settings.palette);
+  previewLayout(settings.layout);
+  applyTypography(settings);
+  applyColors(settings, false);
+  followThemeChanges();
+}
+
+/** Cancela a pré-visualização: volta à aparência guardada. */
+export function endPreview(): void {
+  if (draft === null) return;
+  applyAppearance(currentAppearance());
+}
+
+// De quem é a aparência em cache neste browser. Só se regista depois de
+// guardada na conta: preferências antigas, só locais, ficam como estavam.
+const OWNER_KEY = "op_pm_appearance_owner_v1";
+let account: string | null = null;
+
+function rememberOwner(owner: string | null) {
+  try {
+    if (owner) window.localStorage.setItem(OWNER_KEY, owner);
+    else window.localStorage.removeItem(OWNER_KEY);
+  } catch {
+    // ignorado
   }
 }
 
 let saveTimer: number | undefined;
+
+/** Grava na conta e só depois aplica; se falhar, o erro chega a quem chamou. */
+export async function saveAppearance(settings: AppearanceSettings): Promise<void> {
+  window.clearTimeout(saveTimer);
+  if (sameAppearance(normalizeAppearance(settings), defaultAppearance())) {
+    await apiDelete("/api/me/appearance");
+    rememberOwner(null);
+  } else {
+    await apiPut("/api/me/appearance", settings);
+    rememberOwner(account);
+  }
+  applyAppearance(settings);
+}
 
 /** Muda parte da aparência, aplica já e guarda no servidor (com pequena espera). */
 export function updateAppearance(patch: Partial<AppearanceSettings>): AppearanceSettings {
@@ -282,32 +382,31 @@ export function updateAppearance(patch: Partial<AppearanceSettings>): Appearance
   applyAppearance(next);
   window.clearTimeout(saveTimer);
   saveTimer = window.setTimeout(() => {
-    void apiPut("/api/me/appearance", next).catch(() => undefined);
+    void apiPut("/api/me/appearance", next)
+      .then(() => rememberOwner(account))
+      .catch(() => undefined);
   }, 500);
   return next;
 }
 
-export async function resetAppearance(): Promise<AppearanceSettings> {
-  const defaults: AppearanceSettings = { mode: "system", palette: "floresta", layout: "atual", ...DEFAULTS };
-  applyAppearance(defaults);
+/** Ao entrar: aplica a aparência guardada na conta. Se a conta não tem nenhuma,
+ *  a cache que veio de uma conta (de outra pessoa, ou reposta noutro
+ *  dispositivo) não fica: volta-se à predefinição. */
+export async function syncAppearanceFromServer(accountId: string | null = null): Promise<void> {
+  account = accountId;
   try {
-    window.localStorage.removeItem(SETTINGS_KEY);
-    window.localStorage.removeItem(VARS_KEY);
-  } catch {
-    // ignorado
-  }
-  await apiDelete("/api/me/appearance").catch(() => undefined);
-  return defaults;
-}
-
-/** Ao entrar: se a pessoa tem aparência guardada no servidor, aplica-a. */
-export async function syncAppearanceFromServer(): Promise<void> {
-  try {
-    const remote = await apiGet<AppearanceSettings & { saved: boolean }>("/api/me/appearance");
-    if (!remote.saved) return;
-    const { saved: _saved, ...settings } = remote;
-    void _saved;
-    applyAppearance(settings);
+    const remote = await apiGet<Partial<AppearanceSettings> & { saved: boolean }>("/api/me/appearance");
+    // Com a janela de personalização aberta não se mexe no rascunho.
+    if (draft !== null) return;
+    if (remote.saved) {
+      const { saved: _saved, ...settings } = remote;
+      void _saved;
+      applyAppearance(normalizeAppearance(settings));
+      rememberOwner(accountId);
+    } else if (window.localStorage.getItem(OWNER_KEY)) {
+      applyAppearance(defaultAppearance());
+      rememberOwner(null);
+    }
   } catch {
     // Sem servidor: fica a aparência em cache local.
   }
@@ -317,7 +416,8 @@ export async function syncAppearanceFromServer(): Promise<void> {
 export function initAppearance(): void {
   if (typeof window === "undefined") return;
   const settings = currentAppearance();
-  if (settings.font !== "sistema" || settings.text_size !== "normal" || settings.primary_color || settings.structure_color) {
-    applyAppearance(settings);
-  }
+  const { mode: _mode, palette: _palette, layout: _layout, ...extras } = settings;
+  const { mode: _m, palette: _p, layout: _l, ...defaults } = defaultAppearance();
+  void [_mode, _palette, _layout, _m, _p, _l];
+  if (JSON.stringify(extras) !== JSON.stringify(defaults)) applyAppearance(settings);
 }

@@ -47,6 +47,7 @@ import { formatDatePt, formatDateTimePt, lisbonWallClockToIso } from "../utils/d
 import { useLifecycleStatuses } from "../components/LifecycleStatus";
 import { canFilterByMaterial, EMPTY_MAP_FILTERS, filterMapProjects, MapFilters } from "../utils/mapFilters";
 import ProjectMapView, { clusterIcon, makeDivIcon, type MapItem } from "../components/ProjectMapView";
+import EntityTag from "../components/EntityTag";
 
 export { clusterIcon, makeDivIcon };
 
@@ -923,7 +924,7 @@ export default function MapPage() {
                       {p.name}
                     </button>
                     <div className="list__meta">
-                      {p.client_name ?? "sem cliente"} · PM: {p.pm_display_name ?? "sem PM"}
+                      {p.client_name ?? "sem cliente"} · PM: {p.pm_display_name ? <EntityTag kind="person" name={p.pm_display_name} /> : "sem PM"}
                       {p.issues_count > 0 && ` · ${p.issues_count} pendência(s)`}
                       {p.operational_tasks_count > 0 && ` · ${p.operational_tasks_count} tarefa(s) operacional(is)`}
                       {p.material_visible && p.has_material_on_site && " · material no local"}
@@ -1132,7 +1133,7 @@ export default function MapPage() {
               <dt>Cliente</dt>
               <dd>{selected.item.client_name ?? "—"}</dd>
               <dt>PM</dt>
-              <dd>{selected.item.pm_display_name ?? "—"}</dd>
+              <dd>{selected.item.pm_display_name ? <EntityTag kind="person" name={selected.item.pm_display_name} /> : "—"}</dd>
               <dt>Estado</dt>
               <dd>{PROJECT_STATUS_LABELS[selected.item.status as keyof typeof PROJECT_STATUS_LABELS] ?? selected.item.status}</dd>
               <dt>Potência</dt>

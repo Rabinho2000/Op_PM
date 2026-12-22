@@ -25,6 +25,9 @@ import {
 } from "../utils/worksTimeline";
 import { formatDatePt } from "../utils/dates";
 import Icon from "./Icon";
+import { entityStyle, findEntityColor, useEntityColors } from "../theme/entityColors";
+import EntityTag from "./EntityTag";
+import { initials } from "./ui";
 
 const DENSITY_SIZES: Record<WorksDensity, {
   dayPx: Record<Zoom, number>;
@@ -147,6 +150,7 @@ export default function WorksTimeline({
     return () => observer.disconnect();
   }, []);
   const dayPx = Math.max(dimensions.dayPx[zoom], availableWidth > 0 ? availableWidth / totalDays(win) : 0);
+  const entityColors = useEntityColors();
   const rows = buildRows(works, installers, showIdle, selectedInstallerIds);
   const rowHeight = (row: TimelineRow) => row.kind === "header"
     ? dimensions.headerRowHeight
@@ -233,7 +237,9 @@ export default function WorksTimeline({
             style={{ height: rowHeight(row) }}
             title={row.label}
           >
-            <span>{row.label}</span>
+            <span>
+              {row.indent ? row.label : <EntityTag kind="installer" id={row.installerId} name={row.label} />}
+            </span>
             {row.kind === "lane" && row.works.length > 0 && <span className="works__count">{row.works.length}</span>}
           </div>
         ))}
@@ -296,6 +302,8 @@ export default function WorksTimeline({
                   const lane = row.lanes.get(workEntryKey(work)) ?? 0;
                   const tone = work.lifecycle_status ? LIFECYCLE_STATUS_TONES[work.lifecycle_status] ?? "neutral" : "neutral";
                   const canDrag = editable(work);
+                  const installerColor = findEntityColor(entityColors, "installer", work.installer_id);
+                  const pmColor = findEntityColor(entityColors, "person", work.pm_person_id);
                   const classes = [
                     "works__bar",
                     `works__bar--${tone}`,
@@ -305,6 +313,7 @@ export default function WorksTimeline({
                     g.clippedEnd ? "works__bar--clip-end" : "",
                     canDrag ? "works__bar--draggable" : "",
                     dragging ? "works__bar--dragging" : "",
+                    installerColor ? "entity-stripe" : "",
                   ]
                     .filter(Boolean)
                     .join(" ");
@@ -319,7 +328,7 @@ export default function WorksTimeline({
                       to={`/projects/${work.project_id}`}
                       className={classes}
                       data-entry-key={workEntryKey(work)}
-                      style={{ left: g.left, width: g.width, top, height: dimensions.laneHeight }}
+                      style={{ ...entityStyle(installerColor), left: g.left, width: g.width, top, height: dimensions.laneHeight }}
                       title={dragging ? `${formatDatePt(dates.start)} a ${formatDatePt(dates.end)}` : text}
                       aria-label={text}
                       draggable={false}
@@ -342,6 +351,11 @@ export default function WorksTimeline({
                       {canDrag && !g.clippedStart && <span className="works__handle works__handle--start" data-handle="start" aria-hidden="true" />}
                       {work.conflict && <Icon name="alert" size={13} />}
                       <span className="works__barname" title={work.name}>{work.name}</span>
+                      {pmColor && (
+                        <span className="works__pm entity-colored" style={entityStyle(pmColor)} title={`PM ${work.pm_display_name}`} aria-hidden="true">
+                          {initials(work.pm_display_name)}
+                        </span>
+                      )}
                       {canDrag && !g.clippedEnd && <span className="works__handle works__handle--end" data-handle="end" aria-hidden="true" />}
                     </Link>
                   );

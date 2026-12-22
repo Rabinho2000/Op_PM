@@ -1,7 +1,7 @@
-import { fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { fireEvent, screen, waitFor } from "@testing-library/react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { makeProject } from "../test/fixtures";
-import { ToastProvider } from "./Toast";
+import { renderWithProviders } from "../test/render";
 import PmInlineSelect from "./PmInlineSelect";
 
 const { updateProject } = vi.hoisted(() => ({ updateProject: vi.fn() }));
@@ -23,11 +23,7 @@ describe("PmInlineSelect", () => {
 
   it("mostra só o nome, sem controlo, quando o servidor não autoriza editar pm_person_id", () => {
     const project = makeProject({ editable_fields: [], pm_display_name: "Alguém", pm_person_id: "p-x" });
-    render(
-      <ToastProvider>
-        <PmInlineSelect project={project} people={PEOPLE} onChanged={() => undefined} />
-      </ToastProvider>
-    );
+    renderWithProviders(<PmInlineSelect project={project} people={PEOPLE} onChanged={() => undefined} />);
     expect(screen.queryByRole("combobox")).not.toBeInTheDocument();
     expect(screen.getByText("Alguém")).toBeInTheDocument();
   });
@@ -38,11 +34,7 @@ describe("PmInlineSelect", () => {
     updateProject.mockResolvedValue(updated);
     const onChanged = vi.fn();
 
-    render(
-      <ToastProvider>
-        <PmInlineSelect project={project} people={PEOPLE} onChanged={onChanged} />
-      </ToastProvider>
-    );
+    renderWithProviders(<PmInlineSelect project={project} people={PEOPLE} onChanged={onChanged} />);
 
     const select = screen.getByRole("combobox");
     fireEvent.change(select, { target: { value: "p-pm-a" } });
@@ -53,11 +45,7 @@ describe("PmInlineSelect", () => {
 
   it("lista PM A e PM B como opções escolhíveis", () => {
     const project = makeProject({ editable_fields: ["pm_person_id"], pm_person_id: null, pm_display_name: null });
-    render(
-      <ToastProvider>
-        <PmInlineSelect project={project} people={PEOPLE} onChanged={() => undefined} />
-      </ToastProvider>
-    );
+    renderWithProviders(<PmInlineSelect project={project} people={PEOPLE} onChanged={() => undefined} />);
     expect(screen.getByRole("option", { name: "PM A" })).toBeInTheDocument();
     expect(screen.getByRole("option", { name: "PM B" })).toBeInTheDocument();
   });

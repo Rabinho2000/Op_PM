@@ -135,6 +135,7 @@ PERMISSIONS: dict[str, str] = {
     "requests.create": "Enviar pedidos à equipa de operações",
     "requests.manage": "Ver e responder a todos os pedidos",
     "process_alert.use": "Subscrever alarmes de etapas do processo e ver as próprias notificações (in-app)",
+    "entity_color.manage": "Definir as cores globais dos PMs e dos instaladores (iguais para toda a gente)",
     "vehicle.use": "Ver as viaturas partilhadas e gerir as próprias reservas e viagens",
 }
 
@@ -227,6 +228,7 @@ ROLE_PERMISSIONS: dict[str, list[str]] = {
         "process_alert.use",
         "vehicle.use",
         "requests.manage",
+        "entity_color.manage",
     ],
     ROLE_PM: [
         "client_report.manage",

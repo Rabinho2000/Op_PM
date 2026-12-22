@@ -175,7 +175,7 @@ export default function VacationBalances({
                 <tr key={balance.person_id}>
                   <td>
                     <span style={{ display: "inline-flex", alignItems: "center", gap: 8 }}>
-                      <Avatar name={balance.display_name} small /> {balance.display_name}
+                      <Avatar name={balance.display_name} personId={balance.person_id} small /> {balance.display_name}
                     </span>
                     {balance.note && <div className="small muted">{balance.note}</div>}
                   </td>

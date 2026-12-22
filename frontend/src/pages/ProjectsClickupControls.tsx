@@ -14,7 +14,10 @@ import {
   updateProjectLicensingData,
 } from "../api/client";
 import { formatDatePt } from "../utils/dates";
+import { createPortal } from "react-dom";
+import { EntityColorButton, EntityColorModal } from "../components/EntityColors";
 import { useToast } from "../components/Toast";
+import { EntityColorTarget, entityStyle, useEntityColor } from "../theme/entityColors";
 import { errorDetail } from "../utils/errors";
 import {
   EMPTY_PAYMENTS,
@@ -52,10 +55,11 @@ export function avatarHue(name: string): number {
   return hash % AVATAR_HUES;
 }
 
-export function Avatar({ name, label }: { name: string | null; label?: string }) {
+export function Avatar({ name, label, personId }: { name: string | null; label?: string; personId?: string | null }) {
+  const color = useEntityColor("person", personId, name);
   if (!name) return <span className="cu-avatar cu-avatar--empty" title="Sem PM" aria-label={label ?? "Sem PM"} role="img" />;
   return (
-    <span className={`cu-avatar cu-avatar--h${avatarHue(name)}`} title={name} aria-label={label ?? `PM: ${name}`} role="img">
+    <span className={`cu-avatar ${color ? "entity-colored" : `cu-avatar--h${avatarHue(name)}`}`} style={entityStyle(color)} title={name} aria-label={label ?? `PM: ${name}`} role="img">
       {initials(name)}
     </span>
   );
@@ -244,6 +248,7 @@ export function PmPicker({
   const [anchor, setAnchor] = useState<HTMLButtonElement | null>(null);
   const [query, setQuery] = useState("");
   const [saving, setSaving] = useState(false);
+  const [coloring, setColoring] = useState<EntityColorTarget | null>(null);
   const canEdit = project.editable_fields.includes("pm_person_id");
 
   const options = useMemo(() => {
@@ -254,7 +259,7 @@ export function PmPicker({
       .sort((a, b) => a.display_name.localeCompare(b.display_name, "pt-PT"));
   }, [people, query, project.pm_person_id]);
 
-  if (!canEdit) return <Avatar name={project.pm_display_name} />;
+  if (!canEdit) return <Avatar name={project.pm_display_name} personId={project.pm_person_id} />;
 
   async function choose(personId: string | null) {
     if (personId === project.pm_person_id) {
@@ -288,7 +293,7 @@ export function PmPicker({
           setAnchor(anchor ? null : event.currentTarget);
         }}
       >
-        <Avatar name={project.pm_display_name} label="" />
+        <Avatar name={project.pm_display_name} personId={project.pm_person_id} label="" />
       </button>
       {anchor && (
         <Popover anchor={anchor} label={`PM de ${project.name}`} onClose={() => setAnchor(null)}>
@@ -311,8 +316,8 @@ export function PmPicker({
             {options.map((person) => {
               const current = person.id === project.pm_person_id;
               return (
+                <div key={person.id} className="cu-option-row" role="presentation">
                 <button
-                  key={person.id}
                   type="button"
                   role="radio"
                   aria-checked={current}
@@ -320,13 +325,24 @@ export function PmPicker({
                   disabled={saving}
                   onClick={() => void choose(person.id)}
                 >
-                  <Avatar name={person.display_name} label="" />
+                  <Avatar name={person.display_name} personId={person.id} label="" />
                   <span className="cu-option__label">
                     {person.display_name}
                     {!person.is_active && <span className="cu-option__meta"> (inativo)</span>}
                   </span>
                   {current && <span className="cu-check" aria-hidden="true">✓</span>}
                 </button>
+                <EntityColorButton
+                  compact
+                  kind="person"
+                  id={person.id}
+                  name={person.display_name}
+                  onOpen={(target) => {
+                    setAnchor(null);
+                    setColoring(target);
+                  }}
+                />
+                </div>
               );
             })}
             {options.length === 0 && <p className="cu-popover__empty">Nenhuma pessoa encontrada.</p>}
@@ -339,6 +355,7 @@ export function PmPicker({
           )}
         </Popover>
       )}
+      {coloring && createPortal(<EntityColorModal target={coloring} onClose={() => setColoring(null)} />, document.body)}
     </>
   );
 }
@@ -545,8 +562,18 @@ export function ProvisionalCertificateBox({ project, onChanged }: { project: Pro
 
 // --- Empresa instaladora ----------------------------------------------------
 
-export function InstallerTag({ name }: { name: string }) {
-  return <span className={`cu-company cu-company--h${avatarHue(name)}`} title={name}>{name}</span>;
+export function InstallerTag({ name, id }: { name: string; id?: string | null }) {
+  const color = useEntityColor("installer", id, name);
+  return (
+    <span className={`cu-company ${color ? "entity-colored" : `cu-company--h${avatarHue(name)}`}`} style={entityStyle(color)} title={name}>
+      {name}
+    </span>
+  );
+}
+
+function InstallerSwatch({ installer }: { installer: Installer }) {
+  const color = useEntityColor("installer", installer.id);
+  return <span className={`cu-swatch ${color ? "entity-colored" : `cu-avatar--h${avatarHue(installer.name)}`}`} style={entityStyle(color)} aria-hidden="true" />;
 }
 
 export function InstallerPicker({
@@ -562,6 +589,7 @@ export function InstallerPicker({
   const [anchor, setAnchor] = useState<HTMLButtonElement | null>(null);
   const [query, setQuery] = useState("");
   const [saving, setSaving] = useState(false);
+  const [coloring, setColoring] = useState<EntityColorTarget | null>(null);
 
   const options = useMemo(() => {
     const needle = query.trim().toLocaleLowerCase("pt-PT");
@@ -571,7 +599,7 @@ export function InstallerPicker({
       .sort((a, b) => a.name.localeCompare(b.name, "pt-PT"));
   }, [installers, query, project.installer_id]);
 
-  const current = project.installer_name ? <InstallerTag name={project.installer_name} /> : <span className="cu-muted">–</span>;
+  const current = project.installer_name ? <InstallerTag name={project.installer_name} id={project.installer_id} /> : <span className="cu-muted">–</span>;
   if ((project.can_set_installer ?? project.can_plan_work) !== true) return current;
 
   async function choose(installerId: string | null) {
@@ -607,7 +635,7 @@ export function InstallerPicker({
           setAnchor(anchor ? null : event.currentTarget);
         }}
       >
-        {project.installer_name ? <InstallerTag name={project.installer_name} /> : <span className="cu-company cu-company--empty">+ Instalador</span>}
+        {project.installer_name ? <InstallerTag name={project.installer_name} id={project.installer_id} /> : <span className="cu-company cu-company--empty">+ Instalador</span>}
       </button>
       {anchor && (
         <Popover anchor={anchor} label={`Instalador de ${project.name}`} onClose={() => setAnchor(null)}>
@@ -624,8 +652,8 @@ export function InstallerPicker({
             {options.map((installer) => {
               const selected = installer.id === project.installer_id;
               return (
+                <div key={installer.id} className="cu-option-row" role="presentation">
                 <button
-                  key={installer.id}
                   type="button"
                   role="radio"
                   aria-checked={selected}
@@ -633,13 +661,24 @@ export function InstallerPicker({
                   disabled={saving}
                   onClick={() => void choose(installer.id)}
                 >
-                  <span className={`cu-swatch cu-avatar--h${avatarHue(installer.name)}`} aria-hidden="true" />
+                  <InstallerSwatch installer={installer} />
                   <span className="cu-option__label">
                     {installer.name}
                     {!installer.is_active && <span className="cu-option__meta"> (inativo)</span>}
                   </span>
                   {selected && <span className="cu-check" aria-hidden="true">✓</span>}
                 </button>
+                <EntityColorButton
+                  compact
+                  kind="installer"
+                  id={installer.id}
+                  name={installer.name}
+                  onOpen={(target) => {
+                    setAnchor(null);
+                    setColoring(target);
+                  }}
+                />
+                </div>
               );
             })}
             {options.length === 0 && <p className="cu-popover__empty">Nenhum instalador encontrado.</p>}
@@ -652,6 +691,7 @@ export function InstallerPicker({
           )}
         </Popover>
       )}
+      {coloring && createPortal(<EntityColorModal target={coloring} onClose={() => setColoring(null)} />, document.body)}
     </>
   );
 }

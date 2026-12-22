@@ -54,6 +54,7 @@ import "./ProjectsList.css";
 import ProjectsClickupView from "./ProjectsClickupView";
 import { CheckpointBox, InstallerPicker, PaymentDots, ProvisionalCertificateBox } from "./ProjectsClickupControls";
 import { errorDetail } from "../utils/errors";
+import EntityTag from "../components/EntityTag";
 
 type ActiveFilter = ProjectListFilters["active"];
 type Filters = ProjectListFilters;
@@ -364,7 +365,14 @@ function renderProjectCell(
           <span className="cell-sub">
             {project.client_name ?? "Cliente por identificar"}
             {project.start_date && ` · início ${formatDatePt(project.start_date)}`}
-            {project.installer_name && ` · ${project.installer_name}${project.installer_team_name ? ` / ${project.installer_team_name}` : ""}`}
+            {project.installer_name && (
+              <>
+                {" · "}
+                <EntityTag kind="installer" id={project.installer_id} name={project.installer_name}>
+                  {`${project.installer_name}${project.installer_team_name ? ` / ${project.installer_team_name}` : ""}`}
+                </EntityTag>
+              </>
+            )}
           </span>
           {rowOptions.show_row_actions && project.can_delete === true && (
             <div style={{ marginTop: 6 }}>
@@ -378,7 +386,7 @@ function renderProjectCell(
     case "pm":
       return rowOptions.inline_controls ? (
         <PmInlineSelect project={project} people={people} onChanged={onChanged} />
-      ) : <span>{project.pm_display_name ?? "Sem PM"}</span>;
+      ) : <span>{project.pm_display_name ? <EntityTag kind="person" id={project.pm_person_id} name={project.pm_display_name} /> : "Sem PM"}</span>;
     case "lifecycle":
       return rowOptions.inline_controls ? (
         <>
@@ -455,7 +463,7 @@ function renderProjectCell(
       }
       return project.installer_name ? (
         <>
-          <span>{project.installer_name}</span>
+          <span><EntityTag kind="installer" id={project.installer_id} name={project.installer_name} /></span>
           {project.installer_team_name && <span className="cell-sub">{project.installer_team_name}</span>}
         </>
       ) : (

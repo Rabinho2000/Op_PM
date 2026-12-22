@@ -37,6 +37,7 @@ import { formatDatePt, lisbonWallClockToIso, todayIsoLisbon } from "../utils/dat
 import { personHue } from "../utils/personColor";
 import { normalizeSearchText } from "../utils/text";
 import "./Planning.css";
+import { entityStyle, findEntityColor, useEntityColors } from "../theme/entityColors";
 
 type ViewMode = "list" | "week" | "month" | "summary";
 type Scope = "all" | "mine" | "pm" | "project" | "responsible" | "team";
@@ -412,7 +413,7 @@ function ParticipantPicker({
                   onChange(dedupeIds(next));
                 }}
               />
-              <Avatar name={person.display_name} small />
+              <Avatar name={person.display_name} personId={person.id} small />
               <span>{person.display_name}</span>
             </label>
           );
@@ -477,23 +478,28 @@ export function eventAssignees(event: CalendarEvent, people: Person[] = []): Eve
 const MAX_CHIP_AVATARS = 2;
 
 function EventAssigneeAvatars({ assignees }: { assignees: EventAssignee[] }) {
+  const entityColors = useEntityColors();
   if (assignees.length === 0) return null;
   const shown = assignees.slice(0, MAX_CHIP_AVATARS);
   const extra = assignees.length - shown.length;
   const label = `Responsáveis: ${assignees.map((assignee) => assignee.name).join(", ")}`;
   return (
     <span className="planning-event-chip__people" title={label} data-testid="planning-chip-people">
-      {shown.map((assignee) => (
-        <span
-          key={assignee.key}
-          className="planning-event-chip__avatar"
-          style={{ "--avatar-hue": personHue(assignee.key) } as CSSProperties}
-          title={assignee.name}
-          aria-hidden="true"
-        >
-          {initials(assignee.name)}
-        </span>
-      ))}
+      {shown.map((assignee) => {
+        // Sem id (ver pairPeople) a chave é o próprio nome.
+        const color = findEntityColor(entityColors, "person", assignee.key === assignee.name ? null : assignee.key, assignee.name);
+        return (
+          <span
+            key={assignee.key}
+            className={`planning-event-chip__avatar ${color ? "entity-colored" : ""}`}
+            style={entityStyle(color) ?? ({ "--avatar-hue": personHue(assignee.key) } as CSSProperties)}
+            title={assignee.name}
+            aria-hidden="true"
+          >
+            {initials(assignee.name)}
+          </span>
+        );
+      })}
       {extra > 0 && (
         <span className="planning-event-chip__avatar planning-event-chip__avatar--more" title={label} aria-hidden="true">
           {`+${extra}`}
