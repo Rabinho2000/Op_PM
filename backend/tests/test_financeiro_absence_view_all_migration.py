@@ -113,7 +113,7 @@ def test_upgrade_without_financeiro_role_only_registers_permission():
     with engine.begin() as connection:
         _run(connection, migration, "upgrade")
     with engine.connect() as connection:
-        permission_id = connection.execute(sa.select(permissions.c.id)).scalar_one()
+        assert connection.execute(sa.select(permissions.c.id)).scalar_one() is not None
         assert connection.execute(sa.select(role_permissions.c.id)).first() is None
     with engine.begin() as connection:
         _run(connection, migration, "downgrade")
