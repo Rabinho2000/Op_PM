@@ -13,6 +13,7 @@ import {
 import Icon from "../components/Icon";
 import { useToast } from "../components/Toast";
 import { Alert, Badge, ErrorState, LoadingState, Modal, PageHeader, Tone } from "../components/ui";
+import VehicleAlarm from "../components/VehicleAlarm";
 import { BookingDraft, VehicleBookingForm, VehicleFinishForm } from "../components/VehicleForms";
 import { addDaysIso, isoToLisbonWallClock, MONTHS_LONG, weekdayShortPt } from "../utils/dates";
 import {
@@ -430,7 +431,7 @@ export default function Vehicles() {
       />
       {sampleData && (
         <div className="vehicle-notice">
-          <Alert tone="warning" title="Página em teste, com dados de exemplo">
+          <Alert tone="danger" title="Página em teste, com dados de exemplo" action={<VehicleAlarm />}>
             Experimenta à vontade: as reservas feitas aqui não contam e apagam-se todos os dias. Para usar um carro,
             continua a reservar no SolCAR, no Telegram.
           </Alert>

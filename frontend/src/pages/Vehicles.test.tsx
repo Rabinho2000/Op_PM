@@ -84,6 +84,7 @@ describe("Viaturas", () => {
     setup([], true);
     click("Usar agora", await card("Dacia Duster"));
     expect(screen.getByText(/as reservas feitas aqui não contam/)).toBeInTheDocument();
+    expect(screen.getByTestId("vehicle-alarm")).toBeInTheDocument();
     expect(within(screen.getByRole("dialog")).getByText(/não reserva o carro a sério/)).toBeInTheDocument();
   });
 
@@ -91,6 +92,7 @@ describe("Viaturas", () => {
     setup([]);
     await card("Dacia Duster");
     expect(screen.queryByText(/não contam/)).not.toBeInTheDocument();
+    expect(screen.queryByTestId("vehicle-alarm")).not.toBeInTheDocument();
   });
 
   it("termina a viagem só com a autonomia e deixa corrigir", async () => {

@@ -404,3 +404,57 @@
     margin: 0;
   }
 }
+
+/* Alarme da versão beta: vermelho à esquerda e azul à direita, alternados. Cada
+   luz pisca uma vez por segundo: acima de três clarões por segundo há risco
+   para pessoas com epilepsia fotossensível. Não acelerar. As cores são fixas,
+   e não tokens, porque uma luz de emergência é igual nos dois temas. */
+.vehicle-alarm {
+  position: fixed;
+  inset: 0;
+  z-index: 33;
+  pointer-events: none;
+}
+
+.vehicle-alarm::before,
+.vehicle-alarm::after {
+  position: absolute;
+  inset: 0;
+  background: linear-gradient(90deg, rgb(225 0 0 / 80%), rgb(225 0 0 / 30%) 45%, transparent 80%);
+  content: "";
+  animation: vehicle-alarm 1s ease-in-out infinite;
+}
+
+.vehicle-alarm::after {
+  background: linear-gradient(270deg, rgb(0 60 255 / 80%), rgb(0 60 255 / 30%) 45%, transparent 80%);
+  animation-delay: -0.5s;
+}
+
+@keyframes vehicle-alarm {
+  0%,
+  100% {
+    opacity: 0;
+  }
+
+  50% {
+    opacity: 1;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .vehicle-alarm::before,
+  .vehicle-alarm::after {
+    opacity: 0.3;
+    animation: none;
+  }
+}
+
+@media (max-width: 760px) {
+  .vehicle-notice .alert {
+    flex-wrap: wrap;
+  }
+
+  .vehicle-notice .alert .btn {
+    width: 100%;
+  }
+}
