@@ -9,6 +9,7 @@ const INTEGRATION_LABELS: Record<string, string> = {
   graph_enabled: "Microsoft Graph (email/calendário)",
   clickup_enabled: "ClickUp",
   financial_enabled: "Financial",
+  vehicles_enabled: "Viaturas (beta, dados de exemplo)",
   claude_enabled: "Claude",
 };
 

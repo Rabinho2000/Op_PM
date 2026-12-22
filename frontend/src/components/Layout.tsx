@@ -34,6 +34,8 @@ interface NavItem {
   // link que levaria a um 403).
   permission?: Perm | Perm[];
   roles?: string[];
+  // Só aparece com esta integração ligada no servidor (/health).
+  integration?: string;
   end?: boolean;
 }
 
@@ -94,6 +96,7 @@ export const NAV_ITEMS: NavItem[] = [
   },
   { to: "/activity-report", group: "equipa", label: "Relatório de atividade", icon: "barChart", permission: ["reports.view_all", "reports.view_own"] },
   { to: "/vacations", group: "equipa", label: "Férias e aniversários", icon: "plane" },
+  { to: "/vehicles", group: "equipa", label: "Viaturas (beta)", icon: "car", permission: "vehicle.use", integration: "vehicles_enabled" },
   { to: "/time-bank", group: "equipa", label: "Banco de Horas", icon: "clock", permission: ["time_bank.view_own", "time_bank.view_all"] },
   { to: "/credentials", group: "equipa", label: "Credenciais", icon: "key", permission: "app_credentials.view" },
   { to: "/requests", group: "trabalho", label: "Pedidos", icon: "inbox", permission: "requests.manage" },
@@ -166,6 +169,7 @@ const PAGE_TITLES: [string, string][] = [
   ["/planning", "Planeamento"],
   ["/performance", "Metas e indicadores"],
   ["/vacations", "Férias e aniversários"],
+  ["/vehicles", "Viaturas (beta)"],
   ["/time-bank", "Banco de Horas"],
   ["/requests", "Pedidos"],
   ["/alerts", "Alertas"],
@@ -413,6 +417,7 @@ export default function Layout({ children }: { children: ReactNode }) {
 
   const hasNavPermission = (item: NavItem) => {
     if (isInstallerCollaborator(me) && !INSTALLER_NAV_PATHS.has(item.to)) return false;
+    if (item.integration && !health?.integrations[item.integration]) return false;
     if (item.roles?.some((role) => me?.roles.includes(role))) return true;
     if (!item.permission) return !item.roles;
     const codes = Array.isArray(item.permission) ? item.permission : [item.permission];

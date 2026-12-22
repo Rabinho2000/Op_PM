@@ -1,0 +1,406 @@
+/* Página Viaturas. Cores só por tokens (app.css), para os dois temas e as paletas. */
+
+.vehicle-notice {
+  margin-bottom: 16px;
+}
+
+.vehicle-cards {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(240px, 1fr));
+  gap: 12px;
+  margin-bottom: 20px;
+}
+
+.vehicle-card {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  padding: 16px;
+}
+
+.vehicle-card--mine {
+  border-color: var(--brand);
+}
+
+.vehicle-card p {
+  margin: 0;
+}
+
+.vehicle-card__head {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.vehicle-card__head h2 {
+  font-size: 0.98rem;
+  font-weight: 650;
+}
+
+.vehicle-card__who {
+  font-size: 1.2rem;
+  font-weight: 650;
+  line-height: 1.3;
+}
+
+.vehicle-card__facts {
+  display: grid;
+  gap: 4px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  color: var(--text-muted);
+  font-size: 0.88rem;
+}
+
+.vehicle-card__facts li {
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+  overflow-wrap: anywhere;
+}
+
+.vehicle-card__facts svg {
+  flex-shrink: 0;
+  margin-top: 3px;
+}
+
+.vehicle-card .btn {
+  margin-top: auto;
+}
+
+.vehicle-calendar {
+  overflow: hidden;
+}
+
+.vehicle-calendar__bar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  padding: 12px 16px;
+}
+
+.vehicle-calendar__bar h2 {
+  margin-right: auto;
+  font-size: 1.05rem;
+  font-weight: 650;
+}
+
+.vehicle-week__row {
+  display: grid;
+  grid-template-columns: 170px repeat(5, minmax(0, 1fr)) repeat(2, minmax(0, 0.5fr));
+  border-top: 1px solid var(--border);
+}
+
+.vehicle-week__dow {
+  padding: 8px 10px;
+  border-left: 1px solid var(--border);
+  color: var(--text-muted);
+  font-size: 0.85rem;
+}
+
+.vehicle-week__dow b {
+  display: block;
+  color: var(--text);
+  font-size: 1rem;
+}
+
+.vehicle-week__dow--today {
+  background: var(--brand-soft);
+}
+
+.vehicle-week__dow--today,
+.vehicle-week__dow--today b {
+  color: var(--brand-text);
+}
+
+.vehicle-week__name {
+  grid-row: 1 / -1;
+  grid-column: 1;
+  padding: 12px 16px;
+  font-weight: 600;
+}
+
+.vehicle-week__name .small {
+  display: block;
+  font-weight: 400;
+}
+
+.vehicle-week__cell {
+  display: flex;
+  grid-row: 1 / -1;
+  align-items: flex-end;
+  justify-content: center;
+  min-width: 0;
+  padding: 0 0 6px;
+  border: 0;
+  border-left: 1px solid var(--border);
+  background: none;
+  color: transparent;
+  font: inherit;
+  font-size: 0.8rem;
+  cursor: pointer;
+}
+
+.vehicle-week__cell--today {
+  background: color-mix(in srgb, var(--brand-soft) 55%, transparent);
+}
+
+.vehicle-week__cell--weekend {
+  background: var(--surface-2);
+}
+
+.vehicle-week__cell:not(:disabled):hover,
+.vehicle-week__cell:focus-visible {
+  background: var(--brand-soft);
+  color: var(--brand-text);
+}
+
+.vehicle-week__cell:disabled {
+  cursor: default;
+}
+
+.vehicle-booking {
+  z-index: 1;
+  display: block;
+  align-self: start;
+  min-width: 0;
+  min-height: 44px;
+  margin: 5px 5px 0;
+  padding: 5px 9px;
+  overflow: hidden;
+  border: 1px solid var(--info-border);
+  border-radius: 7px;
+  background: var(--info-soft);
+  color: var(--info-text);
+  font: inherit;
+  font-size: 0.84rem;
+  line-height: 1.35;
+  text-align: left;
+  cursor: pointer;
+}
+
+.vehicle-booking:hover {
+  border-color: currentColor;
+}
+
+.vehicle-booking b,
+.vehicle-booking__place {
+  display: block;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.vehicle-booking--mine {
+  border-color: var(--brand-fill);
+  background: var(--brand-fill);
+  color: var(--on-brand);
+}
+
+.vehicle-booking--done {
+  border-color: var(--border);
+  background: var(--neutral-soft);
+  color: var(--text-muted);
+}
+
+.vehicle-booking--before {
+  margin-left: 0;
+  border-top-left-radius: 0;
+  border-bottom-left-radius: 0;
+}
+
+.vehicle-booking--after {
+  margin-right: 0;
+  border-top-right-radius: 0;
+  border-bottom-right-radius: 0;
+}
+
+.vehicle-day {
+  display: none;
+}
+
+.vehicle-form {
+  display: grid;
+  gap: 16px;
+}
+
+.vehicle-form__beta {
+  margin: 0;
+}
+
+.vehicle-form__when {
+  display: grid;
+  grid-template-columns: minmax(0, 3fr) minmax(0, 2fr);
+  gap: 8px;
+}
+
+.vehicle-form__place {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 8px;
+  min-width: 0;
+  margin: 0;
+  padding: 0;
+  border: 0;
+}
+
+.vehicle-form__place legend {
+  margin-bottom: 6px;
+  padding: 0;
+  color: var(--text-muted);
+  font-size: 0.8rem;
+  font-weight: 600;
+}
+
+.vehicle-form__place label {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-height: 48px;
+  padding: 8px 12px;
+  border: 1px solid var(--border-strong);
+  border-radius: var(--radius-sm);
+  font-weight: 500;
+  cursor: pointer;
+}
+
+.vehicle-form__place label:has(:checked) {
+  border-color: var(--brand);
+  background: var(--brand-soft);
+  color: var(--brand-text);
+}
+
+.vehicle-form__place input {
+  flex-shrink: 0;
+  width: 18px;
+  height: 18px;
+  min-height: 0;
+  margin: 0;
+  accent-color: var(--brand-fill);
+}
+
+.vehicle-form__note summary {
+  display: flex;
+  align-items: center;
+  min-height: 44px;
+  color: var(--link);
+  font-weight: 500;
+  cursor: pointer;
+}
+
+@media (max-width: 1200px) {
+  .vehicle-week__row {
+    grid-template-columns: 118px repeat(5, minmax(0, 1fr)) repeat(2, minmax(0, 0.4fr));
+  }
+
+  .vehicle-week__name {
+    padding: 12px 10px;
+  }
+
+  .vehicle-week__dow {
+    padding: 8px 5px;
+  }
+
+  .vehicle-week .vehicle-booking {
+    padding: 5px 6px;
+    font-size: 0.8rem;
+  }
+
+  .vehicle-week .vehicle-booking__time {
+    display: block;
+    white-space: normal;
+  }
+}
+
+@media (max-width: 760px) {
+  .vehicle-cards {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .vehicle-card {
+    gap: 8px;
+    padding: 14px;
+  }
+
+  .vehicle-calendar__bar h2 {
+    flex: 1 0 100%;
+  }
+
+  .vehicle-calendar__bar h2 + .btn {
+    margin-right: auto;
+  }
+
+  .vehicle-week {
+    display: none;
+  }
+
+  .vehicle-day {
+    display: block;
+  }
+
+  .vehicle-day__picker {
+    display: grid;
+    grid-template-columns: repeat(7, minmax(0, 1fr));
+    gap: 4px;
+    padding: 0 10px 10px;
+  }
+
+  .vehicle-day__picker button {
+    min-height: 54px;
+    padding: 6px 0;
+    border: 1px solid transparent;
+    border-radius: var(--radius-sm);
+    background: none;
+    color: var(--text-muted);
+    font: inherit;
+    font-size: 0.8rem;
+    cursor: pointer;
+  }
+
+  .vehicle-day__picker b {
+    display: block;
+    color: var(--text);
+    font-size: 1.05rem;
+  }
+
+  .vehicle-day__picker .is-today b {
+    color: var(--brand-text);
+  }
+
+  .vehicle-day__picker button[aria-pressed="true"] {
+    background: var(--brand-fill);
+  }
+
+  .vehicle-day__picker button[aria-pressed="true"],
+  .vehicle-day__picker button[aria-pressed="true"] b {
+    color: var(--on-brand);
+  }
+
+  .vehicle-day__vehicle {
+    display: grid;
+    gap: 8px;
+    padding: 12px 16px;
+    border-top: 1px solid var(--border);
+  }
+
+  .vehicle-day__vehicle h3 {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+    margin: 0;
+    font-size: 0.95rem;
+  }
+
+  .vehicle-day__vehicle h3 .muted {
+    font-weight: 400;
+  }
+
+  .vehicle-day .vehicle-booking {
+    width: 100%;
+    margin: 0;
+  }
+}

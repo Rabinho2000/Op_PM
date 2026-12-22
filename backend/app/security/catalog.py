@@ -135,6 +135,7 @@ PERMISSIONS: dict[str, str] = {
     "requests.create": "Enviar pedidos à equipa de operações",
     "requests.manage": "Ver e responder a todos os pedidos",
     "process_alert.use": "Subscrever alarmes de etapas do processo e ver as próprias notificações (in-app)",
+    "vehicle.use": "Ver as viaturas partilhadas e gerir as próprias reservas e viagens",
 }
 
 # Matriz papel -> permissões concedidas por omissão.
@@ -224,6 +225,7 @@ ROLE_PERMISSIONS: dict[str, list[str]] = {
         "time_bank.manage_all",
         "requests.create",
         "process_alert.use",
+        "vehicle.use",
         "requests.manage",
     ],
     ROLE_PM: [
@@ -303,6 +305,7 @@ ROLE_PERMISSIONS: dict[str, list[str]] = {
         "time_bank.log_own",
         "requests.create",
         "process_alert.use",
+        "vehicle.use",
     ],
     ROLE_COMERCIAL: [
         "client_report.view",
@@ -324,6 +327,7 @@ ROLE_PERMISSIONS: dict[str, list[str]] = {
         "import.notes",
         "requests.create",
         "process_alert.use",
+        "vehicle.use",
     ],
     ROLE_FINANCEIRO: [
         "client_report.view",
@@ -347,6 +351,7 @@ ROLE_PERMISSIONS: dict[str, list[str]] = {
         "performance.view_all",
         "requests.create",
         "process_alert.use",
+        "vehicle.use",
     ],
     ROLE_SUPORTE_OPERACOES: [
         "project.view_delegated",
@@ -367,6 +372,7 @@ ROLE_PERMISSIONS: dict[str, list[str]] = {
         "absence.manage_own",
         "requests.create",
         "process_alert.use",
+        "vehicle.use",
     ],
     ROLE_INSTALLER_COLLABORATOR: [
         "project.view_assigned_installer",

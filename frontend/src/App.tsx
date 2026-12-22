@@ -32,6 +32,7 @@ import ReconciliationQueue from "./pages/ReconciliationQueue";
 import SystemStatus from "./pages/SystemStatus";
 import Tasks from "./pages/Tasks";
 import Vacations from "./pages/Vacations";
+import Vehicles from "./pages/Vehicles";
 import MyProcess from "./pages/MyProcess";
 import SupportOperations from "./pages/SupportOperations";
 import IsolatedTimeBank from "./pages/IsolatedTimeBank";
@@ -205,6 +206,13 @@ function AlertsRoute() {
   return allowed ? <ProcessAlerts /> : <Navigate to="/" replace />;
 }
 
+function VehiclesRoute() {
+  const { can, health } = useSession();
+  // Sem /health ainda não se sabe: mostra a página, que trata o erro do servidor.
+  const enabled = health === null || health.integrations.vehicles_enabled;
+  return can("vehicle.use") && enabled ? <Vehicles /> : <Navigate to="/" replace />;
+}
+
 function RequestsRoute() {
   const { can } = useSession();
   return can("requests.manage") ? <Requests /> : <Navigate to="/" replace />;
@@ -242,6 +250,7 @@ function AppRoutes() {
           <Route path="/billing" element={<StaffOnly><BillingRoute /></StaffOnly>} />
           <Route path="/layout-fv" element={<StaffOnly><PvLayouts /></StaffOnly>} />
           <Route path="/vacations" element={<StaffOnly><Vacations /></StaffOnly>} />
+          <Route path="/vehicles" element={<StaffOnly><VehiclesRoute /></StaffOnly>} />
           <Route path="/my-process" element={<StaffOnly><MyProcess /></StaffOnly>} />
           <Route path="/support" element={<StaffOnly><SupportOperations /></StaffOnly>} />
           <Route path="/time-bank" element={<TimeBankRoute />} />

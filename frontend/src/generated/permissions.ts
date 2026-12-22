@@ -101,6 +101,7 @@ export const PERMISSION_CODES = [
   "time_bank.manage_all",
   "time_bank.view_all",
   "time_bank.view_own",
+  "vehicle.use",
   "workflow.update_progress",
   "works_calendar.view_assigned_installer",
 ] as const;

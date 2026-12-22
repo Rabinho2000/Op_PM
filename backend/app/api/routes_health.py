@@ -31,6 +31,7 @@ def health(db: Session = Depends(get_db), settings: Settings = Depends(get_setti
             "clickup_enabled": settings.clickup_enabled,
             "financial_enabled": settings.financial_enabled,
             "claude_enabled": settings.claude_enabled,
+            "vehicles_enabled": settings.vehicles_source != "off",
         },
     }
     return response

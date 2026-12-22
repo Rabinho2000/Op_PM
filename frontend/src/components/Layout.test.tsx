@@ -92,6 +92,23 @@ describe("Layout (rail compacto)", () => {
     expect(screen.queryByRole("tooltip")).not.toBeInTheDocument();
   });
 
+  it("mostra Viaturas só com a permissão e a integração ligada", () => {
+    requestsApi.getRequestsSummary.mockResolvedValue({ open: 0 });
+    const health = (enabled: boolean) => ({ integrations: { vehicles_enabled: enabled } }) as unknown as HealthResponse;
+    const link = () => screen.queryByRole("link", { name: "Viaturas (beta)" });
+    const allowed = makeMe({ permissions: ["vehicle.use"] });
+    for (const [me, state, visible] of [
+      [allowed, health(true), true],
+      [allowed, health(false), false],
+      [allowed, null, false],
+      [makeMe(), health(true), false],
+    ] as const) {
+      const view = renderLayout("/", me, state);
+      expect(link() !== null).toBe(visible);
+      view.unmount();
+    }
+  });
+
   it("reposiciona o tooltip do link focado quando o rail faz scroll", () => {
     requestsApi.getRequestsSummary.mockResolvedValue({ open: 0 });
     renderLayout("/", makeMe({ permissions: ["requests.manage"] }));
@@ -194,7 +211,9 @@ describe("Layout (rail compacto)", () => {
       item.permission ? (Array.isArray(item.permission) ? item.permission : [item.permission]) : []
     )));
     const me = makeMe({ roles: ["chefe_operacoes", "suporte_operacoes"], permissions });
-    renderLayout("/", me);
+    // Todas as integrações ligadas: o menu mais comprido possível.
+    const integrations = Object.fromEntries(allItems.flatMap((i) => (i.integration ? [[i.integration, true]] : [])));
+    renderLayout("/", me, { integrations } as unknown as HealthResponse);
     const nav = screen.getByRole("navigation", { name: "Navegação principal" });
     const links = Array.from(nav.querySelectorAll<HTMLAnchorElement>("a.nav-link"));
     const iconNames = links.map((link) => link.dataset.icon);

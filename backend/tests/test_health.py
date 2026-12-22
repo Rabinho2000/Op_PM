@@ -18,6 +18,7 @@ def test_health_reports_ok_and_integrations_disabled():
         "clickup_enabled": False,
         "financial_enabled": False,
         "claude_enabled": False,
+        "vehicles_enabled": False,
     }
 
 

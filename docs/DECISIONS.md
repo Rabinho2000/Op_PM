@@ -3927,3 +3927,16 @@ fase difere. `entered_at` é o momento da criação manual; a promoção de stag
 continua a usar `start_date` para conservar a semântica do ClickUp legado. Um
 PM atribuído tem de ser uma pessoa ativa cujo utilizador tenha o papel
 `project_manager`.
+
+## D-117 — Viaturas: o Op_PM não guarda reservas
+
+A página Viaturas é outra forma de usar as reservas que já existem no bot de
+Telegram, que continua a funcionar. O Op_PM não cria tabelas de reservas:
+manter duas listas obrigaria a sincronizá-las e, mais cedo ou mais tarde, a
+mesma viatura ficava reservada duas vezes. As rotas falam com uma
+`VehicleSource`; os conflitos são decididos pela fonte, que é a única a ver as
+duas entradas. Enquanto a ligação ao bot não existir, só há a fonte `beta`
+(memória, dados de exemplo), que pode correr em produção porque o menu, a
+página e o formulário dizem que é um teste e que as reservas não contam.
+`VEHICLES_SOURCE=off` esconde a página. Custos, prazos e ligação a projetos
+ficam de fora de propósito. Contrato em `docs/API_VEHICLES.md`.

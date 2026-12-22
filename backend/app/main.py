@@ -56,6 +56,8 @@ from app.api.routes_support_delegations import router as support_delegations_rou
 from app.api.routes_installers import router as installers_router
 from app.api.routes_installer_workers import router as installer_workers_router
 from app.api.routes_suppliers import router as suppliers_router
+from app.api.routes_vehicles import router as vehicles_router
+from app.api.routes_vehicles import vehicle_error_handler
 from app.api.routes_works import router as works_router
 from app.api.routes_works_preferences import router as works_preferences_router
 from app.api.routes_works_saved_views import router as works_saved_views_router
@@ -67,6 +69,7 @@ from app.config import get_settings
 from app.logging_setup import configure_logging
 from app.security.guards import permission_denied_handler
 from app.security.permissions import PermissionDenied
+from app.services.vehicles import VehicleError
 
 configure_logging()
 settings = get_settings()
@@ -89,6 +92,7 @@ app = FastAPI(
 # Qualquer `PermissionDenied` (levantada por `ctx.require`, `require_permission` ou
 # pelos serviços) vira 403 com `{"detail": ...}` — ver app/security/guards.py.
 app.add_exception_handler(PermissionDenied, permission_denied_handler)
+app.add_exception_handler(VehicleError, vehicle_error_handler)
 
 app.add_middleware(
     CORSMiddleware,
@@ -152,6 +156,7 @@ app.include_router(installer_workers_router)
 app.include_router(works_router)
 app.include_router(works_preferences_router)
 app.include_router(works_saved_views_router)
+app.include_router(vehicles_router)
 app.include_router(planning_router)
 app.include_router(planning_preferences_router)
 app.include_router(goal_charts_router)

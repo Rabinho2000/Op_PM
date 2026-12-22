@@ -1568,6 +1568,60 @@ export const approveAbsence = (id: string) => apiPost<Absence>(`/api/absences/${
 export const rejectAbsence = (id: string, note: string) => apiPost<Absence>(`/api/absences/${id}/reject`, { note });
 export const cancelAbsence = (id: string) => apiPost<Absence>(`/api/absences/${id}/cancel`);
 
+// --- /api/vehicles (docs/API_VEHICLES.md) ---
+
+export type VehicleBookingStatus = "reservada" | "em_viagem" | "terminada";
+
+export interface VehicleBooking {
+  id: string;
+  vehicle_id: string;
+  driver_name: string;
+  is_mine: boolean;
+  start_at: string;
+  end_at: string;
+  destination: string;
+  status: VehicleBookingStatus;
+}
+
+export interface Vehicle {
+  id: string;
+  name: string;
+  plate: string;
+  location: string;
+  range_km: number | null;
+  current: VehicleBooking | null;
+  next: VehicleBooking | null;
+}
+
+export interface VehicleOverview {
+  office_location: string;
+  /** Versão beta: dados de exemplo, as reservas não contam. */
+  sample_data: boolean;
+  vehicles: Vehicle[];
+}
+
+export interface VehicleBookingInput {
+  vehicle_id: string;
+  /** `null` ao criar = levar a viatura já. */
+  start_at: string | null;
+  end_at: string;
+  destination: string;
+}
+
+const vehicleBookingUrl = (id: string) => `/api/vehicles/bookings/${encodeURIComponent(id)}`;
+
+export const getVehicles = () => apiGet<VehicleOverview>("/api/vehicles");
+export const listVehicleBookings = (from: string, to: string) =>
+  apiGet<VehicleBooking[]>(`/api/vehicles/bookings?from=${from}&to=${to}`);
+export const createVehicleBooking = (body: VehicleBookingInput) =>
+  apiPost<VehicleBooking>("/api/vehicles/bookings", body);
+export const updateVehicleBooking = (id: string, body: VehicleBookingInput) =>
+  apiPatch<VehicleBooking>(vehicleBookingUrl(id), body);
+export const releaseVehicleBooking = (id: string) => apiDelete<void>(vehicleBookingUrl(id));
+export const startVehicleTrip = (id: string) => apiPost<VehicleBooking>(`${vehicleBookingUrl(id)}/start`);
+export const finishVehicleTrip = (id: string, body: { location: string; range_km: number; note: string }) =>
+  apiPost<VehicleBooking>(`${vehicleBookingUrl(id)}/finish`, body);
+
 // --- /api/holidays ---
 
 export type HolidayScope = "nacional" | "municipal" | "empresa";

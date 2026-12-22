@@ -201,6 +201,12 @@ class Settings(BaseSettings):
     def calendar_sync_active(self) -> bool:
         return bool(self.graph_enabled and self.graph_calendar_sync_enabled and self.graph_planning_mailbox.strip())
 
+    # --- Viaturas partilhadas (docs/API_VEHICLES.md) ---
+    # 'off': página escondida e API a responder 503. 'beta': dados de exemplo,
+    # em memória e refeitos todos os dias; a página avisa que não contam. A
+    # ligação ao bot de Telegram entra como mais um valor, quando existir.
+    vehicles_source: Literal["off", "beta"] = Field(default="off", alias="VEHICLES_SOURCE")
+
     # --- Relatório semanal/mensal: ponto de partida das deslocações ---
     # Coordenadas (graus decimais) de onde os PMs saem, normalmente o escritório
     # ou o armazém. Vazias: o relatório lista as deslocações sem quilómetros.

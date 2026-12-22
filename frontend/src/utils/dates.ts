@@ -135,6 +135,13 @@ const LISBON_WALL_CLOCK = new Intl.DateTimeFormat("en-CA", {
   hourCycle: "h23",
 });
 
+/** Inverso de `lisbonWallClockToIso`: instante -> "AAAA-MM-DDTHH:MM" na hora de Lisboa. */
+export function isoToLisbonWallClock(instant: string | Date): string {
+  const parts = LISBON_WALL_CLOCK.formatToParts(new Date(instant));
+  const get = (type: string) => parts.find((p) => p.type === type)?.value ?? "";
+  return `${get("year")}-${get("month")}-${get("day")}T${get("hour")}:${get("minute")}`;
+}
+
 function lisbonOffsetMinutes(utcMs: number): number {
   const parts = LISBON_WALL_CLOCK.formatToParts(new Date(utcMs));
   const get = (type: string) => Number(parts.find((p) => p.type === type)?.value ?? "0");

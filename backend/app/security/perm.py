@@ -112,5 +112,6 @@ class Perm(StrEnum):
     TIME_BANK_MANAGE_ALL = "time_bank.manage_all"
     TIME_BANK_VIEW_ALL = "time_bank.view_all"
     TIME_BANK_VIEW_OWN = "time_bank.view_own"
+    VEHICLE_USE = "vehicle.use"
     WORKFLOW_UPDATE_PROGRESS = "workflow.update_progress"
     WORKS_CALENDAR_VIEW_ASSIGNED_INSTALLER = "works_calendar.view_assigned_installer"
