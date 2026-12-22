@@ -72,7 +72,7 @@
 .assistant-panel__chip:hover,
 .assistant-panel__chip:focus-visible {
   border-color: var(--brand);
-  background: var(--brand-soft);
+  background: var(--hover-accent-bg);
 }
 
 .assistant-panel__notice {

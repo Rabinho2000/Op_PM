@@ -16,8 +16,9 @@ import ThemePicker from "./ThemePicker";
 import RequestsWidget from "./RequestsWidget";
 import ProcessAlertBell from "./ProcessAlertBell";
 import QuickSearch from "./QuickSearch";
-import { applyLayout, LAYOUT_CHANGE_EVENT, LayoutId, readLayout } from "../theme/theme";
+import { applyLayout, LAYOUT_CHANGE_EVENT, LayoutId, activeLayout } from "../theme/theme";
 import { syncAppearanceFromServer } from "../theme/appearance";
+import { clearEntityColors, loadEntityColors } from "../theme/entityColors";
 import { clearMyPhoto, loadMyPhoto, useMyPhoto } from "../profile/profilePhoto";
 import ProfilePhotoModal from "./ProfilePhotoModal";
 import AssistantPanel from "../features/assistant/AssistantPanel";
@@ -60,10 +61,10 @@ const NAV_GROUP_ORDER: NavGroup[] = ["obras", "trabalho", "armazem", "equipa"];
 const TOP_NAV_PRIMARY = ["/", "/projects", "/tasks", "/planning", "/works", "/inventory"];
 
 export function useLayoutChoice(): LayoutId {
-  const [layout, setLayoutState] = useState<LayoutId>(readLayout);
+  const [layout, setLayoutState] = useState<LayoutId>(activeLayout);
   useEffect(() => applyLayout(layout), [layout]);
   useEffect(() => {
-    const update = () => setLayoutState(readLayout());
+    const update = () => setLayoutState(activeLayout());
     window.addEventListener(LAYOUT_CHANGE_EVENT, update);
     window.addEventListener("storage", update);
     return () => {
@@ -228,9 +229,11 @@ export default function Layout({ children }: { children: ReactNode }) {
   // A aparência personalizada acompanha a conta: ao entrar, aplica a guardada no servidor.
   useEffect(() => {
     if (accountKey !== "anonymous") {
-      void syncAppearanceFromServer();
+      void syncAppearanceFromServer(accountKey);
+      void loadEntityColors();
       void loadMyPhoto();
     } else {
+      clearEntityColors();
       clearMyPhoto();
       clearAssistantEntries();
     }

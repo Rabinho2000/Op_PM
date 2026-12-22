@@ -25,6 +25,7 @@ import KwpCumulativeChart from "../components/KwpCumulativeChart";
 import { Alert, Badge, Card, EmptyState, ErrorState, LoadingState, Modal, PageHeader, ProgressBar, Tone } from "../components/ui";
 import { useSession } from "../session/SessionContext";
 import { addDaysIso, formatDatePt, todayIsoLisbon } from "../utils/dates";
+import EntityTag from "../components/EntityTag";
 
 const PACE_TONE: Record<GoalPeriod["pace_status"], Tone> = {
   ahead: "success",
@@ -480,7 +481,7 @@ export default function Performance() {
                               <div style={{ display: "flex", justifyContent: "space-between", gap: 8, flexWrap: "wrap" }}>
                                 <span className="list__title">
                                   {GOAL_METRIC_LABELS[g.metric]}
-                                  {g.scope === "pm" && g.pm_display_name && <span className="muted"> · {g.pm_display_name}</span>}
+                                  {g.scope === "pm" && g.pm_display_name && <span className="muted"> · <EntityTag kind="person" id={g.pm_person_id} name={g.pm_display_name} /></span>}
                                   {g.period_type === "quarter" && <span className="muted"> · T{g.quarter}</span>}
                                   {g.period_type === "semester" && <span className="muted"> · S{g.semester}</span>}
                                   {g.period_type === "month" && <span className="muted"> · mês {g.month}</span>}
@@ -622,7 +623,7 @@ export default function Performance() {
                                 return [
                                   <tr key={key}>
                                     <td>{week.iso_year}-W{String(week.iso_week).padStart(2, "0")}<span className="cell-sub">{formatDatePt(week.week_start)} – {formatDatePt(week.week_end)}</span></td>
-                                    <td>{pm.pm_display_name ?? "Sem PM atribuído"}</td>
+                                    <td>{pm.pm_display_name ? <EntityTag kind="person" id={pm.pm_person_id} name={pm.pm_display_name} /> : "Sem PM atribuído"}</td>
                                     <td><button type="button" className="btn btn--sm btn--ghost" aria-label={`Ver tarefas de ${pm.pm_display_name ?? "Sem PM atribuído"}`} aria-expanded={expanded} disabled={!pm.tasks.length} onClick={() => setExpandedWeekly(expanded ? null : key)}>{pm.task_count} {pm.task_count === 1 ? "tarefa" : "tarefas"}</button></td>
                                     <td>{pm.subtask_count}</td>
                                   </tr>,

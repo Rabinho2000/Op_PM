@@ -15,6 +15,7 @@ import Icon from "./Icon";
 import TeamAssignments from "./TeamAssignments";
 import { useToast } from "./Toast";
 import { Alert, Badge, Card, Modal } from "./ui";
+import EntityTag from "./EntityTag";
 
 // Cartão "Obra" do projeto, numa só área: instalador, datas da obra (uma vez)
 // e as equipas afectadas (com o chefe; a janela de cada equipa só aparece
@@ -41,7 +42,7 @@ export default function WorkPlanCard({ project, onChanged }: { project: Project;
       >
         <dl className="kv">
           <dt>Instalador</dt>
-          <dd>{project.installer_name ?? <span className="muted">Por atribuir</span>}</dd>
+          <dd>{project.installer_name ? <EntityTag kind="installer" id={project.installer_id} name={project.installer_name} /> : <span className="muted">Por atribuir</span>}</dd>
           <dt>Datas da obra</dt>
           <dd>
             {project.work_start_date || project.work_end_date ? (

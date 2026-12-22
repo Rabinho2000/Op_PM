@@ -147,6 +147,11 @@ export function setPreference(preference: ThemePreference): void {
   updateState(safePreference);
 }
 
+/** Aplica um modo sem o guardar (janela de personalização). */
+export function previewPreference(preference: ThemePreference): void {
+  updateState(preference);
+}
+
 export function subscribeTheme(subscriber: ThemeSubscriber): () => void {
   getThemeState();
   subscribers.add(subscriber);
@@ -238,6 +243,22 @@ export const LAYOUT_CHANGE_EVENT = "op-pm-layout-change";
 
 function isLayoutId(value: string | null): value is LayoutId {
   return LAYOUTS.some((layout) => layout.id === value);
+}
+
+/** A formatação no ecrã: a que está em pré-visualização ou, sem ela, a guardada. */
+export function activeLayout(): LayoutId {
+  return layoutPreview ?? readLayout();
+}
+
+let layoutPreview: LayoutId | null = null;
+
+/** Mostra uma formatação sem a guardar; `null` termina a pré-visualização. */
+export function previewLayout(layout: LayoutId | null): void {
+  const before = activeLayout();
+  layoutPreview = layout;
+  const after = activeLayout();
+  applyLayout(after);
+  if (after !== before) window.dispatchEvent(new Event(LAYOUT_CHANGE_EVENT));
 }
 
 export function readLayout(): LayoutId {

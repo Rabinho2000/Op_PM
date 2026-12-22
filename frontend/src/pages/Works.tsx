@@ -33,6 +33,7 @@ import { formatDatePt, todayIsoLisbon } from "../utils/dates";
 import { defaultWindow, shiftWindow, windowFrom, Zoom, ZOOMS } from "../utils/worksTimeline";
 import { useSession } from "../session/SessionContext";
 import "./Works.css";
+import EntityTag from "../components/EntityTag";
 
 const ZOOM_KEYS = Object.keys(ZOOMS) as Zoom[];
 const DENSITY_KEYS: WorksDensity[] = ["compacto", "normal", "grande"];
@@ -947,8 +948,16 @@ export default function Works() {
                     <li key={p.project_id}>
                       <Link to={`/projects/${p.project_id}`} onClick={(event) => handleProjectLinkClick(p.project_id, event)}>{p.name}</Link>
                       <span className="muted">
-                        {p.pm_display_name ? ` · ${p.pm_display_name}` : " · sem PM"}
-                        {p.installer_name ? ` · ${p.installer_name}${p.installer_team_name ? ` / ${p.installer_team_name}` : ""}` : ""}
+                        {" · "}
+                        {p.pm_display_name ? <EntityTag kind="person" name={p.pm_display_name} /> : "sem PM"}
+                        {p.installer_name && (
+                          <>
+                            {" · "}
+                            <EntityTag kind="installer" name={p.installer_name}>
+                              {`${p.installer_name}${p.installer_team_name ? ` / ${p.installer_team_name}` : ""}`}
+                            </EntityTag>
+                          </>
+                        )}
                       </span>{" "}
                       <LifecycleBadge status={p.lifecycle_status} statuses={statuses} />
                       {(p.work_start_date || p.work_end_date) && (

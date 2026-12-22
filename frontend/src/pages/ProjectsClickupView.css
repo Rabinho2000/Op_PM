@@ -16,6 +16,7 @@
   min-width: max-content;
   border-collapse: separate;
   border-spacing: 0;
+  background: var(--table-bg);
   font-size: 0.9rem;
 }
 
@@ -34,8 +35,8 @@
   z-index: 1;
   padding: 8px 12px;
   border-bottom: 1px solid var(--border);
-  background: var(--surface);
-  color: var(--text-muted);
+  background: var(--list-head-bg);
+  color: var(--list-head-text);
   font-size: 0.78rem;
   font-weight: 500;
   text-align: left;
@@ -70,7 +71,7 @@
 }
 
 .cu-group__toggle:hover {
-  background: var(--surface-2);
+  background: var(--hover-bg);
 }
 
 .cu-group__toggle:focus-visible {
@@ -138,7 +139,7 @@
 }
 
 .cu-row:hover td {
-  background: var(--surface-2);
+  background: var(--table-hover-bg);
 }
 
 .cu-row--inactive td {
@@ -431,7 +432,7 @@
 }
 
 .cu-option:hover:not(:disabled) {
-  background: var(--surface-2);
+  background: var(--hover-bg);
 }
 
 .cu-option:disabled {
@@ -440,7 +441,7 @@
 }
 
 .cu-option[aria-checked="true"] {
-  background: var(--surface-2);
+  background: var(--active-soft-bg);
   font-weight: 600;
 }
 

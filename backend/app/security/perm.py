@@ -40,6 +40,7 @@ class Perm(StrEnum):
     COST_VIEW = "cost.view"
     DOCUMENT_EDIT = "document.edit"
     DOCUMENT_VIEW = "document.view"
+    ENTITY_COLOR_MANAGE = "entity_color.manage"
     HOLIDAY_MANAGE = "holiday.manage"
     IMPORT_LICENSING = "import.licensing"
     IMPORT_NOTES = "import.notes"

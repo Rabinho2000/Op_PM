@@ -4,12 +4,14 @@ import { Popover, onOptionKeyDown } from "../pages/ProjectsClickupControls";
 import { useTheme } from "../theme/ThemeContext";
 import { LAYOUTS, LayoutId, PALETTES, PaletteId, readLayout, readPalette, ThemePreference } from "../theme/theme";
 import { updateAppearance } from "../theme/appearance";
+import { useSession } from "../session/SessionContext";
 import AppearanceCustomizer from "./AppearanceCustomizer";
+import { EntityColorsManager } from "./EntityColors";
 import Icon from "./Icon";
 import "./ThemePicker.css";
 
 // Botão «Aparência» da barra de topo: cada pessoa escolhe o modo (claro, escuro
-// ou do sistema), a formatação e a paleta de cores. Fica guardado neste browser.
+// ou do sistema), a formatação e a paleta de cores. Fica guardado na conta.
 
 const MODES: { value: ThemePreference; label: string }[] = [
   { value: "light", label: "Claro" },
@@ -19,7 +21,9 @@ const MODES: { value: ThemePreference; label: string }[] = [
 
 export default function ThemePicker({ className = "" }: { className?: string }) {
   const { preference, effective } = useTheme();
+  const { can } = useSession();
   const [customizing, setCustomizing] = useState(false);
+  const [coloring, setColoring] = useState(false);
   const [palette, setPaletteState] = useState<PaletteId>(readPalette);
   const [anchor, setAnchor] = useState<HTMLButtonElement | null>(null);
   const [layout, setLayoutState] = useState<LayoutId>(readLayout);
@@ -64,8 +68,20 @@ export default function ThemePicker({ className = "" }: { className?: string }) 
                 setCustomizing(true);
               }}
             >
-              <Icon name="wrench" size={14} /> Personalização avançada…
+              <Icon name="palette" size={14} /> Personalização avançada…
             </button>
+            {can("entity_color.manage") && (
+              <button
+                type="button"
+                className="btn btn--sm btn--ghost theme-picker__advanced"
+                onClick={() => {
+                  setAnchor(null);
+                  setColoring(true);
+                }}
+              >
+                <Icon name="users" size={14} /> Cores de PMs e instaladores…
+              </button>
+            )}
             <div className="cu-popover__title">Modo</div>
             <div className="segmented theme-picker__modes" role="group" aria-label="Modo">
               {MODES.map((mode) => (
@@ -133,6 +149,7 @@ export default function ThemePicker({ className = "" }: { className?: string }) 
       )}
       {/* Fora da barra de topo (que cria a sua própria camada), para a janela ficar por cima de tudo. */}
       {customizing && createPortal(<AppearanceCustomizer onClose={() => setCustomizing(false)} />, document.body)}
+      {coloring && createPortal(<EntityColorsManager onClose={() => setColoring(false)} />, document.body)}
     </>
   );
 }

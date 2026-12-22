@@ -14,6 +14,8 @@ import InstallerWorkers from "../components/InstallerWorkers";
 import { useToast } from "../components/Toast";
 import { Alert, Badge, Card, EmptyState, ErrorState, LoadingState, Modal, PageHeader } from "../components/ui";
 import { useSession } from "../session/SessionContext";
+import { EntityColorButton, EntityColorsManager } from "../components/EntityColors";
+import EntityTag from "../components/EntityTag";
 
 const PHONE_RE = /^\+?[\d\s().-]+$/;
 
@@ -29,6 +31,8 @@ export default function Installers() {
   const { can } = useSession();
   const { notify } = useToast();
   const canManage = can("installer.manage");
+  const canColor = can("entity_color.manage");
+  const [colorsOpen, setColorsOpen] = useState(false);
   const [installers, setInstallers] = useState<Installer[] | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [dialog, setDialog] = useState<Dialog>(null);
@@ -63,11 +67,18 @@ export default function Installers() {
         title="Instaladores"
         subtitle="Subempreiteiros, as suas equipas, chefes de equipa e trabalhadores (identificação, cargo e formações)."
         actions={
-          canManage && (
-            <button type="button" className="btn btn--primary" onClick={() => setDialog({ kind: "installer" })}>
-              <Icon name="plus" size={16} /> Novo instalador
-            </button>
-          )
+          <>
+            {canColor && (
+              <button type="button" className="btn" onClick={() => setColorsOpen(true)}>
+                <Icon name="palette" size={16} /> Cores de PMs e instaladores
+              </button>
+            )}
+            {canManage && (
+              <button type="button" className="btn btn--primary" onClick={() => setDialog({ kind: "installer" })}>
+                <Icon name="plus" size={16} /> Novo instalador
+              </button>
+            )}
+          </>
         }
       />
       {error && <ErrorState message={error} onRetry={reload} />}
@@ -84,19 +95,24 @@ export default function Installers() {
               key={i.id}
               title={
                 <>
-                  {i.name} {!i.is_active && <Badge>Inativo</Badge>}
+                  <EntityTag kind="installer" id={i.id} name={i.name} /> {!i.is_active && <Badge>Inativo</Badge>}
                 </>
               }
               icon="wrench"
               actions={
-                canManage && (
-                  <span style={{ display: "inline-flex", gap: 8 }}>
-                    <button type="button" className="btn btn--sm" onClick={() => setDialog({ kind: "team-new", installer: i })}>
-                      Nova equipa
-                    </button>
-                    <button type="button" className="btn btn--sm btn--ghost" onClick={() => toggleInstaller(i)}>
-                      {i.is_active ? "Desativar" : "Reativar"}
-                    </button>
+                (canManage || canColor) && (
+                  <span style={{ display: "inline-flex", gap: 8, flexWrap: "wrap" }}>
+                    <EntityColorButton kind="installer" id={i.id} name={i.name} />
+                    {canManage && (
+                      <>
+                        <button type="button" className="btn btn--sm" onClick={() => setDialog({ kind: "team-new", installer: i })}>
+                          Nova equipa
+                        </button>
+                        <button type="button" className="btn btn--sm btn--ghost" onClick={() => toggleInstaller(i)}>
+                          {i.is_active ? "Desativar" : "Reativar"}
+                        </button>
+                      </>
+                    )}
                   </span>
                 )
               }
@@ -154,6 +170,7 @@ export default function Installers() {
         </div>
       )}
 
+      {colorsOpen && <EntityColorsManager onClose={() => setColorsOpen(false)} />}
       {dialog?.kind === "installer" && (
         <InstallerModal
           onClose={() => setDialog(null)}

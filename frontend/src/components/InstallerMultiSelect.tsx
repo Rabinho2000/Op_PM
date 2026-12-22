@@ -1,6 +1,7 @@
 import { useEffect, useId, useRef, useState } from "react";
 import type { Installer } from "../api/client";
 import "./InstallerMultiSelect.css";
+import EntityTag from "./EntityTag";
 
 type InstallerOption = Pick<Installer, "id" | "name" | "is_active">;
 
@@ -131,7 +132,7 @@ export default function InstallerMultiSelect({
                     optionRefs.current[nextIndex]?.focus();
                   }}
                 />
-                {installer.name}{installer.is_active ? "" : " (inativo)"}
+                <EntityTag kind="installer" id={installer.id} name={installer.name} />{installer.is_active ? "" : " (inativo)"}
               </label>
             ))}
           </div>

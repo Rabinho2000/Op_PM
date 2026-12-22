@@ -7,6 +7,7 @@ import Icon from "../components/Icon";
 import { Card, EmptyState, ErrorState, LoadingState, PageHeader } from "../components/ui";
 import { addDaysIso, formatDatePt, todayIsoLisbon } from "../utils/dates";
 import "./ActivityReport.css";
+import EntityTag from "../components/EntityTag";
 
 type PeriodKind = "week" | "month";
 
@@ -53,7 +54,7 @@ function SummaryTable({ people }: { people: ActivityPersonReport[] }) {
             {people.map((p) => (
               <tr key={p.person_id}>
                 <td>
-                  <a href={`#pm-${p.person_id}`}>{p.name}</a>
+                  <a href={`#pm-${p.person_id}`}><EntityTag kind="person" id={p.person_id} name={p.name} /></a>
                 </td>
                 <td>{p.activity.active_days}</td>
                 <td>{totalChanges(p)}</td>
@@ -75,7 +76,7 @@ function PersonReport({ person, kmConfigured }: { person: ActivityPersonReport; 
   const projectCount = person.projects_by_status.reduce((sum, s) => sum + s.count, 0);
   return (
     <section className="activity-person" id={`pm-${person.person_id}`} aria-label={`Relatório de ${person.name}`}>
-      <h2 className="activity-person__name">{person.name}</h2>
+      <h2 className="activity-person__name"><EntityTag kind="person" id={person.person_id} name={person.name} /></h2>
       <div className="activity-person__stats">
         <div>
           <strong>{person.activity.active_days}</strong>

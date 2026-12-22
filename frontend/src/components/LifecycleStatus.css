@@ -14,7 +14,7 @@
 .lifecycle-status__trigger:hover:not(:disabled),
 .lifecycle-status__trigger[aria-expanded="true"] {
   border-color: var(--border);
-  background: var(--surface-2, var(--surface));
+  background: var(--hover-bg);
 }
 .lifecycle-status__trigger:focus-visible {
   outline: 2px solid var(--brand);

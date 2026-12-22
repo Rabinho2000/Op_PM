@@ -1,0 +1,183 @@
+/* Tokens por elemento da interface («Personalizar aparência»).
+
+   As paletas (app.css / palettes.css) definem as cores de base; estes tokens
+   dizem que cor cada elemento usa. Por omissão apontam para a paleta, por isso
+   nada muda sem personalização. As cores escolhidas pela pessoa são postas
+   como variáveis no <html> (src/theme/elements.ts) e prevalecem sobre a
+   paleta e sobre a formatação (layouts.css).
+
+   Num componente novo usar estes tokens em vez de --surface-2 / --brand-soft
+   para menu, barra de topo, tabelas, botões, elementos ativos e hover. */
+
+:root {
+  /* Menu lateral */
+  --nav-bg: var(--sidebar-bg);
+  --nav-text: var(--sidebar-text);
+  --nav-text-strong: var(--sidebar-active);
+  --nav-label: var(--sidebar-text);
+  --nav-hover-bg: var(--sidebar-hover-bg);
+  --nav-hover-text: var(--sidebar-active);
+  --nav-active-bg: var(--sidebar-active-bg);
+  --nav-active-text: var(--sidebar-active);
+  --nav-accent: var(--sidebar-accent);
+  --nav-divider: var(--sidebar-divider);
+  --nav-divider-strong: var(--sidebar-divider-strong);
+  --nav-focus: var(--sidebar-focus);
+  --nav-brand-bg: var(--sidebar-bg);
+  --nav-brand-text: var(--sidebar-active);
+  --nav-brand-sub: var(--sidebar-text);
+
+  /* Navegação no topo (formatação «Navegação no topo») */
+  --topnav-bg: var(--sidebar-bg);
+  --topnav-text: var(--sidebar-text);
+  --topnav-text-strong: var(--sidebar-active);
+  --topnav-accent: var(--sidebar-accent);
+  --topnav-focus: var(--sidebar-focus);
+
+  /* Barra de topo */
+  --topbar-bg: var(--surface);
+  --topbar-text: var(--text);
+  --topbar-text-muted: var(--text-muted);
+  --topbar-border: var(--topbar-accent);
+  --topbar-hover-bg: var(--hover-bg);
+  --topbar-control-bg: var(--btn-bg);
+
+  /* Tabelas */
+  --th-bg: var(--table-head-bg);
+  --th-text: var(--table-head-text);
+  --table-bg: transparent;
+  --table-hover-bg: var(--hover-bg);
+  --list-head-bg: var(--surface);
+  --list-head-text: var(--text-muted);
+
+  /* Botões */
+  --btn-bg: var(--surface);
+  --btn-text: var(--text);
+  --btn-border: var(--border-strong);
+  --btn-border-hover: var(--text-subtle);
+  --btn-primary-bg: var(--brand-fill);
+  --btn-primary-text: var(--on-brand);
+  --btn-primary-hover: var(--brand-fill-strong);
+
+  /* Contadores e avatares sem cor própria */
+  --count-bg: var(--neutral-soft);
+  --count-text: currentColor;
+  --avatar-bg: var(--brand-soft);
+  --avatar-text: var(--brand-text);
+
+  /* Elementos ativos e selecionados. «tint» e «soft» levam texto normal por cima. */
+  --active-bg: var(--brand-soft);
+  --active-text: var(--brand-text);
+  --active-on-surface: var(--brand-text);
+  --active-accent: var(--brand);
+  --active-tint-bg: var(--brand-soft);
+  --active-soft-bg: var(--surface-2);
+  --active-solid-bg: var(--brand-fill);
+  --active-solid-text: var(--on-brand);
+
+  /* Hover */
+  --hover-bg: var(--surface-2);
+  --hover-strong-bg: var(--surface-3);
+  --hover-accent-bg: var(--brand-soft);
+
+  /* Amostras fixas de claro e escuro na janela das cores de PMs e instaladores */
+  --entity-preview-light-bg: #ffffff;
+  --entity-preview-light-text: #121c16;
+  --entity-preview-dark-bg: #131615;
+  --entity-preview-dark-text: #f1f4f2;
+}
+
+/* Botões da barra de topo: acompanham a cor escolhida para a barra. */
+.topbar > .btn,
+.topbar .theme-picker__trigger,
+.topbar .process-alert-bell__trigger {
+  color: var(--topbar-text);
+}
+
+.topbar .theme-picker__trigger,
+.topbar > .assistant-trigger {
+  border-color: var(--topbar-control-border, var(--btn-border));
+  background: var(--topbar-control-bg);
+}
+
+.topbar > .btn:hover,
+.topbar .theme-picker__trigger:hover,
+.topbar .process-alert-bell__trigger:hover {
+  background: var(--topbar-hover-bg);
+  color: var(--topbar-text);
+}
+
+/* PMs e instaladores com cor definida (src/theme/entityColors.ts). As três
+   cores vêm juntas e o texto já foi verificado contra o fundo, por isso o
+   mesmo par serve o modo claro e o escuro. */
+.entity-colored.entity-colored {
+  border: 1px solid var(--entity-border);
+  background: var(--entity-bg);
+  color: var(--entity-text);
+}
+
+.entity-tag {
+  display: inline-block;
+  max-width: 100%;
+  overflow: hidden;
+  padding: 0 7px;
+  border-radius: 5px;
+  font-weight: 600;
+  text-overflow: ellipsis;
+  vertical-align: bottom;
+  white-space: nowrap;
+}
+
+/* Nas barras cuja cor já diz o estado ou o tipo, a pessoa/instalador é uma faixa. */
+.entity-stripe.entity-stripe {
+  border-left: 5px solid var(--entity-bg);
+}
+
+/* PM da obra na barra do calendário (só quando tem cor definida). */
+.works__pm {
+  flex: none;
+  margin-left: auto;
+  padding: 1px 5px;
+  border-radius: 999px;
+  font-size: 0.66rem;
+  font-weight: 700;
+  line-height: 1.4;
+}
+
+/* Opção de um seletor com o botão de cores ao lado. */
+.cu-option-row {
+  display: flex;
+  align-items: center;
+}
+
+.cu-option-row > .cu-option {
+  flex: 1;
+  min-width: 0;
+}
+
+.pm-inline {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.pm-inline > .select {
+  min-width: 0;
+}
+
+/* Na impressão o papel é branco: as cores pessoais de fundo e texto não se
+   aplicam (as variáveis no <html> só cedem a !important). */
+@media print {
+  :root {
+    --bg: #ffffff !important;
+    --surface: #ffffff !important;
+    --surface-2: #e9eeea !important;
+    --surface-3: #dbe2dc !important;
+    --border: #c4cdc6 !important;
+    --border-strong: #7a877e !important;
+    --text: #121c16 !important;
+    --text-muted: #47534b !important;
+    --text-subtle: #535f57 !important;
+    --table-bg: transparent !important;
+  }
+}

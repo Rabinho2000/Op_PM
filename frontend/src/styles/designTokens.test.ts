@@ -11,8 +11,13 @@ if (!lightBlock || !darkBlock || !printBlock) {
   throw new Error("Não foram encontrados os blocos de tokens claro, escuro e impressão em app.css.");
 }
 
+// Tokens por elemento (elements.css): por omissão apontam para um token da paleta.
+const elementBlock = readFileSync("src/styles/elements.css", "utf8").match(/:root\s*\{([^}]*)\}/)?.[1] ?? "";
+
 function token(block: string, name: string): string {
   const value = block.match(new RegExp(`--${name}:\\s*(#[\\da-fA-F]{6})`))?.[1];
+  const alias = elementBlock.match(new RegExp(`--${name}:\\s*var\\(--([\\w-]+)\\)`))?.[1];
+  if (!value && alias) return token(block, alias);
   if (!value) throw new Error(`Token --${name} não encontrado como cor hexadecimal.`);
   return value;
 }

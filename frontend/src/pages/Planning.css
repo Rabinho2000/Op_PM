@@ -92,7 +92,7 @@
 
 .planning-combobox__clear:hover,
 .planning-combobox__clear:focus-visible {
-  background: var(--surface-2);
+  background: var(--hover-bg);
   color: var(--text);
 }
 
@@ -123,11 +123,11 @@
 
 .planning-combobox__option:hover,
 .planning-combobox__option--active {
-  background: var(--surface-2);
+  background: var(--hover-bg);
 }
 
 .planning-combobox__option[aria-selected="true"] {
-  color: var(--brand-strong);
+  color: var(--active-on-surface);
   font-weight: 700;
 }
 
@@ -236,7 +236,7 @@
 
 .planning-day-add:hover,
 .planning-day-add:focus-visible {
-  background: var(--surface-2);
+  background: var(--hover-bg);
   color: var(--brand);
 }
 
@@ -423,7 +423,7 @@
 }
 
 .planning-person-option:hover {
-  background: var(--surface-2);
+  background: var(--hover-bg);
 }
 
 .planning-person-option span:last-child {

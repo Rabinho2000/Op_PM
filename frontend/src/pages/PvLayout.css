@@ -157,7 +157,7 @@ html.pv-layout-full body {
 .pv-layout-card:hover,
 .pv-layout-card:focus-visible {
   border-color: var(--brand);
-  background: var(--brand-soft);
+  background: var(--hover-accent-bg);
 }
 
 .pv-layout-card__thumb {
@@ -195,7 +195,7 @@ html.pv-layout-full body {
 
 .pv-layout-search a:hover,
 .pv-layout-search a:focus-visible {
-  background: var(--brand-soft);
+  background: var(--hover-accent-bg);
 }
 
 .pv-layout-search__client,

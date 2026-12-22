@@ -26,7 +26,9 @@
     try {
       // Personalização avançada: letra, tamanho do texto e cores (tons já calculados).
       const extras = JSON.parse(window.localStorage.getItem("op_pm_appearance_v1") || "{}");
-      if (extras.font === "public_sans" || extras.font === "ibm_plex" || extras.font === "manrope") root.dataset.font = extras.font;
+      const isFont = (value) => typeof value === "string" && /^[a-z_]{1,30}$/.test(value);
+      if (isFont(extras.font) && extras.font !== "sistema") root.dataset.font = extras.font;
+      if (isFont(extras.heading_font) && extras.heading_font !== "igual") root.dataset.headingFont = extras.heading_font;
       if (extras.text_size === "grande") root.dataset.textSize = "grande";
       const vars = JSON.parse(window.localStorage.getItem("op_pm_appearance_vars_v1") || "null");
       const forTheme = vars && vars[theme];

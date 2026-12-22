@@ -38,6 +38,7 @@ import {
 } from "../utils/dates";
 import { ABSENCE_TYPE_TONES } from "../utils/labels";
 import { countWorkingDays } from "../utils/vacationDays";
+import { entityStyle, findEntityColor, useEntityColors } from "../theme/entityColors";
 
 // Visibilidade: a lista vem de GET /api/absences, já filtrada pelo servidor
 // (absence.view_all vs. absence.view_own). O calendário mostra os aniversários
@@ -348,6 +349,7 @@ function RejectAbsenceModal({
 export default function Vacations() {
   const { me, can } = useSession();
   const { notify } = useToast();
+  const entityColors = useEntityColors();
   const [absences, setAbsences] = useState<Absence[] | null>(null);
   const [birthdays, setBirthdays] = useState<BirthdayMini[] | null>(null);
   const [collaboratorBirthdays, setCollaboratorBirthdays] = useState<CollaboratorBirthday[]>([]);
@@ -674,7 +676,8 @@ export default function Vacations() {
                           key={a.id}
                           className={`calendar__event tone-${ABSENCE_TYPE_TONES[a.type]} ${
                             a.status === "pendente" ? "calendar__event--pending" : ""
-                          }`}
+                          } ${findEntityColor(entityColors, "person", a.person_id) ? "entity-stripe" : ""}`}
+                          style={entityStyle(findEntityColor(entityColors, "person", a.person_id))}
                           aria-hidden="true"
                           title={`${a.person_display_name} — ${ABSENCE_TYPE_LABELS[a.type]}${
                             a.status === "pendente" ? " (pendente)" : ""
@@ -728,7 +731,7 @@ export default function Vacations() {
                 <ul className="list">
                   {current.map((a) => (
                     <li key={a.id} className="list__item">
-                      <Avatar name={a.person_display_name} small />
+                      <Avatar name={a.person_display_name} personId={a.person_id} small />
                       <div className="list__main">
                         <span className="list__title">{a.person_display_name}</span>
                         <div className="list__meta">regressa depois de {formatDayMonthPt(a.end_date)}</div>
@@ -750,7 +753,7 @@ export default function Vacations() {
                 <ul className="list">
                   {upcoming.map((a) => (
                     <li key={a.id} className="list__item">
-                      <Avatar name={a.person_display_name} small />
+                      <Avatar name={a.person_display_name} personId={a.person_id} small />
                       <div className="list__main">
                         <span className="list__title">{a.person_display_name}</span>
                         <div className="list__meta">
@@ -774,7 +777,7 @@ export default function Vacations() {
                 <ul className="list">
                   {birthdays.map((b) => (
                     <li key={b.person_id} className="list__item">
-                      <Avatar name={b.person_display_name} small />
+                      <Avatar name={b.person_display_name} personId={b.person_id} small />
                       <div className="list__main">
                         <span className="list__title">{b.person_display_name}</span>
                         <div className="list__meta">{formatDayMonthPt(addDaysIso(today, b.days_until))}</div>
@@ -840,7 +843,7 @@ export default function Vacations() {
                       <tr key={a.id}>
                         <td className="nowrap">
                           <span style={{ display: "inline-flex", alignItems: "center", gap: 8 }}>
-                            <Avatar name={a.person_display_name} small />
+                            <Avatar name={a.person_display_name} personId={a.person_id} small />
                             {a.person_display_name ?? "—"}
                           </span>
                         </td>

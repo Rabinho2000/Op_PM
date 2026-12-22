@@ -94,7 +94,7 @@ export default function ProjectsClickupView({
   function cell(column: ProjectListColumn, project: Project): ReactNode {
     switch (column) {
       case "pm":
-        return inline ? <PmPicker project={project} people={people} onChanged={onProjectChanged} /> : <Avatar name={project.pm_display_name} />;
+        return inline ? <PmPicker project={project} people={people} onChanged={onProjectChanged} /> : <Avatar name={project.pm_display_name} personId={project.pm_person_id} />;
       case "payments":
         return <PaymentDots project={project} onChanged={onProjectChanged} />;
       case "progress": {

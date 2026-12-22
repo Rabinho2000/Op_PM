@@ -5,10 +5,10 @@
   min-width: 220px;
   height: 32px;
   padding: 0 8px 0 10px;
-  border: 1px solid var(--border);
+  border: 1px solid var(--topbar-control-border, var(--border));
   border-radius: 6px;
-  background: var(--surface);
-  color: var(--text-muted);
+  background: var(--topbar-control-bg);
+  color: var(--topbar-text-muted);
   font: inherit;
   font-size: 0.85rem;
   cursor: pointer;
@@ -94,7 +94,7 @@
 }
 
 .quick-search__results li.is-active {
-  background: var(--surface-2);
+  background: var(--active-soft-bg);
 }
 
 .quick-search__label {

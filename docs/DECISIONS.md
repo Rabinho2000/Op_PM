@@ -3940,3 +3940,27 @@ duas entradas. Enquanto a ligação ao bot não existir, só há a fonte `beta`
 página e o formulário dizem que é um teste e que as reservas não contam.
 `VEHICLES_SOURCE=off` esconde a página. Custos, prazos e ligação a projetos
 ficam de fora de propósito. Contrato em `docs/API_VEHICLES.md`.
+
+## D-118 — Personalização visual: cores por elemento e cores de PMs e instaladores
+
+São duas coisas separadas. A **aparência** é de cada conta
+(`/api/me/appearance`) e não muda nada para os outros. As **cores de PMs e
+instaladores** são globais (tabela `entity_colors`, `/api/entity-colors`): toda
+a gente as vê, só as muda quem tem `entity_color.manage` (administrador e chefe
+de operações; pode ser dada a outros papéis). Sem linha na tabela, vale a cor
+original.
+
+Os componentes não usam cores fixas nem os tons da paleta para menu, barra de
+topo, tabelas, botões, elementos ativos e hover: usam os tokens de
+`frontend/src/styles/elements.css`, que por omissão apontam para a paleta. As
+escolhas da pessoa são variáveis no `<html>`, calculadas em
+`src/theme/elements.ts`, à parte para claro e escuro. O texto cumpre sempre
+WCAG AA: fundos com texto normal (página, cartões, linhas, hover) são levados
+para tons claros no modo claro e escuros no escuro, e a janela avisa quando
+ajustou uma cor. `src/theme/paletteBase.ts` é cópia das cores das paletas; um
+teste falha se deixar de coincidir com o CSS.
+
+Para mostrar um PM ou instalador numa vista nova: `<EntityTag>`, `<Avatar
+personId>` ou, em barras cuja cor já diz o estado, a classe `entity-stripe`.
+Passar o id sempre que existir: pelo nome a cor só aparece se não houver duas
+pessoas com esse nome e cor definida.

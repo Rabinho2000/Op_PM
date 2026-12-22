@@ -1,0 +1,103 @@
+.entity-colors__presets {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin: 12px 0 4px;
+}
+
+.entity-colors__preset {
+  width: 30px;
+  height: 30px;
+  padding: 0;
+  border: 1px solid var(--border-strong);
+  border-radius: 50%;
+  cursor: pointer;
+}
+
+.entity-colors__preset[aria-pressed="true"] {
+  box-shadow: 0 0 0 2px var(--surface), 0 0 0 4px var(--text);
+}
+
+.entity-colors__reset {
+  margin-right: auto;
+}
+
+.entity-colors__compact {
+  min-width: 32px;
+  padding: 0 6px;
+}
+
+.entity-preview {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(200px, 1fr));
+  gap: 10px;
+  margin-top: 14px;
+}
+
+/* As duas metades mostram sempre claro e escuro, seja qual for o modo da app. */
+.entity-preview__side {
+  display: grid;
+  gap: 8px;
+  min-width: 0;
+  padding: 12px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-sm);
+}
+
+.entity-preview__side--light {
+  background: var(--entity-preview-light-bg);
+  color: var(--entity-preview-light-text);
+}
+
+.entity-preview__side--dark {
+  background: var(--entity-preview-dark-bg);
+  color: var(--entity-preview-dark-text);
+}
+
+.entity-preview__mode {
+  font-size: 0.75rem;
+}
+
+.entity-preview__row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+}
+
+.entity-colors__search {
+  max-width: 360px;
+  margin: 10px 0 14px;
+}
+
+.entity-colors__columns {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(300px, 1fr));
+  gap: 12px 32px;
+}
+
+.entity-colors__heading {
+  margin-bottom: 6px;
+  font-size: 0.95rem;
+}
+
+.entity-colors__list {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.entity-colors__item {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto auto;
+  align-items: center;
+  gap: 12px;
+  padding: 8px 0;
+  border-bottom: 1px solid var(--border);
+}
+
+.entity-colors__name {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}

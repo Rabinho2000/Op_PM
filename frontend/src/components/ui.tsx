@@ -3,6 +3,7 @@
 import { ReactNode, useEffect, useId, useRef } from "react";
 import { Link } from "react-router-dom";
 import Icon, { IconName } from "./Icon";
+import { entityStyle, useEntityColor } from "../theme/entityColors";
 
 export type Tone = "brand" | "success" | "warning" | "danger" | "info" | "violet" | "neutral";
 
@@ -251,16 +252,21 @@ export function Avatar({
   small,
   src,
   size,
+  personId,
 }: {
   name: string | null | undefined;
   small?: boolean;
   /** Fotografia de perfil (URL); sem ela mostra as iniciais. */
   src?: string | null;
   size?: "lg";
+  /** Quando se conhece, evita confundir pessoas com o mesmo nome ao escolher a cor. */
+  personId?: string | null;
 }) {
-  const className = `avatar ${small ? "avatar--sm" : ""} ${size === "lg" ? "avatar--lg" : ""} ${src ? "avatar--photo" : ""}`;
+  const color = useEntityColor("person", personId, name);
+  const colored = color !== null && !src;
+  const className = `avatar ${small ? "avatar--sm" : ""} ${size === "lg" ? "avatar--lg" : ""} ${src ? "avatar--photo" : ""} ${colored ? "entity-colored" : ""}`;
   return (
-    <span className={className} title={name ?? undefined} aria-hidden="true">
+    <span className={className} style={colored ? entityStyle(color) : undefined} title={name ?? undefined} aria-hidden="true">
       {src ? <img src={src} alt="" /> : initials(name)}
     </span>
   );

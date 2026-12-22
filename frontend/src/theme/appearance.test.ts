@@ -10,9 +10,13 @@ import {
   applyAppearance,
   contrast,
   currentAppearance,
+  defaultAppearance,
   deriveColorTokens,
+  endPreview,
+  normalizeAppearance,
+  previewAppearance,
   PRIMARY_PRESETS,
-  resetAppearance,
+  saveAppearance,
   STRUCTURE_PRESETS,
   syncAppearanceFromServer,
   updateAppearance,
@@ -97,9 +101,53 @@ describe("aplicar e guardar", () => {
 
   it("repor volta à predefinição e apaga no servidor", async () => {
     applyAppearance({ ...currentAppearance(), font: "manrope", primary_color: "#6d28d9" });
-    await resetAppearance();
+    await saveAppearance(defaultAppearance());
     expect(document.documentElement.dataset.font).toBeUndefined();
     expect(document.documentElement.style.getPropertyValue("--brand-fill")).toBe("");
     expect(api.apiDelete).toHaveBeenCalledWith("/api/me/appearance");
+    expect(api.apiPut).not.toHaveBeenCalled();
+  });
+
+  it("a pré-visualização aplica sem guardar e cancelar desfaz tudo", () => {
+    applyAppearance({ ...defaultAppearance(), font: "lato" });
+    const before = JSON.stringify({ ...localStorage });
+    const colors = defaultAppearance().colors;
+    colors.light.page = "#fff7ed";
+    previewAppearance({ ...defaultAppearance(), mode: "light", layout: "topo", palette: "areia", heading_font: "merriweather", colors });
+    const root = document.documentElement;
+    expect(root.style.getPropertyValue("--bg")).toBe("#fff7ed");
+    expect(root.dataset).toMatchObject({ layout: "topo", palette: "areia", headingFont: "merriweather" });
+    expect(currentAppearance().font).toBe("lato");
+    expect(JSON.stringify({ ...localStorage })).toBe(before);
+
+    endPreview();
+    expect(root.style.getPropertyValue("--bg")).toBe("");
+    expect(root.dataset.layout).toBeUndefined();
+    expect(root.dataset.palette).toBeUndefined();
+    expect(root.dataset.headingFont).toBeUndefined();
+    expect(root.dataset.font).toBe("lato");
+    vi.advanceTimersByTime(1000);
+    expect(api.apiPut).not.toHaveBeenCalled();
+  });
+
+  it("se o servidor recusar, o erro chega à janela e nada fica guardado", async () => {
+    api.apiPut.mockRejectedValue(new Error("sem rede"));
+    await expect(saveAppearance({ ...defaultAppearance(), font: "inter" })).rejects.toThrow("sem rede");
+    expect(currentAppearance().font).toBe("sistema");
+  });
+
+  it("num computador partilhado, a conta sem personalização não herda a da anterior", async () => {
+    api.apiGet.mockResolvedValue({ ...defaultAppearance(), font: "poppins", saved: true });
+    await syncAppearanceFromServer("pessoa-a");
+    expect(document.documentElement.dataset.font).toBe("poppins");
+    api.apiGet.mockResolvedValue({ ...defaultAppearance(), saved: false });
+    await syncAppearanceFromServer("pessoa-b");
+    expect(document.documentElement.dataset.font).toBeUndefined();
+    expect(currentAppearance()).toEqual(defaultAppearance());
+  });
+
+  it("completa preferências guardadas antes de haver cores por elemento", () => {
+    const old = { mode: "dark", palette: "verde", layout: "topo", font: "manrope", text_size: "normal", primary_color: "#1d4ed8", structure_color: null } as const;
+    expect(normalizeAppearance(old)).toEqual({ ...defaultAppearance(), ...old });
   });
 });

@@ -3,6 +3,7 @@ estão registadas em `Base.metadata` antes de `create_all`/Alembic correrem.
 """
 from app.models.project_material_group import ProjectMaterialGroupStatus  # noqa: F401
 from app.models.appearance import UserAppearancePreference  # noqa: F401
+from app.models.entity_color import EntityColor  # noqa: F401
 from app.models.profile_photo import UserProfilePhoto  # noqa: F401
 from app.models.pv_layout import ProjectPvLayout, ProjectPvLayoutRecord  # noqa: F401
 from app.models.app_credential import AppCredential, AppCredentialHistory  # noqa: F401
